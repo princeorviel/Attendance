@@ -6,16 +6,16 @@ declare global {
   }
 }
 
-const ADSENSE_CLIENT_ID = (
-  import.meta.env.VITE_ADSENSE_CLIENT_ID as string | undefined
-)?.trim();
+const ADSENSE_CLIENT_ID =
+  (import.meta.env.VITE_ADSENSE_CLIENT_ID as string | undefined)?.trim() ||
+  'ca-pub-6823760578043356';
 
 const ADSENSE_SCRIPT_ID = 'google-adsense-script';
 const ADSENSE_META_NAME = 'google-adsense-account';
 
 /**
  * Ensures the Google AdSense script and verification meta tag are injected once
- * when VITE_ADSENSE_CLIENT_ID is configured (e.g. ca-pub-1234567890123456).
+ * when a publisher ID is configured (e.g. ca-pub-6823760578043356).
  */
 export function initAdSense(): void {
   if (typeof document === 'undefined' || !ADSENSE_CLIENT_ID) return;
@@ -28,7 +28,11 @@ export function initAdSense(): void {
     document.head.appendChild(meta);
   }
 
-  if (!document.getElementById(ADSENSE_SCRIPT_ID)) {
+  const hasExistingScript =
+    document.getElementById(ADSENSE_SCRIPT_ID) ||
+    document.querySelector('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]');
+
+  if (!hasExistingScript) {
     const script = document.createElement('script');
     script.id = ADSENSE_SCRIPT_ID;
     script.async = true;

@@ -22,7 +22,7 @@ interface InstallShareModalProps {
   onClose: () => void;
 }
 
-const InstallShareModal: React.FC<InstallShareModalProps> = ({
+export const InstallShareModal: React.FC<InstallShareModalProps> = ({
   isOpen,
   onClose,
 }) => {

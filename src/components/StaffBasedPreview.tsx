@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight,
   Bell,
   CalendarDays,
   Check,
@@ -10,6 +9,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Download,
   IndianRupee,
   LogOut,
   Moon,
@@ -34,6 +34,7 @@ import {
 import { AdBanner } from './AdBanner';
 import { DaySheetModal } from './DaySheetModal';
 import { HisabCard } from './HisabCard';
+import { InstallShareModal } from './PWAComponents';
 import {
   MONTH_NAMES,
   MONTH_NAMES_HI,
@@ -169,7 +170,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onDeleteLedgerEntry,
   onUpdateProfile,
   onToggleTheme,
-  onExitPreview,
   onOpenShopConnect,
   accountsCount,
   firebaseUserEmail,
@@ -236,6 +236,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [installShareOpen, setInstallShareOpen] = useState(false);
   const [copiedSlip, setCopiedSlip] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -361,27 +362,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
   return (
     <div className="flex min-h-dvh flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      {/* Compact Mode Switch Bar (Shares exact same live saved data!) */}
-      <div className="border-b border-indigo-200/80 bg-indigo-50/90 dark:border-indigo-900/80 dark:bg-indigo-950/60">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-1.5 text-xs sm:px-6">
-          <div className="min-w-0 truncate font-medium text-indigo-950 dark:text-indigo-200">
-            <span className="font-bold">Staff-Based मोड</span>
-            <span className="mx-1.5 text-indigo-400">·</span>
-            <span className="text-indigo-800 dark:text-indigo-300">
-              आपका डेटा ऑटो-सेव हो रहा है
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onExitPreview}
-            className="inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800"
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-            <span>पुराना डिज़ाइन</span>
-          </button>
-        </div>
-      </div>
-
       {/* Minimal Staff-First Top Header */}
       <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 md:sticky md:top-0 md:z-30">
         <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 md:h-14">
@@ -1296,6 +1276,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <span>{firebaseUserEmail ? 'Shop खोलें' : 'लॉगिन / Shop'}</span>
                 </button>
               </div>
+              <div className="mt-2.5 flex items-center justify-start border-t border-slate-100 pt-2 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setInstallShareOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 transition-colors hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>App इंस्टॉल / शेयर करें</span>
+                </button>
+              </div>
             </section>
           </div>
         )}
@@ -1367,6 +1357,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           setSelectedDateKey(null);
           showToast(`${formatDisplayDate(dk)} का Status हटाया गया`);
         }}
+      />
+
+      {/* Safe 1-Tap PWA Install & Share Modal */}
+      <InstallShareModal
+        isOpen={installShareOpen}
+        onClose={() => setInstallShareOpen(false)}
       />
 
       {/* WhatsApp Salary Slip Preview Modal */}

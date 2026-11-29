@@ -47,22 +47,27 @@ export function initAdSense(): void {
 interface AdBannerProps {
   slot?: string;
   format?: 'auto' | 'horizontal' | 'rectangle';
+  variant?: 'default' | 'banner';
   className?: string;
 }
 
+const DEFAULT_ADSENSE_SLOT = '1790795949';
+
 /**
- * Policy-compliant responsive Google AdSense container.
- * Renders nothing unless both VITE_ADSENSE_CLIENT_ID and an ad slot ID are set,
- * keeping the workspace completely clean until AdSense is activated.
+ * Policy-compliant responsive Google AdSense banner container.
+ * Renders strictly inside this dedicated bottom banner space.
  */
 export const AdBanner: React.FC<AdBannerProps> = ({
   slot,
-  format = 'auto',
+  format = 'horizontal',
+  variant = 'banner',
   className = '',
 }) => {
   const adSlotId = (
-    slot ?? (import.meta.env.VITE_ADSENSE_SLOT_MAIN as string | undefined)
-  )?.trim();
+    slot ??
+    (import.meta.env.VITE_ADSENSE_SLOT_MAIN as string | undefined) ??
+    DEFAULT_ADSENSE_SLOT
+  ).trim();
 
   const pushedRef = useRef(false);
 
@@ -84,17 +89,32 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     return null;
   }
 
+  const isCompactBanner = variant === 'banner';
+
   return (
     <aside
       aria-label="विज्ञापन"
-      className={`my-4 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/80 px-3 py-2.5 text-center dark:border-slate-800 dark:bg-slate-900/70 ${className}`}
+      className={
+        isCompactBanner
+          ? `w-full overflow-hidden rounded-xl border border-slate-200/80 bg-white/90 px-2 py-1 text-center dark:border-slate-800 dark:bg-slate-900/80 ${className}`
+          : `my-4 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/80 px-3 py-2.5 text-center dark:border-slate-800 dark:bg-slate-900/70 ${className}`
+      }
     >
-      <div className="mb-1.5 text-[10px] font-medium tracking-wide text-slate-400 dark:text-slate-500">
-        विज्ञापन · Advertisement
+      <div
+        className={
+          isCompactBanner
+            ? 'mb-0.5 text-[9px] font-medium tracking-wide text-slate-400 dark:text-slate-500'
+            : 'mb-1.5 text-[10px] font-medium tracking-wide text-slate-400 dark:text-slate-500'
+        }
+      >
+        विज्ञापन · Ad
       </div>
       <ins
-        className="adsbygoogle block min-h-[60px] w-full"
-        style={{ display: 'block' }}
+        className={
+          isCompactBanner
+            ? 'adsbygoogle block min-h-[50px] w-full'
+            : 'adsbygoogle block min-h-[60px] w-full'
+        }
         data-ad-client={ADSENSE_CLIENT_ID}
         data-ad-slot={adSlotId}
         data-ad-format={format}

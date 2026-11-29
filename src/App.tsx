@@ -47,6 +47,7 @@ import {
 import { PinLockScreen } from './components/PinLockScreen';
 import { SecurityModal } from './components/SecurityModal';
 import { ShopTeamModal } from './components/ShopTeamModal';
+import { StaffBasedPreview } from './components/StaffBasedPreview';
 import { StaffSelfServiceCard } from './components/StaffSelfServiceCard';
 import { StoryComposerModal } from './components/StoryComposerModal';
 import { StoryViewerModal } from './components/StoryViewerModal';
@@ -55,6 +56,7 @@ import {
   AttendanceStatus,
   MoneyEntry,
   RootState,
+  SalaryRule,
   ShopDoc,
   ShopMemberDoc,
   ShopRequestDoc,
@@ -71,8 +73,11 @@ import {
   sealAccountWithNewPasscode,
   stripPrivateFields,
 } from './utils/cryptoVault';
+import { WelcomeSetupModal } from './components/WelcomeSetupModal';
 import {
+  STORAGE_KEY,
   THEME_KEY,
+  applySalaryRuleToSalMap,
   buildLedgerStatementText,
   calculateMonthSummary,
   formatTimeShort,
@@ -134,6 +139,13 @@ function getInitialTheme(): ThemeMode {
 export default function App() {
   const [root, setRoot] = useState<RootState>(() => getFallbackRoot());
   const [hydrated, setHydrated] = useState(false);
+  const [showWelcome, setShowWelcome] = useState<boolean>(() => {
+    try {
+      return !localStorage.getItem(STORAGE_KEY);
+    } catch {
+      return false;
+    }
+  });
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [mobileTab, setMobileTab] = useState<MobileTab>('calendar');
 
@@ -192,6 +204,25 @@ export default function App() {
   const [shopRequests, setShopRequests] = useState<ShopRequestDoc[]>([]);
   const [selectedCloudStaffId, setSelectedCloudStaffId] = useState<string>('');
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
+  const [staffPreviewMode, setStaffPreviewMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('meri_hazri_ui_mode');
+      if (saved === 'owner') return false;
+      if (saved === 'staff') return true;
+    } catch {
+      // ignore
+    }
+    return true;
+  });
+
+  const setUiMode = (isStaff: boolean) => {
+    setStaffPreviewMode(isStaff);
+    try {
+      localStorage.setItem('meri_hazri_ui_mode', isStaff ? 'staff' : 'owner');
+    } catch {
+      // ignore
+    }
+  };
 
   const openShopTeam = (tab: 'team' | 'share' = 'team') => {
     setShopTeamInitialTab(tab);
@@ -727,6 +758,7 @@ export default function App() {
       return;
     }
 
+    const nowTime = formatTimeShort();
     updateCurrentAccount((acct) => ({
       ...acct,
       days: {
@@ -735,12 +767,132 @@ export default function App() {
           ...acct.days[todayKey],
           s: 'P',
           n: acct.days[todayKey]?.n || '',
+          inTime: acct.days[todayKey]?.inTime || nowTime,
         },
       },
     }));
     setYear(now.getFullYear());
     setMonthIndex(now.getMonth());
     setUpToDate(todayKey);
+  };
+
+  const handlePunchOutToday = () => {
+    const nowTime = formatTimeShort();
+    if (isCloudActive && shop) {
+      if (isCloudStaff) {
+        const prevSelf = currentAccount.selfDays?.[todayKey];
+        const nextSelfDays = {
+          ...(currentAccount.selfDays || {}),
+          [todayKey]: {
+            ...prevSelf,
+            s: prevSelf?.s || ('P' as AttendanceStatus),
+            n: prevSelf?.n || '',
+            inTime: prevSelf?.inTime || nowTime,
+            outTime: nowTime,
+          },
+        };
+        void saveStaffSelfAttendance(shop.shopId, currentAccount.id, nextSelfDays);
+      } else {
+        if (!effectivePermissions.canMarkAttendance) return;
+        const prevDay = currentAccount.days[todayKey];
+        const nextDays = {
+          ...currentAccount.days,
+          [todayKey]: {
+            ...prevDay,
+            s: prevDay?.s || ('P' as AttendanceStatus),
+            n: prevDay?.n || '',
+            inTime: prevDay?.inTime || nowTime,
+            outTime: nowTime,
+          },
+        };
+        void saveOwnerStaffPatch(shop.shopId, currentAccount.id, { days: nextDays });
+      }
+      return;
+    }
+
+    updateCurrentAccount((acct) => {
+      const prevDay = acct.days[todayKey];
+      return {
+        ...acct,
+        days: {
+          ...acct.days,
+          [todayKey]: {
+            ...prevDay,
+            s: prevDay?.s || 'P',
+            n: prevDay?.n || '',
+            inTime: prevDay?.inTime || nowTime,
+            outTime: nowTime,
+          },
+        },
+      };
+    });
+  };
+
+  const handleQuickTodayStatus = (status: 'H' | 'L' | 'A') => {
+    if (isCloudActive && shop) {
+      if (isCloudStaff) {
+        const prevSelf = currentAccount.selfDays?.[todayKey];
+        const nextSelfDays = {
+          ...(currentAccount.selfDays || {}),
+          [todayKey]: {
+            ...prevSelf,
+            s: status,
+            n: prevSelf?.n || '',
+          },
+        };
+        void saveStaffSelfAttendance(shop.shopId, currentAccount.id, nextSelfDays);
+      } else {
+        if (!effectivePermissions.canMarkAttendance) return;
+        const nextDays = {
+          ...currentAccount.days,
+          [todayKey]: {
+            ...currentAccount.days[todayKey],
+            s: status,
+            n: currentAccount.days[todayKey]?.n || '',
+          },
+        };
+        void saveOwnerStaffPatch(shop.shopId, currentAccount.id, { days: nextDays });
+      }
+      setYear(now.getFullYear());
+      setMonthIndex(now.getMonth());
+      setUpToDate(todayKey);
+      return;
+    }
+
+    updateCurrentAccount((acct) => ({
+      ...acct,
+      days: {
+        ...acct.days,
+        [todayKey]: {
+          ...acct.days[todayKey],
+          s: status,
+          n: acct.days[todayKey]?.n || '',
+        },
+      },
+    }));
+    setYear(now.getFullYear());
+    setMonthIndex(now.getMonth());
+    setUpToDate(todayKey);
+  };
+
+  const handleUpdateStaffProfile = (patch: { name?: string; ph?: string }) => {
+    if (isCloudActive && shop) {
+      if (isCloudStaff) return;
+      const nextName = patch.name ?? currentAccount.name;
+      const nextPh = patch.ph ?? (currentAccount.ph || '');
+      void saveOwnerStaffPatch(
+        shop.shopId,
+        currentAccount.id,
+        { name: nextName, ph: nextPh },
+        { name: nextName }
+      );
+      return;
+    }
+    updateCurrentAccount((acct) => ({
+      ...acct,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.ph !== undefined ? { ph: patch.ph } : {}),
+    }));
   };
 
   const handleChangeSalary = (amount: number) => {
@@ -761,6 +913,23 @@ export default function App() {
         ...acct.sal,
         [ymKey]: amount,
       },
+    }));
+  };
+
+  const handleChangeSalaryRule = (rule: SalaryRule) => {
+    if (isCloudStaff || (isCloudActive && !effectivePermissions.canEditSalary)) {
+      return;
+    }
+    if (isCloudActive && shop) {
+      const nextSal = applySalaryRuleToSalMap(currentAccount.sal, rule);
+      void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
+        sal: nextSal,
+      });
+      return;
+    }
+    updateCurrentAccount((acct) => ({
+      ...acct,
+      sal: applySalaryRuleToSalMap(acct.sal, rule),
     }));
   };
 
@@ -1275,8 +1444,125 @@ export default function App() {
     );
   }
 
+  const handleCompleteWelcome = ({
+    name,
+    salary,
+    workplace,
+  }: {
+    name: string;
+    salary: number;
+    workplace: string;
+  }) => {
+    const trimmedName = name.trim();
+    if (trimmedName) {
+      const mKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+      setRoot((prev) => ({
+        ...prev,
+        accts: prev.accts.map((a, idx) =>
+          idx === 0 || a.id === prev.cur
+            ? {
+                ...a,
+                name: trimmedName,
+                sal: salary > 0 ? { ...a.sal, [mKey]: salary } : a.sal,
+              }
+            : a
+        ),
+      }));
+    }
+    if (workplace.trim()) {
+      try {
+        const raw = localStorage.getItem('meri_hazri_staff_prefs_v1');
+        const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        localStorage.setItem(
+          'meri_hazri_staff_prefs_v1',
+          JSON.stringify({ ...parsed, workplace: workplace.trim() })
+        );
+      } catch {
+        // ignore
+      }
+    }
+    setShowWelcome(false);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <>
+      {staffPreviewMode ? (
+        <StaffBasedPreview
+          account={currentAccount}
+          year={year}
+          monthIndex={monthIndex}
+          todayKey={todayKey}
+          upToDate={effectiveUpToDate}
+          monthStart={monthStart}
+          monthEnd={monthEnd}
+          calculation={calculation}
+          cloudRole={cloudRole}
+          readOnlyFinance={
+            isCloudStaff ||
+            (isCloudActive &&
+              (!effectivePermissions.canManageMoney ||
+                !effectivePermissions.canEditSalary))
+          }
+          readOnlyAttendance={
+            isCloudActive && !isCloudStaff && !effectivePermissions.canMarkAttendance
+          }
+          theme={theme}
+          onPrevMonth={() => {
+            if (monthIndex === 0) {
+              setMonthIndex(11);
+              setYear((y) => y - 1);
+            } else {
+              setMonthIndex((m) => m - 1);
+            }
+          }}
+          onNextMonth={() => {
+            if (monthIndex === 11) {
+              setMonthIndex(0);
+              setYear((y) => y + 1);
+            } else {
+              setMonthIndex((m) => m + 1);
+            }
+          }}
+          onChangeUpToDate={setUpToDate}
+          onChangeSalary={handleChangeSalary}
+          onChangeSalaryRule={handleChangeSalaryRule}
+          onMarkTodayPresent={handleMarkTodayPresent}
+          onPunchOutToday={handlePunchOutToday}
+          onQuickTodayStatus={handleQuickTodayStatus}
+          onSaveDayStatus={handleSaveDayStatus}
+          onSaveNoteAndMoneyOnly={handleSaveNoteAndMoneyOnly}
+          onClearDayMoney={handleClearDayMoney}
+          onClearDayStatus={handleClearDayStatus}
+          onAddLedgerEntry={handleAddLedgerEntry}
+          onDeleteLedgerEntry={handleDeleteLedgerEntry}
+          onUpdateProfile={handleUpdateStaffProfile}
+          onToggleTheme={() =>
+            setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+          }
+          onExitPreview={() => setUiMode(false)}
+          onOpenShopConnect={() => openShopTeam('team')}
+          accountsCount={activeAccounts.length}
+          firebaseUserEmail={firebaseUser?.email || ''}
+          canCreateAccount={!isCloudStaff && effectivePermissions.canManageStaff}
+          onOpenAccountList={() => setAccountModal({ open: true, mode: 'list' })}
+          onOpenCreateAccount={() => setAccountModal({ open: true, mode: 'add' })}
+        />
+      ) : (
+        <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="border-b border-indigo-200/80 bg-indigo-50/90 dark:border-indigo-900/80 dark:bg-indigo-950/60">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-1.5 text-xs sm:px-6">
+          <span className="truncate font-medium text-indigo-950 dark:text-indigo-200">
+            पुराना Owner/Shop डिज़ाइन
+          </span>
+          <button
+            type="button"
+            onClick={() => setUiMode(true)}
+            className="min-h-[30px] shrink-0 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+          >
+            Staff-Based मोड देखें
+          </button>
+        </div>
+      </div>
       {/* Top Bar (3-zone contract on desktop, compact non-sticky on mobile to keep mobile sticky height well under 15%) */}
       <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 md:sticky md:top-0 md:z-30">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6 md:gap-8">
@@ -1829,6 +2115,7 @@ export default function App() {
                 }
                 onChangeUpToDate={setUpToDate}
                 onChangeSalary={handleChangeSalary}
+                onChangeSalaryRule={handleChangeSalaryRule}
                 onShareLedger={() => setLedgerShareOpen(true)}
               />
             </div>
@@ -1873,8 +2160,8 @@ export default function App() {
           </div>
         </div>
 
-        {/* Policy-compliant Google AdSense slot (renders only when VITE_ADSENSE_* env vars are set) */}
-        <AdBanner />
+        {/* Dedicated bottom horizontal banner ad slot */}
+        <AdBanner variant="banner" format="horizontal" className="mt-4" />
 
         {/* Quiet Footer with About, Privacy Policy, Terms & Contact links */}
         <footer className="mt-6 border-t border-slate-200/80 pt-4 pb-2 text-center text-xs text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
@@ -1985,8 +2272,19 @@ export default function App() {
           </button>
         </div>
       </nav>
+        </div>
+      )}
 
       {/* Modals & Overlays */}
+      <WelcomeSetupModal
+        isOpen={hydrated && showWelcome && !firebaseUser && !isCloudActive}
+        onComplete={handleCompleteWelcome}
+        onOpenShopLogin={() => {
+          setShowWelcome(false);
+          openShopTeam('team');
+        }}
+        onSkip={() => setShowWelcome(false)}
+      />
       <DaySheetModal
         dateKey={selectedDateKey}
         account={currentAccount}
@@ -2445,6 +2743,6 @@ export default function App() {
 
       <OfflineIndicator />
       <PWAUpdateToast />
-    </div>
+    </>
   );
 }

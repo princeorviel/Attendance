@@ -1,5 +1,16 @@
 export type AttendanceStatus = 'P' | 'A' | 'L' | 'H' | 'O' | '';
 
+export type SalaryBasis = 'working_days' | 'calendar_days' | 'custom_days';
+
+export interface SalaryRule {
+  basis: SalaryBasis;
+  customDays?: number;
+  customDailyRate?: number;
+  sundayPaid?: boolean;
+  holidayPaid?: boolean;
+  deductAbsentOnly?: boolean;
+}
+
 export interface DayEntry {
   s: AttendanceStatus;
   n?: string;

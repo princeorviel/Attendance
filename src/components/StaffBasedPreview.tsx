@@ -1,0 +1,1432 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeftRight,
+  Bell,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Copy,
+  IndianRupee,
+  LogOut,
+  Moon,
+  Plus,
+  Share2,
+  Store,
+  Sun,
+  Trash2,
+  UserCircle2,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  Account,
+  AttendanceStatus,
+  MoneyEntry,
+  SalaryRule,
+  ShopRole,
+  ThemeMode,
+} from '../types';
+import { AdBanner } from './AdBanner';
+import { DaySheetModal } from './DaySheetModal';
+import { HisabCard } from './HisabCard';
+import {
+  MONTH_NAMES,
+  MONTH_NAMES_HI,
+  MonthCalculation,
+  STATUS_META,
+  WEEKDAYS,
+  formatDisplayDate,
+  formatRs,
+  getEffectiveStatus,
+  getHolidayName,
+  hasMoneyOnDate,
+  makeDateKey,
+} from '../utils/hazri';
+
+type StaffTab = 'duty' | 'salary' | 'ledger' | 'profile';
+
+const STAFF_PREFS_KEY = 'meri_hazri_staff_prefs_v1';
+
+interface StaffPrefs {
+  workplace: string;
+  reminderEnabled: boolean;
+  reminderTime: string;
+}
+
+function loadStaffPrefs(): StaffPrefs {
+  try {
+    const raw = localStorage.getItem(STAFF_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StaffPrefs>;
+      return {
+        workplace: typeof parsed.workplace === 'string' ? parsed.workplace : '',
+        reminderEnabled:
+          typeof parsed.reminderEnabled === 'boolean' ? parsed.reminderEnabled : true,
+        reminderTime:
+          typeof parsed.reminderTime === 'string' && parsed.reminderTime
+            ? parsed.reminderTime
+            : '20:00',
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    workplace: '',
+    reminderEnabled: true,
+    reminderTime: '20:00',
+  };
+}
+
+interface StaffBasedPreviewProps {
+  account: Account;
+  year: number;
+  monthIndex: number;
+  todayKey: string;
+  upToDate: string;
+  monthStart: string;
+  monthEnd: string;
+  calculation: MonthCalculation;
+  cloudRole?: ShopRole | null;
+  readOnlyFinance?: boolean;
+  readOnlyAttendance?: boolean;
+  theme: ThemeMode;
+  onPrevMonth: () => void;
+  onNextMonth: () => void;
+  onChangeUpToDate: (value: string) => void;
+  onChangeSalary: (amount: number) => void;
+  onChangeSalaryRule: (rule: SalaryRule) => void;
+  onMarkTodayPresent: () => void;
+  onPunchOutToday: () => void;
+  onQuickTodayStatus: (status: 'H' | 'L' | 'A') => void;
+  onSaveDayStatus: (
+    dateKey: string,
+    status: AttendanceStatus,
+    note: string,
+    advance: number,
+    payment: number
+  ) => void;
+  onSaveNoteAndMoneyOnly: (
+    dateKey: string,
+    note: string,
+    advance: number,
+    payment: number
+  ) => void;
+  onClearDayMoney: (dateKey: string) => void;
+  onClearDayStatus: (dateKey: string) => void;
+  onAddLedgerEntry: (entry: Omit<MoneyEntry, 'id'>) => void;
+  onDeleteLedgerEntry: (id: number) => void;
+  onUpdateProfile: (patch: { name?: string; ph?: string }) => void;
+  onToggleTheme: () => void;
+  onExitPreview: () => void;
+  onOpenShopConnect: () => void;
+  accountsCount: number;
+  firebaseUserEmail?: string;
+  canCreateAccount?: boolean;
+  onOpenAccountList: () => void;
+  onOpenCreateAccount: () => void;
+}
+
+const TILE_STYLES: Record<Exclude<AttendanceStatus, ''>, string> = {
+  P: 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:border-emerald-500',
+  A: 'bg-red-600 border-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:border-red-500',
+  L: 'bg-amber-600 border-amber-600 text-white hover:bg-amber-700 dark:bg-amber-600 dark:border-amber-500',
+  H: 'bg-violet-600 border-violet-600 text-white hover:bg-violet-700 dark:bg-violet-600 dark:border-violet-500',
+  O: 'bg-slate-200/80 border-slate-200 text-slate-600 hover:bg-slate-300/70 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300',
+};
+
+export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
+  account,
+  year,
+  monthIndex,
+  todayKey,
+  upToDate,
+  monthStart,
+  monthEnd,
+  calculation,
+  cloudRole,
+  readOnlyFinance,
+  readOnlyAttendance,
+  theme,
+  onPrevMonth,
+  onNextMonth,
+  onChangeUpToDate,
+  onChangeSalary,
+  onChangeSalaryRule,
+  onMarkTodayPresent,
+  onPunchOutToday,
+  onQuickTodayStatus,
+  onSaveDayStatus,
+  onSaveNoteAndMoneyOnly,
+  onClearDayMoney,
+  onClearDayStatus,
+  onAddLedgerEntry,
+  onDeleteLedgerEntry,
+  onUpdateProfile,
+  onToggleTheme,
+  onExitPreview,
+  onOpenShopConnect,
+  accountsCount,
+  firebaseUserEmail,
+  canCreateAccount = true,
+  onOpenAccountList,
+  onOpenCreateAccount,
+}) => {
+  const [activeTab, setActiveTab] = useState<StaffTab>('duty');
+  const [dutySlide, setDutySlide] = useState<0 | 1>(0);
+  const pagerRef = useRef<HTMLDivElement | null>(null);
+  const [prefs, setPrefs] = useState<StaffPrefs>(() => loadStaffPrefs());
+
+  useEffect(() => {
+    if (activeTab === 'duty') {
+      setDutySlide(0);
+    }
+  }, [activeTab]);
+
+  const scrollToDutySlide = (index: 0 | 1) => {
+    setDutySlide(index);
+    const el = pagerRef.current;
+    if (!el) return;
+    el.scrollTo({
+      left: index * el.clientWidth,
+      behavior: 'smooth',
+    });
+  };
+
+  const handlePagerScroll = () => {
+    const el = pagerRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const nextSlide: 0 | 1 = Math.round(el.scrollLeft / el.clientWidth) >= 1 ? 1 : 0;
+    setDutySlide((prev) => (prev === nextSlide ? prev : nextSlide));
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STAFF_PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore
+    }
+  }, [prefs]);
+
+  const [nameInput, setNameInput] = useState(account.name);
+  const [phoneInput, setPhoneInput] = useState(account.ph || '');
+
+  useEffect(() => {
+    setNameInput(account.name);
+    setPhoneInput(account.ph || '');
+    setPrefs(loadStaffPrefs());
+  }, [account.id, account.name, account.ph]);
+
+  // Inline quick drawers & feedback
+  const [showLeaveQuick, setShowLeaveQuick] = useState(false);
+  const [showAdvanceQuick, setShowAdvanceQuick] = useState(false);
+  const [customAdvInput, setCustomAdvInput] = useState('');
+  const [customAdvNote, setCustomAdvNote] = useState('');
+  const [showQuickMoneyForm, setShowQuickMoneyForm] = useState(false);
+  const [quickMoneyType, setQuickMoneyType] = useState<'adv' | 'pay'>('adv');
+  const [quickMoneyAmt, setQuickMoneyAmt] = useState('');
+  const [quickMoneyDate, setQuickMoneyDate] = useState(todayKey);
+  const [quickMoneyNote, setQuickMoneyNote] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [copiedSlip, setCopiedSlip] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (message: string) => {
+    setToastMessage(message);
+    window.setTimeout(() => {
+      setToastMessage((curr) => (curr === message ? null : curr));
+    }, 3000);
+  };
+
+  const todayParts = todayKey.split('-');
+  const todayDayNum = Number(todayParts[2] || 1);
+  const todayMonthIdx = Math.max(0, Number(todayParts[1] || 1) - 1);
+  const todayYearNum = Number(todayParts[0] || year);
+
+  const isStaffCloud = cloudRole === 'staff';
+  const todayRecord = isStaffCloud
+    ? account.selfDays?.[todayKey] || account.days[todayKey]
+    : account.days[todayKey];
+  const isTodayPresent = todayRecord?.s === 'P';
+  const hasPunchedOut = Boolean(todayRecord?.outTime);
+
+  const todayAdvanceTotal = useMemo(
+    () =>
+      account.money
+        .filter((m) => m.d === todayKey && m.t === 'adv')
+        .reduce((acc, m) => acc + m.a, 0),
+    [account.money, todayKey]
+  );
+
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+
+  const handleAddTodayAdvance = (amountNum: number, noteText = '') => {
+    if (readOnlyFinance || !amountNum || amountNum <= 0) return;
+    onAddLedgerEntry({
+      t: 'adv',
+      a: amountNum,
+      d: todayKey,
+      n: noteText.trim(),
+    });
+    setCustomAdvInput('');
+    setCustomAdvNote('');
+    setShowAdvanceQuick(false);
+    showToast(`आज का Advance ${formatRs(amountNum)} सेव हो गया`);
+  };
+
+  const handleAddMoney = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (readOnlyFinance) return;
+    const amountNum = parseFloat(quickMoneyAmt);
+    if (!amountNum || amountNum <= 0) return;
+    onAddLedgerEntry({
+      t: quickMoneyType,
+      a: amountNum,
+      d: quickMoneyDate || todayKey,
+      n: quickMoneyNote.trim(),
+    });
+    setQuickMoneyAmt('');
+    setQuickMoneyNote('');
+    setShowQuickMoneyForm(false);
+    showToast(
+      `${quickMoneyType === 'adv' ? 'Advance' : 'Payment'} ${formatRs(amountNum)} सेव हो गया`
+    );
+  };
+
+  const statementText = useMemo(() => {
+    const { counts, salary, perDayRate, payableDays, grossEarned, totalAdvance, totalPayment, netBalance } =
+      calculation;
+    return [
+      `📋 *मेरी हाज़िरी व सैलरी हिसाब — ${MONTH_NAMES[monthIndex]} ${year}*`,
+      `नाम: ${account.name}`,
+      prefs.workplace ? `काम की जगह: ${prefs.workplace}` : '',
+      `तारीख तक: ${formatDisplayDate(upToDate)}`,
+      `────────────────────`,
+      `✅ Present: ${counts.P} दिन`,
+      counts.O > 0 ? `🎉 छुट्टी (Paid): ${counts.O} दिन (पूरा पेमेंट)` : '',
+      `🟣 Half Day: ${counts.H} दिन`,
+      `🟡 Leave: ${counts.L} दिन | 🔴 Absent: ${counts.A} दिन`,
+      `────────────────────`,
+      salary > 0 ? `महीने की सैलरी: ${formatRs(salary)} (${formatRs(perDayRate)}/दिन)` : '',
+      salary > 0 ? `कुल कमाई (${payableDays} दिन): ${formatRs(grossEarned)}` : '',
+      `Advance लिया: − ${formatRs(totalAdvance)}`,
+      totalPayment > 0 ? `Payment मिली: − ${formatRs(totalPayment)}` : '',
+      `💰 *बकाया सैलरी: ${formatRs(netBalance)}*`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }, [calculation, monthIndex, year, account.name, prefs.workplace, upToDate]);
+
+  const handleCopySlip = async () => {
+    try {
+      await navigator.clipboard.writeText(statementText);
+      setCopiedSlip(true);
+      setTimeout(() => setCopiedSlip(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Calendar cells
+  const firstDayOfWeek = new Date(year, monthIndex, 1).getDay();
+  const calendarCells: Array<{ day: number; key: string; dow: number } | null> = [];
+  for (let i = 0; i < firstDayOfWeek; i++) calendarCells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    calendarCells.push({
+      day: d,
+      key: makeDateKey(year, monthIndex, d),
+      dow: new Date(year, monthIndex, d).getDay(),
+    });
+  }
+
+  const initials = (account.name || 'S')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase();
+
+  const whatsappNumber = (account.ph || '').replace(/\D/g, '');
+  const formattedWaPhone =
+    whatsappNumber.length === 10 ? `91${whatsappNumber}` : whatsappNumber;
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      {/* Compact Mode Switch Bar (Shares exact same live saved data!) */}
+      <div className="border-b border-indigo-200/80 bg-indigo-50/90 dark:border-indigo-900/80 dark:bg-indigo-950/60">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-1.5 text-xs sm:px-6">
+          <div className="min-w-0 truncate font-medium text-indigo-950 dark:text-indigo-200">
+            <span className="font-bold">Staff-Based मोड</span>
+            <span className="mx-1.5 text-indigo-400">·</span>
+            <span className="text-indigo-800 dark:text-indigo-300">
+              आपका डेटा ऑटो-सेव हो रहा है
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onExitPreview}
+            className="inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+            <span>पुराना डिज़ाइन</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Minimal Staff-First Top Header */}
+      <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 md:sticky md:top-0 md:z-30">
+        <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 md:h-14">
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+              Attendance
+            </span>
+            <span className="hidden text-xs text-slate-500 sm:inline dark:text-slate-400">
+              मेरी हाज़िरी व सैलरी
+            </span>
+          </div>
+
+          {/* Desktop Clean Text Navigation */}
+          <nav className="hidden items-center gap-6 text-sm font-medium md:flex">
+            {(
+              [
+                ['duty', 'मेरी हाज़िरी'],
+                ['salary', 'मेरी सैलरी'],
+                ['ledger', 'लेन-देन'],
+                ['profile', 'प्रोफ़ाइल'],
+              ] as Array<[StaffTab, string]>
+            ).map(([tabKey, label]) => (
+              <button
+                key={tabKey}
+                type="button"
+                onClick={() => setActiveTab(tabKey)}
+                className={`py-1 transition-colors ${
+                  activeTab === tabKey
+                    ? 'font-semibold text-indigo-600 underline underline-offset-8 decoration-2 dark:text-indigo-400'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Right: Account Switcher, Quick Create Account & Day/Night Toggle */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenAccountList}
+              title="अकाउंट बदलें या नया अकाउंट बनाएं"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            >
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">
+                {initials || 'S'}
+              </span>
+              <span className="max-w-[76px] truncate sm:max-w-[115px]">{account.name}</span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            </button>
+
+            {canCreateAccount && (
+              <button
+                type="button"
+                onClick={onOpenCreateAccount}
+                aria-label="नया अकाउंट बनाएं"
+                title="नया अकाउंट बनाएं"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+              >
+                <UserPlus className="h-4 w-4" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'लाइट मोड' : 'डार्क मोड'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4 text-slate-600" />
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Staff-First Workspace */}
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pt-2 pb-16 sm:px-6 md:py-6">
+        {/* TAB 1: MY DUTY & ATTENDANCE */}
+        {activeTab === 'duty' && (() => {
+          const dutyHeroCard = (
+            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-baseline justify-between gap-1.5">
+                <div>
+                  <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-white">
+                    आज की ड्यूटी
+                  </h1>
+                  <p className="mt-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
+                    {todayDayNum} {MONTH_NAMES_HI[todayMonthIdx]} {todayYearNum}
+                    {prefs.workplace ? ` · ${prefs.workplace}` : ''}
+                  </p>
+                </div>
+                <div className="font-mono-num text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  {todayRecord?.inTime
+                    ? `In: ${todayRecord.inTime}`
+                    : todayRecord?.s
+                      ? `आज: ${STATUS_META[todayRecord.s].label}`
+                      : 'अभी हाज़िरी बाकी'}
+                  {todayRecord?.outTime ? ` · Out: ${todayRecord.outTime}` : ''}
+                  {todayAdvanceTotal > 0 ? ` · Adv: ${formatRs(todayAdvanceTotal)}` : ''}
+                </div>
+              </div>
+
+              {/* 2x2 Tactile Action Grid */}
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-2.5">
+                <button
+                  type="button"
+                  disabled={Boolean(readOnlyAttendance && !isStaffCloud)}
+                  onClick={() => {
+                    onMarkTodayPresent();
+                    setShowLeaveQuick(false);
+                    showToast('आज Present सेव हो गई');
+                  }}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold text-white transition-all active:scale-[0.98] disabled:opacity-50 sm:min-h-[48px] sm:text-sm ${
+                    isTodayPresent
+                      ? 'bg-emerald-700 hover:bg-emerald-800'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>{isTodayPresent ? 'Present लग गई' : 'Present लगाएं'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(readOnlyAttendance && !isStaffCloud)}
+                  onClick={() => {
+                    onPunchOutToday();
+                    showToast('Punch Out समय सेव हो गया');
+                  }}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13px] font-semibold transition-all active:scale-[0.98] disabled:opacity-50 sm:min-h-[48px] sm:text-sm ${
+                    hasPunchedOut
+                      ? 'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
+                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <LogOut className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                  <span>{hasPunchedOut ? `Out: ${todayRecord?.outTime}` : 'Punch Out'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(readOnlyAttendance && !isStaffCloud)}
+                  onClick={() => {
+                    setShowLeaveQuick((v) => !v);
+                    setShowAdvanceQuick(false);
+                  }}
+                  className="flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[13px] font-semibold text-violet-800 transition-colors hover:bg-violet-100/80 disabled:opacity-50 sm:min-h-[46px] sm:text-sm dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60"
+                >
+                  <Clock className="h-4 w-4 shrink-0" />
+                  <span>Half Day / छुट्टी</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(readOnlyFinance)}
+                  onClick={() => {
+                    setShowAdvanceQuick((v) => !v);
+                    setShowLeaveQuick(false);
+                  }}
+                  className="flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[13px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100/80 disabled:opacity-50 sm:min-h-[46px] sm:text-sm dark:border-indigo-900/70 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+                >
+                  <IndianRupee className="h-4 w-4 shrink-0" />
+                  <span>Advance (₹)</span>
+                </button>
+              </div>
+
+              {/* Inline Half Day / Leave Selector */}
+              {showLeaveQuick && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQuickTodayStatus('H');
+                      setShowLeaveQuick(false);
+                      showToast('आज Half Day सेव हो गया');
+                    }}
+                    className="min-h-[40px] flex-1 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
+                  >
+                    Half Day (आधा दिन)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQuickTodayStatus('L');
+                      setShowLeaveQuick(false);
+                      showToast('आज Leave सेव हो गई');
+                    }}
+                    className="min-h-[40px] flex-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                  >
+                    Leave (छुट्टी)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQuickTodayStatus('A');
+                      setShowLeaveQuick(false);
+                      showToast('आज Absent सेव हो गया');
+                    }}
+                    className="min-h-[40px] flex-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200"
+                  >
+                    Absent
+                  </button>
+                </div>
+              )}
+
+              {/* Inline Quick Advance Adder */}
+              {showAdvanceQuick && !readOnlyFinance && (
+                <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <span>आज लिया गया Advance जोड़ें</span>
+                    <span className="font-mono-num font-semibold text-red-600 dark:text-red-400">
+                      इस महीने कुल: {formatRs(calculation.totalAdvance)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[200, 500, 1000].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => handleAddTodayAdvance(amt, 'आज का Advance')}
+                        className="min-h-[42px] rounded-xl border border-indigo-200 bg-indigo-50/70 px-2 py-2 font-mono-num text-xs font-semibold text-indigo-800 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200"
+                      >
+                        + {formatRs(amt)}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                    <input
+                      type="number"
+                      min="1"
+                      inputMode="decimal"
+                      value={customAdvInput}
+                      onChange={(e) => setCustomAdvInput(e.target.value)}
+                      placeholder="अन्य रकम ₹ (जैसे 300)"
+                      className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none sm:col-span-5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                    <input
+                      type="text"
+                      value={customAdvNote}
+                      onChange={(e) => setCustomAdvNote(e.target.value)}
+                      placeholder="नोट (optional)"
+                      className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none sm:col-span-4 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleAddTodayAdvance(
+                          parseFloat(customAdvInput) || 0,
+                          customAdvNote
+                        )
+                      }
+                      className="min-h-[42px] rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 sm:col-span-3"
+                    >
+                      Advance जोड़ें
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          );
+
+          const earningsCard = (
+            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    मेरी कमाई · {MONTH_NAMES_HI[monthIndex]} {year}
+                  </p>
+                  <div
+                    className={`mt-0.5 font-mono-num text-[28px] leading-tight font-bold tracking-tight sm:mt-1 sm:text-3xl ${
+                      calculation.netBalance < 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-indigo-600 dark:text-indigo-400'
+                    }`}
+                  >
+                    {formatRs(calculation.netBalance)}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {calculation.salary > 0
+                      ? `बकाया (${formatDisplayDate(upToDate)} तक) · ${formatRs(calculation.perDayRate)}/दिन`
+                      : 'पूरा हिसाब देखने के लिए महीने की सैलरी सेट करें'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('salary')}
+                  className="min-h-[32px] shrink-0 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                >
+                  पूरा हिसाब →
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200 border-t border-slate-100 pt-2.5 text-center sm:mt-4 sm:pt-3 dark:divide-slate-800 dark:border-slate-800">
+                <div>
+                  <div className="font-mono-num text-base font-bold text-emerald-600 sm:text-lg dark:text-emerald-400">
+                    {calculation.counts.P}
+                    {calculation.counts.O > 0 ? `+${calculation.counts.O}` : ''}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {calculation.counts.O > 0 ? 'Present + छुट्टी' : 'Present'}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono-num text-base font-bold text-amber-600 sm:text-lg dark:text-amber-400">
+                    {calculation.counts.H + calculation.counts.L + calculation.counts.A}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Absent / Leave
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono-num text-base font-bold text-red-600 sm:text-lg dark:text-red-400">
+                    {formatRs(calculation.totalAdvance)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Advance लिया</div>
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-2.5">
+                {!readOnlyFinance && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickMoneyForm((v) => !v)}
+                    className="flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 sm:min-h-[44px] sm:gap-1.5 sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <Plus className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                    <span>Advance / Payment</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShareOpen(true)}
+                  className={`flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 sm:min-h-[44px] sm:gap-1.5 sm:px-3 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300 ${
+                    readOnlyFinance ? 'col-span-2' : ''
+                  }`}
+                >
+                  <Share2 className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                  <span>WhatsApp हिसाब</span>
+                </button>
+              </div>
+
+              {showQuickMoneyForm && !readOnlyFinance && (
+                <form
+                  onSubmit={handleAddMoney}
+                  className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800"
+                >
+                  <select
+                    value={quickMoneyType}
+                    onChange={(e) => setQuickMoneyType(e.target.value as 'adv' | 'pay')}
+                    className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="adv">Advance लिया</option>
+                    <option value="pay">Payment मिली</option>
+                  </select>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    required
+                    value={quickMoneyAmt}
+                    onChange={(e) => setQuickMoneyAmt(e.target.value)}
+                    placeholder="रकम ₹"
+                    className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    value={quickMoneyNote}
+                    onChange={(e) => setQuickMoneyNote(e.target.value)}
+                    placeholder="नोट (जैसे घर खर्च)"
+                    className="col-span-2 min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    className="col-span-2 min-h-[44px] rounded-xl bg-indigo-600 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    सेव करें
+                  </button>
+                </form>
+              )}
+            </section>
+          );
+
+          const calendarCard = (
+            <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  aria-label="पिछला महीना"
+                  onClick={onPrevMonth}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 sm:h-10 sm:w-10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
+                </button>
+
+                <div className="text-center">
+                  <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
+                    {MONTH_NAMES[monthIndex]} {year}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    तारीख पर टैप करके हाज़िरी या Advance लिखें
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  aria-label="अगला महीना"
+                  onClick={onNextMonth}
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 sm:h-10 sm:w-10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
+                </button>
+              </div>
+
+              <div className="mt-2 grid grid-cols-7 gap-1 sm:mt-4 sm:gap-2">
+                {WEEKDAYS.map((w, i) => (
+                  <div
+                    key={w}
+                    className={`py-0.5 text-center text-[11px] font-semibold sm:py-1 sm:text-xs ${
+                      i === 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {w}
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-1 grid grid-cols-7 gap-1 sm:gap-2">
+                {calendarCells.map((cell, idx) => {
+                  if (!cell) return <div key={`e-${idx}`} className="h-[40px] sm:h-auto sm:aspect-square" />;
+                  const hasOfficial = Boolean(account.days[cell.key]?.s);
+                  const selfStatus = account.selfDays?.[cell.key]?.s || '';
+                  const status: AttendanceStatus = hasOfficial
+                    ? account.days[cell.key].s
+                    : selfStatus || getEffectiveStatus(account, cell.key, cell.dow);
+                  const isToday = cell.key === todayKey;
+                  const hasMoney = hasMoneyOnDate(account, cell.key);
+                  const holiday = getHolidayName(cell.key);
+
+                  const styleClass = status
+                    ? TILE_STYLES[status]
+                    : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-100';
+
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      title={holiday || undefined}
+                      onClick={() => setSelectedDateKey(cell.key)}
+                      className={`relative flex h-[40px] flex-col items-center justify-center rounded-lg border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[44px] sm:rounded-xl sm:p-1 ${styleClass} ${
+                        isToday
+                          ? 'ring-2 ring-indigo-600 ring-offset-1 ring-offset-white sm:ring-offset-2 dark:ring-indigo-400 dark:ring-offset-slate-900'
+                          : ''
+                      }`}
+                    >
+                      {hasMoney && (
+                        <span
+                          className={`absolute top-0.5 right-0.5 font-mono-num text-[9px] font-bold sm:right-1 sm:text-[10px] ${
+                            status && status !== 'O'
+                              ? 'text-white/95'
+                              : 'text-indigo-600 dark:text-indigo-400'
+                          }`}
+                        >
+                          ₹
+                        </span>
+                      )}
+                      <span className="font-mono-num text-xs font-semibold leading-none sm:text-sm">
+                        {cell.day}
+                      </span>
+                      <span className="mt-0.5 text-[10px] font-bold leading-none sm:mt-1 sm:text-[11px]">
+                        {status === 'O' ? 'छु' : status || '·'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Clean Legend */}
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 sm:mt-4 sm:gap-x-4 sm:gap-y-1.5 sm:text-xs dark:text-slate-400">
+                <span>P = Present</span>
+                <span>·</span>
+                <span>H = Half</span>
+                <span>·</span>
+                <span>L = Leave</span>
+                <span>·</span>
+                <span>A = Absent</span>
+                <span>·</span>
+                <span>छु = छुट्टी (Paid)</span>
+                <span>·</span>
+                <span>₹ = Advance</span>
+              </div>
+            </section>
+          );
+
+          const shopConnectCard = (
+            <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
+                    दुकान या कंपनी से जुड़ें (Optional)
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    Shop Code से जुड़ें, या अकेले ही पूरा हिसाब रखें।
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenShopConnect}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-[40px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Store className="h-3.5 w-3.5" />
+                  <span>Shop Code</span>
+                </button>
+              </div>
+            </section>
+          );
+
+          return (
+            <>
+              {/* Mobile Horizontal Swipe Pager: Slide 0 (Today + Earnings) <-> Slide 1 (Calendar + Shop Connect) */}
+              <div className="lg:hidden">
+                {/* 2-Segment Slide Switcher */}
+                <div
+                  role="tablist"
+                  aria-label="हाज़िरी व्यू बदलें"
+                  className="mb-2 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={dutySlide === 0}
+                    onClick={() => scrollToDutySlide(0)}
+                    className={`flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-all ${
+                      dutySlide === 0
+                        ? 'bg-white text-indigo-700 shadow-xs dark:bg-slate-800 dark:text-indigo-300'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>आज की ड्यूटी</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={dutySlide === 1}
+                    onClick={() => scrollToDutySlide(1)}
+                    className={`flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-all ${
+                      dutySlide === 1
+                        ? 'bg-white text-indigo-700 shadow-xs dark:bg-slate-800 dark:text-indigo-300'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                    <span>कैलेंडर</span>
+                  </button>
+                </div>
+
+                {/* Native Left/Right Swipeable Horizontal Snap Track */}
+                <div
+                  ref={pagerRef}
+                  onScroll={handlePagerScroll}
+                  className="-mx-4 flex items-start snap-x snap-mandatory overflow-x-auto scroll-smooth sm:-mx-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                >
+                  {/* Slide 0 (Default): Today's Duty + Earnings */}
+                  <div className="w-full shrink-0 snap-start snap-always px-4 sm:px-6">
+                    <div className="space-y-2.5">
+                      {dutyHeroCard}
+                      {earningsCard}
+                    </div>
+                  </div>
+
+                  {/* Slide 1 (Left Swipe): Calendar + Optional Shop Connect */}
+                  <div className="w-full shrink-0 snap-start snap-always px-4 sm:px-6">
+                    <div className="space-y-2.5">
+                      {calendarCard}
+                      {shopConnectCard}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Desktop Side-by-Side 2-Column Layout */}
+              <div className="hidden lg:grid lg:grid-cols-12 lg:items-start lg:gap-5">
+                <div className="space-y-5 lg:col-span-7">
+                  {dutyHeroCard}
+                  {calendarCard}
+                </div>
+                <div className="space-y-5 lg:col-span-5">
+                  {earningsCard}
+                  {shopConnectCard}
+                </div>
+              </div>
+            </>
+          );
+        })()}
+
+        {/* TAB 2: MY SALARY BREAKDOWN (Full Detailed HisabCard) */}
+        {activeTab === 'salary' && (
+          <div className="mx-auto max-w-2xl space-y-5">
+            <HisabCard
+              account={account}
+              upToDate={upToDate}
+              monthStart={monthStart}
+              monthEnd={monthEnd}
+              calculation={calculation}
+              readOnlyFinance={readOnlyFinance}
+              onChangeUpToDate={onChangeUpToDate}
+              onChangeSalary={onChangeSalary}
+              onChangeSalaryRule={(rule) => {
+                onChangeSalaryRule(rule);
+                showToast('सैलरी हिसाब का नियम सेव हो गया');
+              }}
+              onShareLedger={() => setShareOpen(true)}
+            />
+          </div>
+        )}
+
+        {/* TAB 3: MY ADVANCE & PAYMENT LEDGER */}
+        {activeTab === 'ledger' && (
+          <div className="mx-auto max-w-2xl space-y-5">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+                    मेरा Advance व Payment खाता
+                  </h1>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    जब भी मालिक से पैसे लें या सैलरी मिले, तुरंत यहाँ लिख लें
+                  </p>
+                </div>
+              </div>
+
+              {!readOnlyFinance && (
+                <form
+                  onSubmit={handleAddMoney}
+                  className="mt-4 grid grid-cols-2 gap-2.5 border-b border-slate-100 pb-4 dark:border-slate-800"
+                >
+                  <select
+                    value={quickMoneyType}
+                    onChange={(e) => setQuickMoneyType(e.target.value as 'adv' | 'pay')}
+                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="adv">Advance लिया</option>
+                    <option value="pay">Payment मिली</option>
+                  </select>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    required
+                    value={quickMoneyAmt}
+                    onChange={(e) => setQuickMoneyAmt(e.target.value)}
+                    placeholder="रकम ₹"
+                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <input
+                    type="date"
+                    value={quickMoneyDate}
+                    onChange={(e) => setQuickMoneyDate(e.target.value)}
+                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    value={quickMoneyNote}
+                    onChange={(e) => setQuickMoneyNote(e.target.value)}
+                    placeholder="नोट (optional)"
+                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    className="col-span-2 min-h-[44px] rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+                  >
+                    एंट्री सेव करें
+                  </button>
+                </form>
+              )}
+
+              <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                {calculation.monthMoney.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                    इस महीने कोई Advance या Payment दर्ज नहीं है
+                  </p>
+                ) : (
+                  calculation.monthMoney.map((entry) => {
+                    const isConfirm = confirmDeleteId === entry.id;
+                    return (
+                      <div
+                        key={entry.id}
+                        className="flex items-center justify-between gap-3 py-3"
+                      >
+                        <div className="min-w-0">
+                          <div
+                            className={`font-mono-num text-sm font-semibold ${
+                              entry.t === 'adv'
+                                ? 'text-red-600 dark:text-red-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {entry.t === 'adv' ? 'Advance लिया' : 'Payment मिली'}{' '}
+                            {formatRs(entry.a)}
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            {formatDisplayDate(entry.d)}
+                            {entry.n ? ` · ${entry.n}` : ''}
+                          </div>
+                        </div>
+                        {!readOnlyFinance && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isConfirm) {
+                                onDeleteLedgerEntry(entry.id);
+                                setConfirmDeleteId(null);
+                                showToast('एंट्री हटा दी गई');
+                              } else {
+                                setConfirmDeleteId(entry.id);
+                              }
+                            }}
+                            className={`min-h-[38px] rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                              isConfirm
+                                ? 'bg-red-600 text-white'
+                                : 'text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {isConfirm ? 'हटाएं?' : <Trash2 className="h-4 w-4" />}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB 4: MY STAFF PROFILE, ACCOUNTS & CLOUD SHOP */}
+        {activeTab === 'profile' && (
+          <div className="mx-auto max-w-2xl space-y-2 sm:space-y-4">
+            {/* Compact Accounts Switcher & Create Account Bar */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                    <Users className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
+                      अकाउंट्स ({accountsCount})
+                    </div>
+                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                      अभी खुला: {account.name}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onOpenAccountList}
+                    className="min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    बदलें
+                  </button>
+                  {canCreateAccount && (
+                    <button
+                      type="button"
+                      onClick={onOpenCreateAccount}
+                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>नया अकाउंट</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              <h1 className="text-sm font-bold text-slate-900 sm:text-lg dark:text-white">
+                मेरी प्रोफ़ाइल व सेटिंग्स
+              </h1>
+              <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                आपका सारा डेटा फ़ोन में सुरक्षित सेव रहता है।
+              </p>
+
+              <div className="mt-2.5 space-y-2 sm:mt-4 sm:space-y-3">
+                <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                  <div className="min-w-0">
+                    <label className="block truncate text-[11px] font-medium text-slate-600 sm:text-xs dark:text-slate-400">
+                      मेरा नाम
+                    </label>
+                    <input
+                      type="text"
+                      value={nameInput}
+                      onChange={(e) => setNameInput(e.target.value)}
+                      onBlur={() => {
+                        const trimmed = nameInput.trim();
+                        if (trimmed && trimmed !== account.name) {
+                          onUpdateProfile({ name: trimmed });
+                          showToast('नाम सेव हो गया');
+                        }
+                      }}
+                      className="mt-1 min-h-[36px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm text-slate-900 sm:min-h-[44px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block truncate text-[11px] font-medium text-slate-600 sm:text-xs dark:text-slate-400">
+                      दुकान / कंपनी (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={prefs.workplace}
+                      onChange={(e) =>
+                        setPrefs((p) => ({ ...p, workplace: e.target.value }))
+                      }
+                      placeholder="जैसे बालाजी स्टोर"
+                      className="mt-1 min-h-[36px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm text-slate-900 sm:min-h-[44px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 sm:text-xs dark:text-slate-400">
+                    मालिक का WhatsApp नंबर (सीधा हिसाब भेजने के लिए, Optional)
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(e.target.value)}
+                    onBlur={() => {
+                      if (phoneInput.trim() !== (account.ph || '')) {
+                        onUpdateProfile({ ph: phoneInput.trim() });
+                        showToast('नंबर सेव हो गया');
+                      }
+                    }}
+                    placeholder="जैसे 9876543210"
+                    className="mt-1 min-h-[36px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono-num text-sm text-slate-900 sm:min-h-[44px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+
+                {/* Daily Attendance Reminder Preference */}
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 sm:pt-3 dark:border-slate-800">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Bell className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 sm:text-sm dark:text-white">
+                        रोज़ हाज़िरी रिमाइंडर
+                      </div>
+                      <div className="truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                        रोज़ शाम हाज़िरी दर्ज करना याद दिलाएगा
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                    <input
+                      type="time"
+                      value={prefs.reminderTime}
+                      disabled={!prefs.reminderEnabled}
+                      onChange={(e) =>
+                        setPrefs((p) => ({ ...p, reminderTime: e.target.value }))
+                      }
+                      className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono-num text-xs text-slate-900 disabled:opacity-40 sm:min-h-[38px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextEnabled = !prefs.reminderEnabled;
+                        setPrefs((p) => ({ ...p, reminderEnabled: nextEnabled }));
+                        showToast(
+                          nextEnabled
+                            ? `रिमाइंडर चालू (${prefs.reminderTime})`
+                            : 'रिमाइंडर बंद'
+                        );
+                      }}
+                      className={`min-h-[34px] rounded-lg px-2.5 text-xs font-semibold sm:min-h-[38px] sm:px-3 ${
+                        prefs.reminderEnabled
+                          ? 'bg-indigo-600 text-white'
+                          : 'border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {prefs.reminderEnabled ? 'चालू' : 'बंद'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Optional Google Login & Employer Shop Sync */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
+                    Google लॉगिन / Shop Code
+                  </h2>
+                  <p className="mt-0.5 truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    {firebaseUserEmail
+                      ? `लॉगिन है: ${firebaseUserEmail}`
+                      : 'Google से लॉगिन करें या मालिक की Shop से जुड़ें'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenShopConnect}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 sm:min-h-[42px] sm:px-4"
+                >
+                  <Store className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  <span>{firebaseUserEmail ? 'Shop खोलें' : 'लॉगिन / Shop'}</span>
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* Dedicated Bottom Empty-Space Banner Ad Slot (below all 4 tabs only) */}
+        <div className="mt-auto w-full pt-2.5">
+          <AdBanner variant="banner" format="horizontal" />
+        </div>
+      </main>
+
+      {/* Mobile Staff-First Bottom Navigation (4 clean tabs) */}
+      <nav
+        aria-label="स्टाफ़ नेविगेशन"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md pb-safe md:hidden dark:border-slate-800 dark:bg-slate-900/95"
+      >
+        <div className="grid h-14 grid-cols-4">
+          {(
+            [
+              ['duty', 'मेरी हाज़िरी', CalendarDays],
+              ['salary', 'मेरी सैलरी', IndianRupee],
+              ['ledger', 'लेन-देन', Clock],
+              ['profile', 'प्रोफ़ाइल', UserCircle2],
+            ] as Array<[StaffTab, string, React.ComponentType<{ className?: string }>]>
+          ).map(([tabKey, label, Icon]) => (
+            <button
+              key={tabKey}
+              type="button"
+              onClick={() => setActiveTab(tabKey)}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+                activeTab === tabKey
+                  ? 'text-indigo-600 dark:text-indigo-400'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Icon className="h-5 w-5" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* Full Animated Day Sheet Modal */}
+      <DaySheetModal
+        dateKey={selectedDateKey}
+        account={account}
+        cloudRole={cloudRole}
+        canMarkAttendance={!readOnlyAttendance}
+        canManageMoney={!readOnlyFinance}
+        onClose={() => setSelectedDateKey(null)}
+        onSaveStatus={(dk, st, nt, adv, pay) => {
+          onSaveDayStatus(dk, st, nt, adv, pay);
+          setSelectedDateKey(null);
+          showToast(
+            `${formatDisplayDate(dk)} · ${st ? STATUS_META[st].label : 'अपडेट'} सेव हुआ`
+          );
+        }}
+        onSaveNoteAndMoneyOnly={(dk, nt, adv, pay) => {
+          onSaveNoteAndMoneyOnly(dk, nt, adv, pay);
+          setSelectedDateKey(null);
+          showToast(`${formatDisplayDate(dk)} का Advance / नोट सेव हुआ`);
+        }}
+        onClearMoney={(dk) => {
+          onClearDayMoney(dk);
+          setSelectedDateKey(null);
+          showToast(`${formatDisplayDate(dk)} का Advance हटाया गया`);
+        }}
+        onClearStatus={(dk) => {
+          onClearDayStatus(dk);
+          setSelectedDateKey(null);
+          showToast(`${formatDisplayDate(dk)} का Status हटाया गया`);
+        }}
+      />
+
+      {/* WhatsApp Salary Slip Preview Modal */}
+      {shareOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
+          onClick={() => setShareOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                मेरा WhatsApp हिसाब
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShareOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-sans text-xs leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              {statementText}
+            </pre>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleCopySlip()}
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                {copiedSlip ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                <span>{copiedSlip ? 'कॉपी हो गया' : 'टेक्स्ट कॉपी'}</span>
+              </button>
+              <a
+                href={`https://wa.me/${formattedWaPhone}?text=${encodeURIComponent(statementText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                <Share2 className="h-4 w-4" />
+                <span>WhatsApp भेजें</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Save Confirmation Toast */}
+      {toastMessage && (
+        <div className="fixed inset-x-4 bottom-18 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-xl md:bottom-6 dark:border-slate-700 dark:bg-slate-800">
+          <span className="truncate">{toastMessage}</span>
+        </div>
+      )}
+    </div>
+  );
+};

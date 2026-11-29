@@ -3,6 +3,8 @@ import {
   AttendanceStatus,
   ManagerPermissions,
   RootState,
+  SalaryBasis,
+  SalaryRule,
   ShopRole,
 } from '../types';
 import {
@@ -174,7 +176,7 @@ export function getFallbackRoot(): RootState {
     accts: [
       {
         id: 'a1',
-        name: 'Prince Orviel',
+        name: 'मेरा खाता',
         days: {},
         money: [],
         sal: {},
@@ -204,7 +206,7 @@ export function parseRootObject(parsed: unknown): RootState {
       accts: [
         normalizeAccount({
           id: 'a1',
-          name: 'Prince Orviel',
+          name: 'मेरा खाता',
           days: obj.days as Account['days'],
           money: Array.isArray(obj.money) ? (obj.money as Account['money']) : [],
           sal: (obj.sal || {}) as Account['sal'],
@@ -290,10 +292,89 @@ export function hasMoneyOnDate(account: Account, dateStr: string): boolean {
   return account.money.some((m) => m.d === dateStr);
 }
 
+export const SAL_RULE_BASIS_KEY = '__rule_basis';
+export const SAL_RULE_DAYS_KEY = '__rule_days';
+export const SAL_RULE_RATE_KEY = '__rule_rate';
+export const SAL_RULE_SUN_PAID_KEY = '__rule_sun_paid';
+export const SAL_RULE_HOL_PAID_KEY = '__rule_hol_paid';
+export const SAL_RULE_DEDUCT_MODE_KEY = '__rule_deduct_mode';
+
+export function getAccountSalaryRule(account: Account): SalaryRule {
+  const code = account.sal?.[SAL_RULE_BASIS_KEY];
+  const rawDays = account.sal?.[SAL_RULE_DAYS_KEY];
+  const rawRate = account.sal?.[SAL_RULE_RATE_KEY];
+  const validCustomDays =
+    typeof rawDays === 'number' &&
+    Number.isFinite(rawDays) &&
+    rawDays >= 1 &&
+    rawDays <= 31
+      ? Math.round(rawDays)
+      : undefined;
+  const validCustomRate =
+    typeof rawRate === 'number' && Number.isFinite(rawRate) && rawRate > 0
+      ? rawRate
+      : undefined;
+
+  if (code === 1 || code === 2) return { basis: 'calendar_days' };
+  if (code === 3 && (validCustomDays || validCustomRate)) {
+    return {
+      basis: 'custom_days',
+      customDays: validCustomDays,
+      customDailyRate: validCustomRate,
+      sundayPaid: account.sal?.[SAL_RULE_SUN_PAID_KEY] === 1,
+      holidayPaid: account.sal?.[SAL_RULE_HOL_PAID_KEY] !== 0,
+      deductAbsentOnly: account.sal?.[SAL_RULE_DEDUCT_MODE_KEY] === 1,
+    };
+  }
+  return { basis: 'working_days' };
+}
+
+export function applySalaryRuleToSalMap(
+  sal: Record<string, number>,
+  rule: SalaryRule
+): Record<string, number> {
+  const next: Record<string, number> = { ...sal };
+  const basisCode =
+    rule.basis === 'calendar_days'
+      ? 1
+      : rule.basis === 'custom_days'
+        ? 3
+        : 0;
+  next[SAL_RULE_BASIS_KEY] = basisCode;
+
+  if (rule.basis === 'custom_days') {
+    if (rule.customDailyRate && rule.customDailyRate > 0) {
+      next[SAL_RULE_RATE_KEY] = rule.customDailyRate;
+      delete next[SAL_RULE_DAYS_KEY];
+    } else if (rule.customDays && rule.customDays >= 1) {
+      next[SAL_RULE_DAYS_KEY] = Math.max(
+        1,
+        Math.min(31, Math.round(rule.customDays))
+      );
+      delete next[SAL_RULE_RATE_KEY];
+    }
+    next[SAL_RULE_SUN_PAID_KEY] = rule.sundayPaid ? 1 : 0;
+    next[SAL_RULE_HOL_PAID_KEY] = rule.holidayPaid === false ? 0 : 1;
+    next[SAL_RULE_DEDUCT_MODE_KEY] = rule.deductAbsentOnly ? 1 : 0;
+  } else {
+    delete next[SAL_RULE_DAYS_KEY];
+    delete next[SAL_RULE_RATE_KEY];
+    delete next[SAL_RULE_SUN_PAID_KEY];
+    delete next[SAL_RULE_HOL_PAID_KEY];
+    delete next[SAL_RULE_DEDUCT_MODE_KEY];
+  }
+  return next;
+}
+
 export interface MonthCalculation {
   counts: Record<Exclude<AttendanceStatus, ''>, number>;
+  daysInMonth: number;
   totalWorkingDays: number;
   workingDaysUpToDate: number;
+  divisorDays: number;
+  baseDaysUpToDate: number;
+  salaryBasis: SalaryBasis;
+  salaryRule: SalaryRule;
   unmarkedDays: number;
   payableDays: number;
   salary: number;
@@ -316,6 +397,10 @@ function calculateSingleMonthRaw(
 ) {
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const ymKey = makeYearMonthKey(year, monthIndex);
+  const monthEndKey = makeDateKey(year, monthIndex, daysInMonth);
+  const rule = getAccountSalaryRule(account);
+  const salaryBasis = rule.basis;
+
   const counts: Record<Exclude<AttendanceStatus, ''>, number> = {
     P: 0,
     A: 0,
@@ -326,6 +411,9 @@ function calculateSingleMonthRaw(
 
   let totalWorkingDays = 0;
   let workingDaysUpToDate = 0;
+  let calendarDaysUpToDate = 0;
+  let sundayOffUpToDate = 0;
+  let nonSunHolidayUpToDate = 0;
 
   for (let d = 1; d <= daysInMonth; d++) {
     const k = makeDateKey(year, monthIndex, d);
@@ -335,7 +423,18 @@ function calculateSingleMonthRaw(
       totalWorkingDays++;
       if (k <= upToDate) {
         workingDaysUpToDate++;
-        if (s) counts[s]++;
+      }
+    }
+    if (k <= upToDate) {
+      calendarDaysUpToDate++;
+      if (dw === 0 && s === 'O') sundayOffUpToDate++;
+      if (dw !== 0 && s === 'O') nonSunHolidayUpToDate++;
+      if (salaryBasis === 'working_days') {
+        if (dw !== 0 && s) counts[s]++;
+      } else if (salaryBasis === 'custom_days' && !rule.sundayPaid) {
+        if (dw !== 0 && s) counts[s]++;
+      } else if (s) {
+        counts[s]++;
       }
     }
   }
@@ -353,19 +452,91 @@ function calculateSingleMonthRaw(
   }
 
   const salary = account.sal[ymKey] || 0;
-  const perDayRate = salary && totalWorkingDays ? salary / totalWorkingDays : 0;
-  const payableDays = counts.P + counts.O + counts.H * 0.5;
-  const unmarkedDays = Math.max(
-    0,
-    workingDaysUpToDate - counts.P - counts.A - counts.L - counts.H - counts.O
-  );
+
+  let divisorDays = totalWorkingDays;
+  let baseDaysUpToDate = workingDaysUpToDate;
+  let unmarkedDays = 0;
+  let payableDays = 0;
+  let perDayRate = 0;
+
+  if (salaryBasis === 'working_days') {
+    divisorDays = totalWorkingDays;
+    baseDaysUpToDate = workingDaysUpToDate;
+    payableDays = counts.P + counts.O + counts.H * 0.5;
+    unmarkedDays = Math.max(
+      0,
+      workingDaysUpToDate -
+        counts.P -
+        counts.A -
+        counts.L -
+        counts.H -
+        counts.O
+    );
+    perDayRate = salary && divisorDays ? salary / divisorDays : 0;
+  } else if (salaryBasis === 'calendar_days') {
+    divisorDays = daysInMonth;
+    baseDaysUpToDate = calendarDaysUpToDate;
+    unmarkedDays = 0;
+    payableDays = Math.max(
+      0,
+      baseDaysUpToDate - (counts.A + counts.L + counts.H * 0.5)
+    );
+    perDayRate = salary && divisorDays ? salary / divisorDays : 0;
+  } else {
+    // Custom user-configured rule
+    const sundayPaid = Boolean(rule.sundayPaid);
+    const holidayPaid = rule.holidayPaid !== false;
+    const deductAbsentOnly = Boolean(rule.deductAbsentOnly);
+
+    if (rule.customDailyRate && rule.customDailyRate > 0) {
+      perDayRate = rule.customDailyRate;
+      divisorDays = sundayPaid ? daysInMonth : totalWorkingDays;
+      baseDaysUpToDate = sundayPaid ? calendarDaysUpToDate : workingDaysUpToDate;
+    } else {
+      const custom = Math.max(1, Math.min(31, Math.round(rule.customDays || daysInMonth)));
+      divisorDays = custom;
+      const rawBase = sundayPaid ? calendarDaysUpToDate : workingDaysUpToDate;
+      baseDaysUpToDate =
+        upToDate >= monthEndKey ? custom : Math.min(rawBase, custom);
+      perDayRate = salary && divisorDays ? salary / divisorDays : 0;
+    }
+
+    if (deductAbsentOnly) {
+      unmarkedDays = 0;
+      const holidayDeduct = holidayPaid ? 0 : nonSunHolidayUpToDate;
+      payableDays = Math.max(
+        0,
+        baseDaysUpToDate - (counts.A + counts.L + counts.H * 0.5 + holidayDeduct)
+      );
+    } else {
+      const paidHolidays =
+        (sundayPaid ? sundayOffUpToDate : 0) +
+        (holidayPaid ? nonSunHolidayUpToDate : 0);
+      payableDays = counts.P + counts.H * 0.5 + paidHolidays;
+      unmarkedDays = Math.max(
+        0,
+        baseDaysUpToDate -
+          counts.P -
+          counts.A -
+          counts.L -
+          counts.H -
+          counts.O
+      );
+    }
+  }
+
   const grossEarned = perDayRate * payableDays;
   const monthNet = grossEarned - totalAdvance - totalPayment;
 
   return {
     counts,
+    daysInMonth,
     totalWorkingDays,
     workingDaysUpToDate,
+    divisorDays,
+    baseDaysUpToDate,
+    salaryBasis,
+    salaryRule: rule,
     unmarkedDays,
     payableDays,
     salary,

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteUser,
   onAuthStateChanged,
@@ -149,16 +149,73 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const [mobileTab, setMobileTab] = useState<MobileTab>('calendar');
 
-  const now = useMemo(() => new Date(), []);
-  const todayKey = makeDateKey(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate()
-  );
+  const getLiveToday = useCallback(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    return {
+      y,
+      m,
+      key: makeDateKey(y, m, d.getDate()),
+    };
+  }, []);
 
-  const [year, setYear] = useState<number>(now.getFullYear());
-  const [monthIndex, setMonthIndex] = useState<number>(now.getMonth());
-  const [upToDate, setUpToDate] = useState<string>(todayKey);
+  const initialToday = useMemo(() => getLiveToday(), [getLiveToday]);
+  const [todayKey, setTodayKey] = useState<string>(initialToday.key);
+  const [year, setYear] = useState<number>(initialToday.y);
+  const [monthIndex, setMonthIndex] = useState<number>(initialToday.m);
+  const [upToDate, setUpToDate] = useState<string>(initialToday.key);
+  const [resumeTick, setResumeTick] = useState<number>(0);
+
+  const resetToCurrentMonth = useCallback(() => {
+    const live = getLiveToday();
+    setTodayKey(live.key);
+    setYear(live.y);
+    setMonthIndex(live.m);
+    setUpToDate(live.key);
+    setSelectedDateKey(null);
+  }, [getLiveToday]);
+
+  // Whenever the app is exited/minimized and reopened (mobile PWA / browser resume),
+  // always default back to the current real-world month and today's hisab date.
+  useEffect(() => {
+    let wasHidden = document.visibilityState === 'hidden';
+
+    const handleResume = () => {
+      resetToCurrentMonth();
+      setResumeTick((t) => t + 1);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true;
+      } else if (document.visibilityState === 'visible' && wasHidden) {
+        wasHidden = false;
+        handleResume();
+      }
+    };
+
+    const handlePageHide = () => {
+      wasHidden = true;
+    };
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted || wasHidden) {
+        wasHidden = false;
+        handleResume();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [resetToCurrentMonth]);
 
   const [unlockedIds, setUnlockedIds] = useState<Record<string, boolean>>({});
   const [sessionMasterKeys, setSessionMasterKeys] = useState<
@@ -752,9 +809,7 @@ export default function App() {
           days: nextDays,
         });
       }
-      setYear(now.getFullYear());
-      setMonthIndex(now.getMonth());
-      setUpToDate(todayKey);
+      resetToCurrentMonth();
       return;
     }
 
@@ -771,9 +826,7 @@ export default function App() {
         },
       },
     }));
-    setYear(now.getFullYear());
-    setMonthIndex(now.getMonth());
-    setUpToDate(todayKey);
+    resetToCurrentMonth();
   };
 
   const handlePunchOutToday = () => {
@@ -853,9 +906,7 @@ export default function App() {
         };
         void saveOwnerStaffPatch(shop.shopId, currentAccount.id, { days: nextDays });
       }
-      setYear(now.getFullYear());
-      setMonthIndex(now.getMonth());
-      setUpToDate(todayKey);
+      resetToCurrentMonth();
       return;
     }
 
@@ -870,9 +921,7 @@ export default function App() {
         },
       },
     }));
-    setYear(now.getFullYear());
-    setMonthIndex(now.getMonth());
-    setUpToDate(todayKey);
+    resetToCurrentMonth();
   };
 
   const handleUpdateStaffProfile = (patch: { name?: string; ph?: string }) => {
@@ -1523,6 +1572,8 @@ export default function App() {
               setMonthIndex((m) => m + 1);
             }
           }}
+          onResetToCurrentMonth={resetToCurrentMonth}
+          resumeTick={resumeTick}
           onChangeUpToDate={setUpToDate}
           onChangeSalary={handleChangeSalary}
           onChangeSalaryRule={handleChangeSalaryRule}

@@ -6,9 +6,7 @@ declare global {
   }
 }
 
-const ADSENSE_CLIENT_ID =
-  (import.meta.env.VITE_ADSENSE_CLIENT_ID as string | undefined)?.trim() ||
-  'ca-pub-6823760578043356';
+const ADSENSE_CLIENT_ID = 'ca-pub-6823760578043356';
 
 const ADSENSE_SCRIPT_ID = 'google-adsense-script';
 const ADSENSE_META_NAME = 'google-adsense-account';
@@ -63,11 +61,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   variant = 'banner',
   className = '',
 }) => {
-  const adSlotId = (
-    slot ??
-    (import.meta.env.VITE_ADSENSE_SLOT_MAIN as string | undefined) ??
-    DEFAULT_ADSENSE_SLOT
-  ).trim();
+  const adSlotId = (slot ?? DEFAULT_ADSENSE_SLOT).trim();
 
   const pushedRef = useRef(false);
 
@@ -96,29 +90,25 @@ export const AdBanner: React.FC<AdBannerProps> = ({
       aria-label="विज्ञापन"
       className={
         isCompactBanner
-          ? `w-full overflow-hidden rounded-xl border border-slate-200/80 bg-white/90 px-2 py-1 text-center dark:border-slate-800 dark:bg-slate-900/80 ${className}`
-          : `my-4 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/80 px-3 py-2.5 text-center dark:border-slate-800 dark:bg-slate-900/70 ${className}`
+          ? `h-[50px] max-h-[50px] w-full overflow-hidden text-center ${className}`
+          : `my-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/80 px-3 py-2 text-center dark:border-slate-800 dark:bg-slate-900/70 ${className}`
       }
     >
-      <div
-        className={
-          isCompactBanner
-            ? 'mb-0.5 text-[9px] font-medium tracking-wide text-slate-400 dark:text-slate-500'
-            : 'mb-1.5 text-[10px] font-medium tracking-wide text-slate-400 dark:text-slate-500'
-        }
-      >
-        विज्ञापन · Ad
-      </div>
+      {!isCompactBanner && (
+        <div className="mb-1 text-[10px] font-medium tracking-wide text-slate-400 dark:text-slate-500">
+          विज्ञापन · Ad
+        </div>
+      )}
       <ins
         className={
           isCompactBanner
-            ? 'adsbygoogle block min-h-[50px] w-full'
-            : 'adsbygoogle block min-h-[60px] w-full'
+            ? 'adsbygoogle block h-[50px] max-h-[50px] w-full overflow-hidden'
+            : 'adsbygoogle block min-h-[50px] w-full'
         }
         data-ad-client={ADSENSE_CLIENT_ID}
         data-ad-slot={adSlotId}
         data-ad-format={format}
-        data-full-width-responsive="true"
+        data-full-width-responsive={isCompactBanner ? 'false' : 'true'}
       />
     </aside>
   );

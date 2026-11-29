@@ -167,7 +167,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="truncate text-base font-bold text-slate-900 dark:text-white">
+          <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
             {account.name} का हिसाब
           </h2>
           <span className="font-mono-num text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
@@ -177,7 +177,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         <button
           type="button"
           onClick={onShareLedger}
-          className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 sm:min-h-[38px] sm:py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 sm:min-h-[38px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <Share2 className="h-3.5 w-3.5" />
           <span>शेयर</span>
@@ -202,7 +202,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             onChange={(e) => {
               if (e.target.value) onChangeUpToDate(e.target.value);
             }}
-            className="mt-1 min-h-[38px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono-num text-xs text-slate-900 focus:border-indigo-500 focus:outline-none sm:min-h-[42px] sm:px-3 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="mt-1 min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono-num text-xs text-slate-900 focus:border-indigo-500 focus:outline-none sm:min-h-[44px] sm:px-3 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
 
@@ -221,7 +221,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   setCustomEditorOpen(false);
                   setRuleModalOpen(true);
                 }}
-                className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-indigo-600 hover:underline sm:text-xs dark:text-indigo-400"
               >
                 <SlidersHorizontal className="h-3 w-3" />
                 <span>{ruleBadgeShort}</span>
@@ -240,7 +240,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 onChangeSalary(parseFloat(e.target.value) || 0);
               }
             }}
-            className={`mt-1 min-h-[38px] w-full rounded-xl border border-slate-200 px-2.5 py-1.5 font-mono-num text-sm font-semibold focus:outline-none sm:min-h-[42px] sm:px-3 dark:border-slate-700 ${
+            className={`mt-1 min-h-[40px] w-full rounded-xl border border-slate-200 px-2.5 py-1.5 font-mono-num text-sm font-semibold focus:outline-none sm:min-h-[44px] sm:px-3 sm:text-base dark:border-slate-700 ${
               readOnlyFinance
                 ? 'cursor-not-allowed bg-slate-100 text-slate-500 dark:bg-slate-800/40 dark:text-slate-400'
                 : 'bg-slate-50 text-slate-900 focus:border-indigo-500 dark:bg-slate-800 dark:text-slate-100'
@@ -271,7 +271,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         {STAT_KEYS.map(({ key, colorClass }) => (
           <div
             key={key}
-            className="rounded-xl bg-slate-50 px-1 py-1.5 text-center sm:py-2.5 dark:bg-slate-800/80"
+            className="rounded-xl bg-slate-50 px-1 py-2 text-center sm:py-2.5 dark:bg-slate-800/80"
           >
             <div className={`font-mono-num text-base font-bold sm:text-xl ${colorClass}`}>
               {counts[key]}

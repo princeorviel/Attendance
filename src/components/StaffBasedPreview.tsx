@@ -14,6 +14,7 @@ import {
   LogOut,
   Moon,
   Plus,
+  RefreshCw,
   Share2,
   Store,
   Sun,
@@ -99,6 +100,8 @@ interface StaffBasedPreviewProps {
   theme: ThemeMode;
   onPrevMonth: () => void;
   onNextMonth: () => void;
+  onResetToCurrentMonth?: () => void;
+  resumeTick?: number;
   onChangeUpToDate: (value: string) => void;
   onChangeSalary: (amount: number) => void;
   onChangeSalaryRule: (rule: SalaryRule) => void;
@@ -156,6 +159,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   theme,
   onPrevMonth,
   onNextMonth,
+  onResetToCurrentMonth,
+  resumeTick = 0,
   onChangeUpToDate,
   onChangeSalary,
   onChangeSalaryRule,
@@ -237,8 +242,118 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [installShareOpen, setInstallShareOpen] = useState(false);
+
+  useEffect(() => {
+    setQuickMoneyDate(todayKey);
+  }, [todayKey]);
+
+  useEffect(() => {
+    if (resumeTick > 0) {
+      setSelectedDateKey(null);
+      setQuickMoneyDate(todayKey);
+    }
+  }, [resumeTick, todayKey]);
   const [copiedSlip, setCopiedSlip] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Pull-to-refresh state (resets month, hisab date, and open panels back to current)
+  type PullPhase = 'idle' | 'pulling' | 'ready' | 'refreshing';
+  const [pullPhase, setPullPhase] = useState<PullPhase>('idle');
+  const pullStartRef = useRef<{ x: number; y: number; active: boolean }>({
+    x: 0,
+    y: 0,
+    active: false,
+  });
+  const pullTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pullTimerRef.current !== null) {
+        window.clearTimeout(pullTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerPullRefresh = () => {
+    setPullPhase('refreshing');
+    onResetToCurrentMonth?.();
+    setSelectedDateKey(null);
+    setShowLeaveQuick(false);
+    setShowAdvanceQuick(false);
+    setShowQuickMoneyForm(false);
+    setConfirmDeleteId(null);
+    setQuickMoneyDate(todayKey);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (pullTimerRef.current !== null) {
+      window.clearTimeout(pullTimerRef.current);
+    }
+    pullTimerRef.current = window.setTimeout(() => {
+      setPullPhase('idle');
+      showToast('मौजूदा महीना व आज का हिसाब अपडेट हो गया');
+      pullTimerRef.current = null;
+    }, 420);
+  };
+
+  const handlePullTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (
+      pullPhase === 'refreshing' ||
+      selectedDateKey ||
+      shareOpen ||
+      installShareOpen ||
+      e.touches.length !== 1 ||
+      window.scrollY > 2
+    ) {
+      pullStartRef.current.active = false;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('input, textarea, select')) {
+      pullStartRef.current.active = false;
+      return;
+    }
+    pullStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      active: true,
+    };
+  };
+
+  const handlePullTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!pullStartRef.current.active || pullPhase === 'refreshing') return;
+    if (window.scrollY > 2) {
+      pullStartRef.current.active = false;
+      setPullPhase('idle');
+      return;
+    }
+    const dy = e.touches[0].clientY - pullStartRef.current.y;
+    const dx = Math.abs(e.touches[0].clientX - pullStartRef.current.x);
+
+    // Yield immediately to horizontal swipe gestures (Duty <-> Calendar)
+    if (dx > 12 && dx > dy) {
+      pullStartRef.current.active = false;
+      setPullPhase('idle');
+      return;
+    }
+
+    if (dy <= 14) {
+      setPullPhase((prev) => (prev === 'idle' ? prev : 'idle'));
+    } else if (dy >= 64) {
+      setPullPhase((prev) => (prev === 'ready' ? prev : 'ready'));
+    } else {
+      setPullPhase((prev) => (prev === 'pulling' ? prev : 'pulling'));
+    }
+  };
+
+  const handlePullTouchEnd = () => {
+    if (!pullStartRef.current.active) return;
+    pullStartRef.current.active = false;
+    if (pullPhase === 'ready') {
+      triggerPullRefresh();
+    } else {
+      setPullPhase('idle');
+    }
+  };
 
   const showToast = (message: string) => {
     setToastMessage(message);
@@ -361,7 +476,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     whatsappNumber.length === 10 ? `91${whatsappNumber}` : whatsappNumber;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div
+      onTouchStart={handlePullTouchStart}
+      onTouchMove={handlePullTouchMove}
+      onTouchEnd={handlePullTouchEnd}
+      onTouchCancel={handlePullTouchEnd}
+      className="flex min-h-dvh flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+    >
       {/* Minimal Staff-First Top Header */}
       <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 md:sticky md:top-0 md:z-30">
         <div className="mx-auto flex h-12 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 md:h-14">
@@ -442,8 +563,45 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         </div>
       </header>
 
+      {/* Pull-to-Refresh Indicator */}
+      <div
+        aria-live="polite"
+        className={`flex items-center justify-center overflow-hidden transition-all duration-200 ${
+          pullPhase === 'idle'
+            ? 'h-0 opacity-0'
+            : pullPhase === 'pulling'
+              ? 'h-9 opacity-100'
+              : 'h-11 opacity-100'
+        }`}
+      >
+        <div
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold shadow-2xs transition-colors ${
+            pullPhase === 'ready' || pullPhase === 'refreshing'
+              ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300'
+              : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+          }`}
+        >
+          <RefreshCw
+            className={`h-3.5 w-3.5 transition-transform duration-200 ${
+              pullPhase === 'refreshing'
+                ? 'animate-spin'
+                : pullPhase === 'ready'
+                  ? 'rotate-180'
+                  : ''
+            }`}
+          />
+          <span>
+            {pullPhase === 'refreshing'
+              ? 'मौजूदा महीने पर ला रहे हैं...'
+              : pullPhase === 'ready'
+                ? 'छोड़ें · आज पर आएं'
+                : 'नीचे खींचें · रिफ्रेश करें'}
+          </span>
+        </div>
+      </div>
+
       {/* Main Staff-First Workspace */}
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pt-2 pb-16 sm:px-6 md:py-6">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pt-2 pb-[112px] sm:px-6 md:py-6 md:pb-6">
         {/* TAB 1: MY DUTY & ATTENDANCE */}
         {activeTab === 'duty' && (() => {
           const dutyHeroCard = (
@@ -479,7 +637,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     setShowLeaveQuick(false);
                     showToast('आज Present सेव हो गई');
                   }}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold text-white transition-all active:scale-[0.98] disabled:opacity-50 sm:min-h-[48px] sm:text-sm ${
+                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13.5px] font-semibold text-white transition-all active:scale-[0.98] disabled:opacity-50 sm:min-h-[50px] sm:text-sm ${
                     isTodayPresent
                       ? 'bg-emerald-700 hover:bg-emerald-800'
                       : 'bg-emerald-600 hover:bg-emerald-700'
@@ -496,7 +654,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     onPunchOutToday();
                     showToast('Punch Out समय सेव हो गया');
                   }}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13px] font-semibold transition-all active:scale-[0.98] disabled:opacity-50 sm:min-h-[48px] sm:text-sm ${
+                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13.5px] font-semibold transition-all active:scale-[0.98] disabled:opacity-50 sm:min-h-[50px] sm:text-sm ${
                     hasPunchedOut
                       ? 'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
                       : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
@@ -513,7 +671,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     setShowLeaveQuick((v) => !v);
                     setShowAdvanceQuick(false);
                   }}
-                  className="flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[13px] font-semibold text-violet-800 transition-colors hover:bg-violet-100/80 disabled:opacity-50 sm:min-h-[46px] sm:text-sm dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[13.5px] font-semibold text-violet-800 transition-colors hover:bg-violet-100/80 disabled:opacity-50 sm:min-h-[48px] sm:text-sm dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60"
                 >
                   <Clock className="h-4 w-4 shrink-0" />
                   <span>Half Day / छुट्टी</span>
@@ -526,7 +684,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     setShowAdvanceQuick((v) => !v);
                     setShowLeaveQuick(false);
                   }}
-                  className="flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[13px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100/80 disabled:opacity-50 sm:min-h-[46px] sm:text-sm dark:border-indigo-900/70 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[13.5px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100/80 disabled:opacity-50 sm:min-h-[48px] sm:text-sm dark:border-indigo-900/70 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
                 >
                   <IndianRupee className="h-4 w-4 shrink-0" />
                   <span>Advance (₹)</span>
@@ -636,7 +794,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     मेरी कमाई · {MONTH_NAMES_HI[monthIndex]} {year}
                   </p>
                   <div
-                    className={`mt-0.5 font-mono-num text-[28px] leading-tight font-bold tracking-tight sm:mt-1 sm:text-3xl ${
+                    className={`mt-0.5 font-mono-num text-[30px] leading-tight font-bold tracking-tight sm:text-3xl ${
                       calculation.netBalance < 0
                         ? 'text-red-600 dark:text-red-400'
                         : 'text-indigo-600 dark:text-indigo-400'
@@ -661,7 +819,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
               <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200 border-t border-slate-100 pt-2.5 text-center sm:mt-4 sm:pt-3 dark:divide-slate-800 dark:border-slate-800">
                 <div>
-                  <div className="font-mono-num text-base font-bold text-emerald-600 sm:text-lg dark:text-emerald-400">
+                  <div className="font-mono-num text-lg font-bold text-emerald-600 dark:text-emerald-400">
                     {calculation.counts.P}
                     {calculation.counts.O > 0 ? `+${calculation.counts.O}` : ''}
                   </div>
@@ -670,7 +828,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono-num text-base font-bold text-amber-600 sm:text-lg dark:text-amber-400">
+                  <div className="font-mono-num text-lg font-bold text-amber-600 dark:text-amber-400">
                     {calculation.counts.H + calculation.counts.L + calculation.counts.A}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -678,7 +836,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono-num text-base font-bold text-red-600 sm:text-lg dark:text-red-400">
+                  <div className="font-mono-num text-lg font-bold text-red-600 dark:text-red-400">
                     {formatRs(calculation.totalAdvance)}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">Advance लिया</div>
@@ -690,20 +848,20 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowQuickMoneyForm((v) => !v)}
-                    className="flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 sm:min-h-[44px] sm:gap-1.5 sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-[13px] font-semibold text-slate-800 hover:bg-slate-100 sm:min-h-[46px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
-                    <Plus className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                    <Plus className="h-4 w-4 shrink-0" />
                     <span>Advance / Payment</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setShareOpen(true)}
-                  className={`flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 sm:min-h-[44px] sm:gap-1.5 sm:px-3 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300 ${
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-[13px] font-semibold text-emerald-800 hover:bg-emerald-100 sm:min-h-[46px] sm:px-3 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300 ${
                     readOnlyFinance ? 'col-span-2' : ''
                   }`}
                 >
-                  <Share2 className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                  <Share2 className="h-4 w-4 shrink-0" />
                   <span>WhatsApp हिसाब</span>
                 </button>
               </div>
@@ -761,9 +919,21 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </button>
 
                 <div className="text-center">
-                  <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
-                    {MONTH_NAMES[monthIndex]} {year}
-                  </h2>
+                  <div className="flex items-center justify-center gap-1.5">
+                    <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
+                      {MONTH_NAMES[monthIndex]} {year}
+                    </h2>
+                    {onResetToCurrentMonth &&
+                      (year !== todayYearNum || monthIndex !== todayMonthIdx) && (
+                        <button
+                          type="button"
+                          onClick={onResetToCurrentMonth}
+                          className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:text-indigo-300"
+                        >
+                          आज
+                        </button>
+                      )}
+                  </div>
                   <p className="text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
                     तारीख पर टैप करके हाज़िरी या Advance लिखें
                   </p>
@@ -796,7 +966,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
               <div className="mt-1 grid grid-cols-7 gap-1 sm:gap-2">
                 {calendarCells.map((cell, idx) => {
-                  if (!cell) return <div key={`e-${idx}`} className="h-[40px] sm:h-auto sm:aspect-square" />;
+                  if (!cell) return <div key={`e-${idx}`} className="h-[42px] sm:h-auto sm:aspect-square" />;
                   const hasOfficial = Boolean(account.days[cell.key]?.s);
                   const selfStatus = account.selfDays?.[cell.key]?.s || '';
                   const status: AttendanceStatus = hasOfficial
@@ -816,7 +986,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       type="button"
                       title={holiday || undefined}
                       onClick={() => setSelectedDateKey(cell.key)}
-                      className={`relative flex h-[40px] flex-col items-center justify-center rounded-lg border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[44px] sm:rounded-xl sm:p-1 ${styleClass} ${
+                      className={`relative flex h-[42px] flex-col items-center justify-center rounded-lg border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[48px] sm:rounded-xl sm:p-1 ${styleClass} ${
                         isToday
                           ? 'ring-2 ring-indigo-600 ring-offset-1 ring-offset-white sm:ring-offset-2 dark:ring-indigo-400 dark:ring-offset-slate-900'
                           : ''
@@ -845,7 +1015,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               </div>
 
               {/* Clean Legend */}
-              <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 sm:mt-4 sm:gap-x-4 sm:gap-y-1.5 sm:text-xs dark:text-slate-400">
+              <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 sm:mt-4 sm:gap-x-4 sm:text-xs dark:text-slate-400">
                 <span>P = Present</span>
                 <span>·</span>
                 <span>H = Half</span>
@@ -899,7 +1069,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     role="tab"
                     aria-selected={dutySlide === 0}
                     onClick={() => scrollToDutySlide(0)}
-                    className={`flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-all ${
+                    className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-all ${
                       dutySlide === 0
                         ? 'bg-white text-indigo-700 shadow-xs dark:bg-slate-800 dark:text-indigo-300'
                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
@@ -913,7 +1083,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     role="tab"
                     aria-selected={dutySlide === 1}
                     onClick={() => scrollToDutySlide(1)}
-                    className={`flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-all ${
+                    className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-all ${
                       dutySlide === 1
                         ? 'bg-white text-indigo-700 shadow-xs dark:bg-slate-800 dark:text-indigo-300'
                         : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
@@ -965,7 +1135,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
         {/* TAB 2: MY SALARY BREAKDOWN (Full Detailed HisabCard) */}
         {activeTab === 'salary' && (
-          <div className="mx-auto max-w-2xl space-y-5">
+          <div className="mx-auto w-full max-w-2xl space-y-3 sm:space-y-5">
             <HisabCard
               account={account}
               upToDate={upToDate}
@@ -986,28 +1156,69 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
         {/* TAB 3: MY ADVANCE & PAYMENT LEDGER */}
         {activeTab === 'ledger' && (
-          <div className="mx-auto max-w-2xl space-y-5">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+          <div className="mx-auto w-full max-w-2xl space-y-2.5 sm:space-y-4">
+            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h1 className="text-base font-bold text-slate-900 sm:text-lg dark:text-white">
                     मेरा Advance व Payment खाता
                   </h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    जब भी मालिक से पैसे लें या सैलरी मिले, तुरंत यहाँ लिख लें
+                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    पैसे लेने या सैलरी मिलने पर तुरंत यहाँ दर्ज करें
                   </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="पिछला महीना"
+                    onClick={onPrevMonth}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <span className="min-w-[68px] text-center text-[11px] font-semibold text-slate-700 sm:text-xs dark:text-slate-200">
+                    {MONTH_NAMES_HI[monthIndex]} {String(year).slice(-2)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="अगला महीना"
+                    onClick={onNextMonth}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact Monthly Totals Strip */}
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                <div className="rounded-xl border border-red-100 bg-red-50/60 px-3 py-2 dark:border-red-950/70 dark:bg-red-950/30">
+                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    Advance लिया
+                  </div>
+                  <div className="font-mono-num text-base font-bold text-red-600 sm:text-lg dark:text-red-400">
+                    {formatRs(calculation.totalAdvance)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2 dark:border-emerald-950/70 dark:bg-emerald-950/30">
+                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    Payment मिली
+                  </div>
+                  <div className="font-mono-num text-base font-bold text-emerald-600 sm:text-lg dark:text-emerald-400">
+                    {formatRs(calculation.totalPayment)}
+                  </div>
                 </div>
               </div>
 
               {!readOnlyFinance && (
                 <form
                   onSubmit={handleAddMoney}
-                  className="mt-4 grid grid-cols-2 gap-2.5 border-b border-slate-100 pb-4 dark:border-slate-800"
+                  className="mt-3 grid grid-cols-2 gap-2 border-b border-slate-100 pb-3 sm:mt-4 sm:gap-2.5 sm:pb-4 dark:border-slate-800"
                 >
                   <select
                     value={quickMoneyType}
                     onChange={(e) => setQuickMoneyType(e.target.value as 'adv' | 'pay')}
-                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 sm:min-h-[44px] sm:px-3 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="adv">Advance लिया</option>
                     <option value="pay">Payment मिली</option>
@@ -1019,33 +1230,33 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     value={quickMoneyAmt}
                     onChange={(e) => setQuickMoneyAmt(e.target.value)}
                     placeholder="रकम ₹"
-                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono-num text-sm text-slate-900 sm:min-h-[44px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <input
                     type="date"
                     value={quickMoneyDate}
                     onChange={(e) => setQuickMoneyDate(e.target.value)}
-                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono-num text-xs text-slate-900 sm:min-h-[44px] sm:px-3 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <input
                     type="text"
                     value={quickMoneyNote}
                     onChange={(e) => setQuickMoneyNote(e.target.value)}
                     placeholder="नोट (optional)"
-                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 sm:min-h-[44px] sm:px-3 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <button
                     type="submit"
-                    className="col-span-2 min-h-[44px] rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+                    className="col-span-2 min-h-[42px] w-full rounded-xl bg-indigo-600 py-2 text-sm font-semibold text-white hover:bg-indigo-700 sm:min-h-[44px]"
                   >
                     एंट्री सेव करें
                   </button>
                 </form>
               )}
 
-              <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+              <div className="mt-1.5 divide-y divide-slate-100 dark:divide-slate-800">
                 {calculation.monthMoney.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  <p className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
                     इस महीने कोई Advance या Payment दर्ज नहीं है
                   </p>
                 ) : (
@@ -1054,7 +1265,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     return (
                       <div
                         key={entry.id}
-                        className="flex items-center justify-between gap-3 py-3"
+                        className="flex items-center justify-between gap-3 py-2.5"
                       >
                         <div className="min-w-0">
                           <div
@@ -1084,7 +1295,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                                 setConfirmDeleteId(entry.id);
                               }
                             }}
-                            className={`min-h-[38px] rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                            className={`min-h-[36px] shrink-0 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
                               isConfirm
                                 ? 'bg-red-600 text-white'
                                 : 'text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800'
@@ -1104,19 +1315,19 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
         {/* TAB 4: MY STAFF PROFILE, ACCOUNTS & CLOUD SHOP */}
         {activeTab === 'profile' && (
-          <div className="mx-auto max-w-2xl space-y-2 sm:space-y-4">
+          <div className="mx-auto w-full max-w-2xl space-y-2.5 sm:space-y-4">
             {/* Compact Accounts Switcher & Create Account Bar */}
             <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
                     <Users className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
                       अकाउंट्स ({accountsCount})
                     </div>
-                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
                       अभी खुला: {account.name}
                     </div>
                   </div>
@@ -1125,7 +1336,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenAccountList}
-                    className="min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                    className="min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-[40px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                   >
                     बदलें
                   </button>
@@ -1133,7 +1344,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     <button
                       type="button"
                       onClick={onOpenCreateAccount}
-                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 sm:min-h-[40px] sm:px-3"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       <span>नया अकाउंट</span>
@@ -1143,7 +1354,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               </div>
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
               <h1 className="text-sm font-bold text-slate-900 sm:text-lg dark:text-white">
                 मेरी प्रोफ़ाइल व सेटिंग्स
               </h1>
@@ -1151,7 +1362,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 आपका सारा डेटा फ़ोन में सुरक्षित सेव रहता है।
               </p>
 
-              <div className="mt-2.5 space-y-2 sm:mt-4 sm:space-y-3">
+              <div className="mt-2.5 space-y-2.5 sm:mt-4 sm:space-y-3">
                 <div className="grid grid-cols-2 gap-2 sm:gap-3">
                   <div className="min-w-0">
                     <label className="block truncate text-[11px] font-medium text-slate-600 sm:text-xs dark:text-slate-400">
@@ -1168,7 +1379,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                           showToast('नाम सेव हो गया');
                         }
                       }}
-                      className="mt-1 min-h-[36px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm text-slate-900 sm:min-h-[44px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="mt-1 min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm text-slate-900 sm:min-h-[44px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   </div>
                   <div className="min-w-0">
@@ -1182,7 +1393,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         setPrefs((p) => ({ ...p, workplace: e.target.value }))
                       }
                       placeholder="जैसे बालाजी स्टोर"
-                      className="mt-1 min-h-[36px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm text-slate-900 sm:min-h-[44px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      className="mt-1 min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-sm text-slate-900 sm:min-h-[44px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   </div>
                 </div>
@@ -1203,12 +1414,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       }
                     }}
                     placeholder="जैसे 9876543210"
-                    className="mt-1 min-h-[36px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono-num text-sm text-slate-900 sm:min-h-[44px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1 min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono-num text-sm text-slate-900 sm:min-h-[44px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
 
                 {/* Daily Attendance Reminder Preference */}
-                <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 sm:pt-3 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 sm:pt-3 dark:border-slate-800">
                   <div className="flex min-w-0 items-center gap-2">
                     <Bell className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                     <div className="min-w-0">
@@ -1270,7 +1481,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 <button
                   type="button"
                   onClick={onOpenShopConnect}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 sm:min-h-[42px] sm:px-4"
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 sm:min-h-[42px] sm:px-4"
                 >
                   <Store className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   <span>{firebaseUserEmail ? 'Shop खोलें' : 'लॉगिन / Shop'}</span>
@@ -1290,9 +1501,11 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           </div>
         )}
 
-        {/* Dedicated Bottom Empty-Space Banner Ad Slot (below all 4 tabs only) */}
-        <div className="mt-auto w-full pt-2.5">
-          <AdBanner variant="banner" format="horizontal" />
+        {/* Slim Bottom Banner Ad strictly clamped to 52px flush above Mobile Bottom Nav */}
+        <div className="fixed inset-x-0 bottom-14 z-20 flex h-[52px] max-h-[52px] items-center justify-center overflow-hidden border-t border-slate-200/80 bg-white/95 px-2 backdrop-blur-xs md:static md:mt-auto md:h-[60px] md:max-h-[60px] md:border-t-0 md:bg-transparent md:px-0 md:pt-2 dark:border-slate-800/80 dark:bg-slate-900/95 md:dark:bg-transparent">
+          <div className="mx-auto w-full max-w-5xl overflow-hidden">
+            <AdBanner variant="banner" format="horizontal" />
+          </div>
         </div>
       </main>
 

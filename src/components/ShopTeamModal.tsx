@@ -33,6 +33,7 @@ import {
   DEFAULT_MANAGER_PERMISSIONS,
   getAccountColorHue,
 } from '../utils/hazri';
+import { getPublicAppUrl } from '../utils/appUrl';
 
 interface ShopTeamModalProps {
   isOpen: boolean;
@@ -336,7 +337,7 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   };
 
   const inviteText = shop
-    ? `हमारी शॉप "${shop.name}" के Attendance ऐप से जुड़ने के लिए ऐप खोलकर Google Login करें और यह Shop Code डालें:\n\nShop Code: ${shop.joinCode}\nलिंक: ${window.location.origin}`
+    ? `हमारी शॉप "${shop.name}" के Attendance ऐप से जुड़ने के लिए ऐप खोलकर Google Login करें और यह Shop Code डालें:\n\nShop Code: ${shop.joinCode}\nलिंक: ${getPublicAppUrl()}`
     : '';
 
   return (

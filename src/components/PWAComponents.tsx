@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { getPublicAppUrl } from '../utils/appUrl';
 
 const INSTALL_BANNER_DISMISSED_KEY = 'hazri_pwa_banner_dismissed_v1';
 
@@ -32,10 +33,7 @@ const InstallShareModal: React.FC<InstallShareModalProps> = ({
 
   if (!isOpen) return null;
 
-  const appUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}`
-      : '';
+  const appUrl = getPublicAppUrl();
 
   const shareText =
     'Attendance ऐप — स्टाफ़ हाज़िरी, सैलरी हिसाब, मल्टी-ब्रांच शॉप और PDF लेजर के लिए आसान ऐप:';

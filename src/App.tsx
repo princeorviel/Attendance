@@ -176,6 +176,40 @@ export default function App() {
     setSelectedDateKey(null);
   }, [getLiveToday]);
 
+  const handleJumpToMonthYear = useCallback(
+    (nextYear: number, nextMonthIndex: number) => {
+      const targetDays = new Date(nextYear, nextMonthIndex + 1, 0).getDate();
+      const targetStart = makeDateKey(nextYear, nextMonthIndex, 1);
+      const targetEnd = makeDateKey(nextYear, nextMonthIndex, targetDays);
+      const nextUpTo =
+        todayKey >= targetStart && todayKey <= targetEnd ? todayKey : targetEnd;
+      setYear(nextYear);
+      setMonthIndex(nextMonthIndex);
+      setUpToDate(nextUpTo);
+    },
+    [todayKey]
+  );
+
+  const handleChangeUpToDate = useCallback((nextDateKey: string) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nextDateKey);
+    if (match) {
+      const parsedYear = parseInt(match[1], 10);
+      const parsedMonth = parseInt(match[2], 10) - 1;
+      if (
+        parsedYear >= 1970 &&
+        parsedYear <= 2100 &&
+        parsedMonth >= 0 &&
+        parsedMonth <= 11
+      ) {
+        setYear(parsedYear);
+        setMonthIndex(parsedMonth);
+        setUpToDate(nextDateKey);
+        return;
+      }
+    }
+    setUpToDate(nextDateKey);
+  }, []);
+
   // Whenever the app is exited/minimized and reopened (mobile PWA / browser resume),
   // always default back to the current real-world month and today's hisab date.
   useEffect(() => {
@@ -1573,8 +1607,9 @@ export default function App() {
             }
           }}
           onResetToCurrentMonth={resetToCurrentMonth}
+          onJumpToMonthYear={handleJumpToMonthYear}
           resumeTick={resumeTick}
-          onChangeUpToDate={setUpToDate}
+          onChangeUpToDate={handleChangeUpToDate}
           onChangeSalary={handleChangeSalary}
           onChangeSalaryRule={handleChangeSalaryRule}
           onMarkTodayPresent={handleMarkTodayPresent}

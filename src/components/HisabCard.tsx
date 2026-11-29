@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Account, AttendanceStatus, SalaryRule } from '../types';
 import {
+  MONTH_NAMES,
   MonthCalculation,
   STATUS_META,
   formatDisplayDate,
@@ -17,12 +18,18 @@ import {
 
 interface HisabCardProps {
   account: Account;
+  year?: number;
+  monthIndex?: number;
   upToDate: string;
   monthStart: string;
   monthEnd: string;
   calculation: MonthCalculation;
   readOnlyFinance?: boolean;
   readOnlyHint?: string;
+  isCurrentMonth?: boolean;
+  onOpenMonthPicker?: () => void;
+  onOpenYearPicker?: () => void;
+  onResetToCurrentMonth?: () => void;
   onChangeUpToDate: (value: string) => void;
   onChangeSalary: (value: number) => void;
   onChangeSalaryRule?: (rule: SalaryRule) => void;
@@ -42,12 +49,18 @@ const STAT_KEYS: Array<{
 
 export const HisabCard: React.FC<HisabCardProps> = ({
   account,
+  year,
+  monthIndex,
   upToDate,
-  monthStart,
-  monthEnd,
+  monthStart: _monthStart,
+  monthEnd: _monthEnd,
   calculation,
   readOnlyFinance,
   readOnlyHint,
+  isCurrentMonth = true,
+  onOpenMonthPicker,
+  onOpenYearPicker,
+  onResetToCurrentMonth,
   onChangeUpToDate,
   onChangeSalary,
   onChangeSalaryRule,
@@ -170,9 +183,44 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
             {account.name} का हिसाब
           </h2>
-          <span className="font-mono-num text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-            {formatDisplayDate(upToDate)} तक
-          </span>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+            {typeof monthIndex === 'number' &&
+            typeof year === 'number' &&
+            onOpenMonthPicker &&
+            onOpenYearPicker ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenMonthPicker}
+                  className="inline-flex items-center gap-0.5 rounded-md border border-indigo-200 bg-indigo-50/80 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                >
+                  <span>{MONTH_NAMES[monthIndex]}</span>
+                  <span className="text-[9px] opacity-75">▾</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenYearPicker}
+                  className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono-num text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <span>{year}</span>
+                  <span className="text-[9px] opacity-75">▾</span>
+                </button>
+                {!isCurrentMonth && onResetToCurrentMonth && (
+                  <button
+                    type="button"
+                    onClick={onResetToCurrentMonth}
+                    className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  >
+                    आज
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="font-mono-num text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                {formatDisplayDate(upToDate)} तक
+              </span>
+            )}
+          </div>
         </div>
         <button
           type="button"
@@ -197,8 +245,6 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             id="hisab-upto-date"
             type="date"
             value={upToDate}
-            min={monthStart}
-            max={monthEnd}
             onChange={(e) => {
               if (e.target.value) onChangeUpToDate(e.target.value);
             }}

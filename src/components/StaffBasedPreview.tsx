@@ -35,6 +35,7 @@ import {
 import { AdBanner } from './AdBanner';
 import { DaySheetModal } from './DaySheetModal';
 import { HisabCard } from './HisabCard';
+import { MonthYearPickerModal } from './MonthYearPickerModal';
 import { InstallShareModal } from './PWAComponents';
 import {
   MONTH_NAMES,
@@ -101,6 +102,7 @@ interface StaffBasedPreviewProps {
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onResetToCurrentMonth?: () => void;
+  onJumpToMonthYear?: (nextYear: number, nextMonthIndex: number) => void;
   resumeTick?: number;
   onChangeUpToDate: (value: string) => void;
   onChangeSalary: (amount: number) => void;
@@ -160,6 +162,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onPrevMonth,
   onNextMonth,
   onResetToCurrentMonth,
+  onJumpToMonthYear,
   resumeTick = 0,
   onChangeUpToDate,
   onChangeSalary,
@@ -242,6 +245,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [installShareOpen, setInstallShareOpen] = useState(false);
+  const [jumpPicker, setJumpPicker] = useState<{
+    open: boolean;
+    mode: 'month' | 'year';
+  }>({ open: false, mode: 'month' });
+
+  const openJumpPicker = (mode: 'month' | 'year') => {
+    setJumpPicker({ open: true, mode });
+  };
 
   useEffect(() => {
     setQuickMoneyDate(todayKey);
@@ -250,6 +261,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   useEffect(() => {
     if (resumeTick > 0) {
       setSelectedDateKey(null);
+      setJumpPicker((p) => (p.open ? { ...p, open: false } : p));
       setQuickMoneyDate(todayKey);
     }
   }, [resumeTick, todayKey]);
@@ -301,6 +313,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       selectedDateKey ||
       shareOpen ||
       installShareOpen ||
+      jumpPicker.open ||
       e.touches.length !== 1 ||
       window.scrollY > 2
     ) {
@@ -790,9 +803,23 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    मेरी कमाई · {MONTH_NAMES_HI[monthIndex]} {year}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <span>मेरी कमाई ·</span>
+                    <button
+                      type="button"
+                      onClick={() => openJumpPicker('month')}
+                      className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:bg-slate-800 dark:text-indigo-300"
+                    >
+                      {MONTH_NAMES_HI[monthIndex]} ▾
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openJumpPicker('year')}
+                      className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono-num text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      {year} ▾
+                    </button>
+                  </div>
                   <div
                     className={`mt-0.5 font-mono-num text-[30px] leading-tight font-bold tracking-tight sm:text-3xl ${
                       calculation.netBalance < 0
@@ -919,22 +946,35 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </button>
 
                 <div className="text-center">
-                  <div className="flex items-center justify-center gap-1.5">
-                    <h2 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
-                      {MONTH_NAMES[monthIndex]} {year}
-                    </h2>
+                  <div className="flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openJumpPicker('month')}
+                      className="inline-flex items-center gap-0.5 rounded-lg bg-indigo-50/80 px-2 py-0.5 text-sm font-bold text-indigo-700 transition-colors hover:bg-indigo-100 sm:text-base dark:bg-indigo-950/60 dark:text-indigo-300"
+                    >
+                      <span>{MONTH_NAMES[monthIndex]}</span>
+                      <span className="text-[10px] opacity-75">▾</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openJumpPicker('year')}
+                      className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 px-2 py-0.5 font-mono-num text-sm font-bold text-slate-800 transition-colors hover:bg-slate-200 sm:text-base dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      <span>{year}</span>
+                      <span className="text-[10px] opacity-75">▾</span>
+                    </button>
                     {onResetToCurrentMonth &&
                       (year !== todayYearNum || monthIndex !== todayMonthIdx) && (
                         <button
                           type="button"
                           onClick={onResetToCurrentMonth}
-                          className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:text-indigo-300"
+                          className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:text-emerald-300"
                         >
                           आज
                         </button>
                       )}
                   </div>
-                  <p className="text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
                     तारीख पर टैप करके हाज़िरी या Advance लिखें
                   </p>
                 </div>
@@ -1138,11 +1178,17 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           <div className="mx-auto w-full max-w-2xl space-y-3 sm:space-y-5">
             <HisabCard
               account={account}
+              year={year}
+              monthIndex={monthIndex}
               upToDate={upToDate}
               monthStart={monthStart}
               monthEnd={monthEnd}
               calculation={calculation}
               readOnlyFinance={readOnlyFinance}
+              isCurrentMonth={year === todayYearNum && monthIndex === todayMonthIdx}
+              onOpenMonthPicker={() => openJumpPicker('month')}
+              onOpenYearPicker={() => openJumpPicker('year')}
+              onResetToCurrentMonth={onResetToCurrentMonth}
               onChangeUpToDate={onChangeUpToDate}
               onChangeSalary={onChangeSalary}
               onChangeSalaryRule={(rule) => {
@@ -1176,9 +1222,22 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
-                  <span className="min-w-[68px] text-center text-[11px] font-semibold text-slate-700 sm:text-xs dark:text-slate-200">
-                    {MONTH_NAMES_HI[monthIndex]} {String(year).slice(-2)}
-                  </span>
+                  <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => openJumpPicker('month')}
+                      className="rounded-md bg-indigo-50/80 px-1.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 sm:text-xs dark:bg-indigo-950/60 dark:text-indigo-300"
+                    >
+                      {MONTH_NAMES_HI[monthIndex]}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openJumpPicker('year')}
+                      className="rounded-md bg-slate-100 px-1.5 py-1 font-mono-num text-[11px] font-semibold text-slate-700 hover:bg-slate-200 sm:text-xs dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      {year}
+                    </button>
+                  </div>
                   <button
                     type="button"
                     aria-label="अगला महीना"
@@ -1576,6 +1635,23 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       <InstallShareModal
         isOpen={installShareOpen}
         onClose={() => setInstallShareOpen(false)}
+      />
+
+      {/* Quick Month & Year Jump Picker Modal */}
+      <MonthYearPickerModal
+        isOpen={jumpPicker.open}
+        initialMode={jumpPicker.mode}
+        year={year}
+        monthIndex={monthIndex}
+        todayYear={todayYearNum}
+        todayMonthIndex={todayMonthIdx}
+        onSelect={(nextYear, nextMonthIndex) => {
+          onJumpToMonthYear?.(nextYear, nextMonthIndex);
+        }}
+        onJumpToday={() => {
+          onResetToCurrentMonth?.();
+        }}
+        onClose={() => setJumpPicker((p) => ({ ...p, open: false }))}
       />
 
       {/* WhatsApp Salary Slip Preview Modal */}

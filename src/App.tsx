@@ -1632,6 +1632,10 @@ export default function App() {
           canCreateAccount={!isCloudStaff && effectivePermissions.canManageStaff}
           onOpenAccountList={() => setAccountModal({ open: true, mode: 'list' })}
           onOpenCreateAccount={() => setAccountModal({ open: true, mode: 'add' })}
+          onOpenEditProfile={() => setAccountModal({ open: true, mode: 'edit' })}
+          accountIndex={currentAccountIndex}
+          onOpenStoryComposer={(mode) => openStoryComposer(mode)}
+          onOpenStoryViewer={() => setStoryViewerAccountId(currentAccount.id)}
         />
       ) : (
         <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">

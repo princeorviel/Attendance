@@ -2,14 +2,18 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   CalendarDays,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clapperboard,
   Clock,
   Copy,
   Download,
+  Eye,
+  ImagePlus,
   IndianRupee,
   LogOut,
   Moon,
@@ -19,6 +23,7 @@ import {
   Store,
   Sun,
   Trash2,
+  Type,
   UserCircle2,
   UserPlus,
   Users,
@@ -30,9 +35,11 @@ import {
   MoneyEntry,
   SalaryRule,
   ShopRole,
+  StoryMediaType,
   ThemeMode,
 } from '../types';
 import { AdBanner } from './AdBanner';
+import { Avatar } from './Avatar';
 import { DaySheetModal } from './DaySheetModal';
 import { HisabCard } from './HisabCard';
 import { MonthYearPickerModal } from './MonthYearPickerModal';
@@ -47,6 +54,7 @@ import {
   formatRs,
   getEffectiveStatus,
   getHolidayName,
+  getLiveStories,
   hasMoneyOnDate,
   makeDateKey,
 } from '../utils/hazri';
@@ -134,8 +142,12 @@ interface StaffBasedPreviewProps {
   accountsCount: number;
   firebaseUserEmail?: string;
   canCreateAccount?: boolean;
+  accountIndex?: number;
   onOpenAccountList: () => void;
   onOpenCreateAccount: () => void;
+  onOpenEditProfile?: () => void;
+  onOpenStoryComposer?: (mode?: StoryMediaType) => void;
+  onOpenStoryViewer?: () => void;
 }
 
 const TILE_STYLES: Record<Exclude<AttendanceStatus, ''>, string> = {
@@ -182,8 +194,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   accountsCount,
   firebaseUserEmail,
   canCreateAccount = true,
+  accountIndex = 0,
   onOpenAccountList,
   onOpenCreateAccount,
+  onOpenEditProfile,
+  onOpenStoryComposer,
+  onOpenStoryViewer,
 }) => {
   const [activeTab, setActiveTab] = useState<StaffTab>('duty');
   const [dutySlide, setDutySlide] = useState<0 | 1>(0);
@@ -245,10 +261,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [installShareOpen, setInstallShareOpen] = useState(false);
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [jumpPicker, setJumpPicker] = useState<{
     open: boolean;
     mode: 'month' | 'year';
   }>({ open: false, mode: 'month' });
+
+  const liveStoriesCount = getLiveStories(account).length;
+  const hasLiveStory = liveStoriesCount > 0;
 
   const openJumpPicker = (mode: 'month' | 'year') => {
     setJumpPicker({ open: true, mode });
@@ -533,20 +553,113 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             ))}
           </nav>
 
-          {/* Right: Account Switcher, Quick Create Account & Day/Night Toggle */}
+          {/* Right: Profile Avatar (Photo + Status), Account Switcher, Quick Create & Theme */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenAccountList}
-              title="अकाउंट बदलें या नया अकाउंट बनाएं"
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-            >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">
-                {initials || 'S'}
-              </span>
-              <span className="max-w-[76px] truncate sm:max-w-[115px]">{account.name}</span>
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            </button>
+            <div className="relative flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-1 py-0.5 dark:border-slate-700 dark:bg-slate-800">
+              <Avatar
+                account={account}
+                index={accountIndex}
+                size="sm"
+                showAddBadge
+                onClick={() => setAvatarMenuOpen((v) => !v)}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setAvatarMenuOpen(false);
+                  onOpenAccountList();
+                }}
+                title="अकाउंट बदलें या नया अकाउंट बनाएं"
+                className="inline-flex min-h-[30px] items-center gap-0.5 rounded-lg px-1 py-1 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200/60 dark:text-slate-100 dark:hover:bg-slate-700/60"
+              >
+                <span className="max-w-[70px] truncate sm:max-w-[115px]">{account.name}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              </button>
+
+              {avatarMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setAvatarMenuOpen(false)}
+                  />
+                  <div
+                    role="menu"
+                    className="absolute top-11 right-0 z-50 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    {hasLiveStory && onOpenStoryViewer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAvatarMenuOpen(false);
+                          onOpenStoryViewer();
+                        }}
+                        className="mb-1 flex min-h-[40px] w-full items-center gap-2.5 rounded-xl bg-pink-50 px-3 py-1.5 text-left text-xs font-semibold text-pink-700 transition-colors hover:bg-pink-100 dark:bg-pink-950/60 dark:text-pink-300"
+                      >
+                        <Eye className="h-4 w-4 shrink-0" />
+                        <span className="flex-1">Status / Reels देखें</span>
+                        <span className="font-mono-num text-[11px] font-bold">
+                          {liveStoriesCount}
+                        </span>
+                      </button>
+                    )}
+
+                    {onOpenStoryComposer && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarMenuOpen(false);
+                            onOpenStoryComposer('photo');
+                          }}
+                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <ImagePlus className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span>फ़ोटो Status लगाएं</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarMenuOpen(false);
+                            onOpenStoryComposer('reel');
+                          }}
+                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Clapperboard className="h-4 w-4 shrink-0 text-pink-600 dark:text-pink-400" />
+                          <span>वीडियो / Reel लगाएं</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarMenuOpen(false);
+                            onOpenStoryComposer('text');
+                          }}
+                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Type className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          <span>टेक्स्ट Status लगाएं</span>
+                        </button>
+                      </>
+                    )}
+
+                    {onOpenEditProfile && (
+                      <div className="mt-1 border-t border-slate-100 pt-1 dark:border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarMenuOpen(false);
+                            onOpenEditProfile();
+                          }}
+                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
+                        >
+                          <Camera className="h-4 w-4 shrink-0" />
+                          <span>प्रोफ़ाइल फ़ोटो बदलें</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
 
             {canCreateAccount && (
               <button
@@ -1414,12 +1527,74 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             </section>
 
             <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-              <h1 className="text-sm font-bold text-slate-900 sm:text-lg dark:text-white">
-                मेरी प्रोफ़ाइल व सेटिंग्स
-              </h1>
-              <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-                आपका सारा डेटा फ़ोन में सुरक्षित सेव रहता है।
-              </p>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar
+                    account={account}
+                    index={accountIndex}
+                    size="md"
+                    showAddBadge
+                    onClick={() => {
+                      if (hasLiveStory && onOpenStoryViewer) {
+                        onOpenStoryViewer();
+                      } else if (onOpenStoryComposer) {
+                        onOpenStoryComposer('photo');
+                      } else if (onOpenEditProfile) {
+                        onOpenEditProfile();
+                      }
+                    }}
+                  />
+                  <div className="min-w-0">
+                    <h1 className="truncate text-sm font-bold text-slate-900 sm:text-lg dark:text-white">
+                      मेरी प्रोफ़ाइल व सेटिंग्स
+                    </h1>
+                    <p className="truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                      {hasLiveStory
+                        ? `${liveStoriesCount} Status लाइव है · देखने के लिए फ़ोटो पर टैप करें`
+                        : 'फ़ोटो या 24 घंटे का Status लगाएं'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {onOpenEditProfile && (
+                    <button
+                      type="button"
+                      onClick={onOpenEditProfile}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      <span>फ़ोटो</span>
+                    </button>
+                  )}
+                  {onOpenStoryComposer && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        hasLiveStory && onOpenStoryViewer
+                          ? onOpenStoryViewer()
+                          : onOpenStoryComposer('photo')
+                      }
+                      className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                        hasLiveStory
+                          ? 'border border-pink-200 bg-pink-50 text-pink-700 hover:bg-pink-100 dark:border-pink-800 dark:bg-pink-950/60 dark:text-pink-300'
+                          : 'border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
+                      }`}
+                    >
+                      {hasLiveStory ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>Status</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Status</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
 
               <div className="mt-2.5 space-y-2.5 sm:mt-4 sm:space-y-3">
                 <div className="grid grid-cols-2 gap-2 sm:gap-3">
@@ -1592,7 +1767,30 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              <Icon className="h-5 w-5" />
+              {tabKey === 'profile' && (account.photo || hasLiveStory) ? (
+                <span
+                  className={`flex h-5 w-5 items-center justify-center overflow-hidden rounded-full bg-indigo-600 text-[9px] font-bold text-white ${
+                    hasLiveStory
+                      ? 'ring-[1.5px] ring-pink-600 ring-offset-1 ring-offset-white dark:ring-offset-slate-900'
+                      : activeTab === 'profile'
+                        ? 'ring-[1.5px] ring-indigo-600'
+                        : ''
+                  }`}
+                >
+                  {account.photo ? (
+                    <img
+                      src={account.photo}
+                      alt={account.name}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span>{account.emo || initials || 'S'}</span>
+                  )}
+                </span>
+              ) : (
+                <Icon className="h-5 w-5" />
+              )}
               <span>{label}</span>
             </button>
           ))}

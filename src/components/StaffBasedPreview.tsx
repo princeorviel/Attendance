@@ -727,7 +727,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       </div>
 
       {/* Main Staff-First Workspace */}
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pt-2 pb-[112px] sm:px-6 md:py-6 md:pb-6">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pt-2 pb-[74px] sm:px-6 md:py-6 md:pb-6">
         {/* TAB 1: MY DUTY & ATTENDANCE */}
         {activeTab === 'duty' && (() => {
           const dutyHeroCard = (
@@ -1735,11 +1735,21 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           </div>
         )}
 
-        {/* Slim Bottom Banner Ad strictly clamped to 52px flush above Mobile Bottom Nav */}
-        <div className="fixed inset-x-0 bottom-14 z-20 flex h-[52px] max-h-[52px] items-center justify-center overflow-hidden border-t border-slate-200/80 bg-white/95 px-2 backdrop-blur-xs md:static md:mt-auto md:h-[60px] md:max-h-[60px] md:border-t-0 md:bg-transparent md:px-0 md:pt-2 dark:border-slate-800/80 dark:bg-slate-900/95 md:dark:bg-transparent">
-          <div className="mx-auto w-full max-w-5xl overflow-hidden">
-            <AdBanner variant="banner" format="horizontal" />
-          </div>
+        {/* In-flow Bottom Ad: Rich-Media/Video Display on Profile, Card Banner on Ledger, Slim Banner on Duty & Salary */}
+        <div
+          className={`mx-auto mt-3 w-full ${
+            activeTab === 'ledger' || activeTab === 'profile' || activeTab === 'salary'
+              ? 'max-w-2xl'
+              : 'max-w-5xl'
+          }`}
+        >
+          {activeTab === 'profile' ? (
+            <AdBanner key="ad-profile-media" variant="media" format="auto" />
+          ) : activeTab === 'ledger' ? (
+            <AdBanner key="ad-ledger-card" variant="card" format="horizontal" />
+          ) : (
+            <AdBanner key="ad-main-banner" variant="banner" format="horizontal" />
+          )}
         </div>
       </main>
 

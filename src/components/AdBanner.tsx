@@ -45,15 +45,17 @@ export function initAdSense(): void {
 interface AdBannerProps {
   slot?: string;
   format?: 'auto' | 'horizontal' | 'rectangle';
-  variant?: 'default' | 'banner';
+  variant?: 'default' | 'banner' | 'card' | 'media';
   className?: string;
 }
 
 const DEFAULT_ADSENSE_SLOT = '1790795949';
 
 /**
- * Policy-compliant responsive Google AdSense banner container.
- * Renders strictly inside this dedicated bottom banner space.
+ * Policy-compliant Google AdSense container.
+ * Renders strictly in-flow below page content so nothing is ever cut off.
+ * 'media' variant provides a 250px+ responsive rectangle container that allows
+ * Google AdSense to serve rich-media and video display ads automatically.
  */
 export const AdBanner: React.FC<AdBannerProps> = ({
   slot,
@@ -84,17 +86,23 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   }
 
   const isCompactBanner = variant === 'banner';
+  const isCardBanner = variant === 'card';
+  const isMediaBanner = variant === 'media';
 
   return (
     <aside
       aria-label="विज्ञापन"
       className={
         isCompactBanner
-          ? `h-[50px] max-h-[50px] w-full overflow-hidden text-center ${className}`
-          : `my-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/80 px-3 py-2 text-center dark:border-slate-800 dark:bg-slate-900/70 ${className}`
+          ? `h-[52px] max-h-[52px] w-full overflow-hidden rounded-xl border border-slate-200/70 bg-white/85 text-center dark:border-slate-800/80 dark:bg-slate-900/70 ${className}`
+          : isCardBanner
+            ? `h-[104px] max-h-[104px] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 px-2 py-1.5 text-center dark:border-slate-800 dark:bg-slate-900/80 ${className}`
+            : isMediaBanner
+              ? `min-h-[256px] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-white/90 px-2.5 py-2 text-center dark:border-slate-800 dark:bg-slate-900/80 ${className}`
+              : `my-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-white/80 px-3 py-2 text-center dark:border-slate-800 dark:bg-slate-900/70 ${className}`
       }
     >
-      {!isCompactBanner && (
+      {!isCompactBanner && !isCardBanner && (
         <div className="mb-1 text-[10px] font-medium tracking-wide text-slate-400 dark:text-slate-500">
           विज्ञापन · Ad
         </div>
@@ -103,12 +111,16 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         className={
           isCompactBanner
             ? 'adsbygoogle block h-[50px] max-h-[50px] w-full overflow-hidden'
-            : 'adsbygoogle block min-h-[50px] w-full'
+            : isCardBanner
+              ? 'adsbygoogle block h-[90px] max-h-[90px] w-full overflow-hidden'
+              : isMediaBanner
+                ? 'adsbygoogle block min-h-[232px] w-full'
+                : 'adsbygoogle block min-h-[50px] w-full'
         }
         data-ad-client={ADSENSE_CLIENT_ID}
         data-ad-slot={adSlotId}
-        data-ad-format={format}
-        data-full-width-responsive={isCompactBanner ? 'false' : 'true'}
+        data-ad-format={isMediaBanner ? 'auto' : format}
+        data-full-width-responsive={isCompactBanner || isCardBanner ? 'false' : 'true'}
       />
     </aside>
   );

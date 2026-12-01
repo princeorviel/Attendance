@@ -62,6 +62,15 @@ export interface AccountE2EEVault {
 
 export type ShopRole = 'owner' | 'manager' | 'staff';
 
+export type UserAccountType = 'staff' | 'shopkeeper';
+
+export interface LocalShop {
+  id: string;
+  name: string;
+  ownerPhone?: string;
+  ownerAccountId: string;
+}
+
 export interface Account {
   id: string;
   name: string;
@@ -79,11 +88,16 @@ export interface Account {
   linkedUid?: string;
   linkedEmail?: string;
   roleLabel?: ShopRole;
+  shopId?: string;
+  phoneVerified?: boolean;
 }
 
 export interface RootState {
   cur: string;
   accts: Account[];
+  userType?: UserAccountType;
+  activeShopId?: string;
+  shops?: LocalShop[];
 }
 
 export interface ShopDoc {
@@ -91,6 +105,7 @@ export interface ShopDoc {
   name: string;
   ownerUid: string;
   ownerEmail: string;
+  ownerPhone?: string;
   joinCode: string;
   managerUids: string[];
 }
@@ -115,6 +130,7 @@ export interface ShopMemberDoc {
   ownerUid: string;
   email: string;
   displayName: string;
+  phone?: string;
   role: ShopRole;
   staffId?: string;
   permissions?: ManagerPermissions;

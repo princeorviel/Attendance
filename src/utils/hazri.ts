@@ -1,11 +1,13 @@
 import {
   Account,
   AttendanceStatus,
+  LocalShop,
   ManagerPermissions,
   RootState,
   SalaryBasis,
   SalaryRule,
   ShopRole,
+  UserAccountType,
 } from '../types';
 import {
   sealRootForStorage,
@@ -152,6 +154,25 @@ export function hashPin(raw: string): string {
   return String(h);
 }
 
+export function normalizeMobileNumber(raw: string | undefined): string {
+  if (!raw) return '';
+  const ascii = String(raw).replace(/[\u0966-\u096f]/g, (d) =>
+    String(d.charCodeAt(0) - 2406)
+  );
+  const digits = ascii.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('0')) {
+    return digits.slice(1);
+  }
+  return digits.slice(0, 10);
+}
+
+export function isValidMobileNumber(raw: string | undefined): boolean {
+  return /^\d{10}$/.test(normalizeMobileNumber(raw));
+}
+
 export function normalizeAccount(acct: Partial<Account>, fallbackId = 'a1'): Account {
   const base: Account = {
     id: acct.id || fallbackId,
@@ -166,6 +187,9 @@ export function normalizeAccount(acct: Partial<Account>, fallbackId = 'a1'): Acc
     money: Array.isArray(acct.money) ? acct.money : [],
     sal: acct.sal || {},
     stories: Array.isArray(acct.stories) ? acct.stories : [],
+    roleLabel: acct.roleLabel,
+    shopId: acct.shopId,
+    phoneVerified: acct.phoneVerified,
   };
   return base.e2ee?.enabled ? stripPrivateFields(base) : base;
 }
@@ -191,13 +215,81 @@ export function parseRootObject(parsed: unknown): RootState {
   if (!parsed || typeof parsed !== 'object') return fallback;
   const obj = parsed as Record<string, unknown>;
   if (Array.isArray(obj.accts) && obj.accts.length > 0) {
-    const accts = obj.accts.map((a, i) =>
+    let accts = obj.accts.map((a, i) =>
       normalizeAccount((a || {}) as Partial<Account>, `a${i + 1}`)
     );
     const curExists = accts.some((a) => a.id === obj.cur);
+    const rawUserType = obj.userType;
+    const userType: UserAccountType | undefined =
+      rawUserType === 'staff' || rawUserType === 'shopkeeper'
+        ? rawUserType
+        : accts.length > 1
+          ? 'shopkeeper'
+          : undefined;
+
+    let shops: LocalShop[] | undefined = Array.isArray(obj.shops)
+      ? obj.shops
+          .filter(
+            (s): s is Record<string, unknown> =>
+              Boolean(s) && typeof s === 'object'
+          )
+          .map((s, idx) => ({
+            id: String(s.id || `shop_${idx + 1}`),
+            name: String(s.name || 'मेरी दुकान').trim() || 'मेरी दुकान',
+            ownerPhone: s.ownerPhone ? String(s.ownerPhone) : '',
+            ownerAccountId: String(s.ownerAccountId || accts[0].id),
+          }))
+      : undefined;
+
+    let activeShopId =
+      typeof obj.activeShopId === 'string' ? obj.activeShopId : undefined;
+
+    if (userType === 'shopkeeper') {
+      if (!shops || shops.length === 0) {
+        const defaultShopId = 'shop_1';
+        const firstOwner =
+          accts.find((a) => a.roleLabel === 'owner') || accts[0];
+        shops = [
+          {
+            id: defaultShopId,
+            name: 'मेरी दुकान',
+            ownerPhone: firstOwner.ph || '',
+            ownerAccountId: firstOwner.id,
+          },
+        ];
+        activeShopId = defaultShopId;
+        accts = accts.map((a) => ({
+          ...a,
+          shopId: a.shopId || defaultShopId,
+          roleLabel:
+            a.roleLabel || (a.id === firstOwner.id ? 'owner' : 'staff'),
+        }));
+      } else {
+        const validShopIds = new Set(shops.map((s) => s.id));
+        if (!activeShopId || !validShopIds.has(activeShopId)) {
+          activeShopId = shops[0].id;
+        }
+        accts = accts.map((a) => {
+          const shopId =
+            a.shopId && validShopIds.has(a.shopId) ? a.shopId : shops![0].id;
+          const shopRef = shops!.find((s) => s.id === shopId);
+          return {
+            ...a,
+            shopId,
+            roleLabel:
+              a.roleLabel ||
+              (shopRef?.ownerAccountId === a.id ? 'owner' : 'staff'),
+          };
+        });
+      }
+    }
+
     return {
       cur: curExists ? String(obj.cur) : accts[0].id,
       accts,
+      userType,
+      activeShopId,
+      shops,
     };
   }
   if (obj.days && typeof obj.days === 'object') {

@@ -54,6 +54,7 @@ import { StoryViewerModal } from './components/StoryViewerModal';
 import {
   Account,
   AttendanceStatus,
+  LocalShop,
   MoneyEntry,
   RootState,
   SalaryRule,
@@ -66,6 +67,7 @@ import {
   Story,
   StoryMediaType,
   ThemeMode,
+  UserAccountType,
   UserShopSummary,
 } from './types';
 import {
@@ -83,8 +85,10 @@ import {
   formatTimeShort,
   getFallbackRoot,
   getLiveStories,
+  isValidMobileNumber,
   loadRootAsync,
   makeDateKey,
+  normalizeMobileNumber,
   resolveEffectivePermissions,
   saveRootAsync,
 } from './utils/hazri';
@@ -108,6 +112,7 @@ import {
   saveOwnerStaffPatch,
   saveStaffDirectoryProfile,
   saveStaffSelfAttendance,
+  saveStaffSelfProfile,
   sendInAppShare,
   setMemberRole,
   submitShopRequest,
@@ -116,6 +121,7 @@ import {
   toggleFollowTeammate,
   updateManagerPermissions,
   updatePendingPunchOut,
+  updateShopOwnerPhone,
 } from './utils/shopService';
 
 type MobileTab = 'calendar' | 'hisab' | 'backup';
@@ -535,21 +541,73 @@ export default function App() {
     [cloudRole, member?.permissions]
   );
 
-  const activeAccounts = useMemo<Account[]>(() => {
-    if (!isCloudActive) return root.accts;
-    if (shopAccounts.length > 0) return shopAccounts;
+  const effectiveUserType: UserAccountType = useMemo(() => {
+    if (isCloudActive) {
+      return isCloudStaff ? 'staff' : 'shopkeeper';
+    }
+    if (root.userType === 'staff' || root.userType === 'shopkeeper') {
+      return root.userType;
+    }
+    return root.accts.length > 1 ? 'shopkeeper' : 'staff';
+  }, [isCloudActive, isCloudStaff, root.userType, root.accts.length]);
+
+  const localShops = useMemo<LocalShop[]>(() => {
+    if (isCloudActive || effectiveUserType !== 'shopkeeper') return [];
+    if (root.shops && root.shops.length > 0) return root.shops;
+    const ownerAcct =
+      root.accts.find((a) => a.roleLabel === 'owner') || root.accts[0];
     return [
       {
-        id: member?.staffId || 'cloud_loading',
-        name: member?.displayName || firebaseUser?.displayName || 'Staff',
-        days: {},
-        selfDays: {},
-        money: [],
-        sal: {},
-        stories: [],
+        id: 'shop_1',
+        name: 'मेरी दुकान',
+        ownerPhone: ownerAcct?.ph || '',
+        ownerAccountId: ownerAcct?.id || 'a1',
       },
     ];
-  }, [isCloudActive, root.accts, shopAccounts, member, firebaseUser]);
+  }, [isCloudActive, effectiveUserType, root.shops, root.accts]);
+
+  const activeLocalShop = useMemo<LocalShop | null>(() => {
+    if (localShops.length === 0) return null;
+    return localShops.find((s) => s.id === root.activeShopId) || localShops[0];
+  }, [localShops, root.activeShopId]);
+
+  const activeAccounts = useMemo<Account[]>(() => {
+    if (isCloudActive) {
+      if (shopAccounts.length > 0) return shopAccounts;
+      return [
+        {
+          id: member?.staffId || 'cloud_loading',
+          name: member?.displayName || firebaseUser?.displayName || 'Staff',
+          days: {},
+          selfDays: {},
+          money: [],
+          sal: {},
+          stories: [],
+        },
+      ];
+    }
+    if (effectiveUserType === 'staff') {
+      const single = root.accts.find((a) => a.id === root.cur) || root.accts[0];
+      return single ? [single] : root.accts;
+    }
+    if (activeLocalShop) {
+      const scoped = root.accts.filter(
+        (a) => (a.shopId || localShops[0]?.id) === activeLocalShop.id
+      );
+      if (scoped.length > 0) return scoped;
+    }
+    return root.accts;
+  }, [
+    isCloudActive,
+    effectiveUserType,
+    activeLocalShop,
+    localShops,
+    root.accts,
+    root.cur,
+    shopAccounts,
+    member,
+    firebaseUser,
+  ]);
 
   const currentAccount = useMemo(() => {
     if (isCloudActive) {
@@ -558,8 +616,23 @@ export default function App() {
         activeAccounts[0]
       );
     }
-    return root.accts.find((a) => a.id === root.cur) || root.accts[0];
-  }, [isCloudActive, activeAccounts, selectedCloudStaffId, root]);
+    return activeAccounts.find((a) => a.id === root.cur) || activeAccounts[0];
+  }, [isCloudActive, activeAccounts, selectedCloudStaffId, root.cur]);
+
+  const activeOwnerPhone = useMemo(() => {
+    if (isCloudActive && shop) return shop.ownerPhone || '';
+    if (activeLocalShop?.ownerPhone) return activeLocalShop.ownerPhone;
+    const ownerAcct =
+      activeAccounts.find(
+        (a) =>
+          a.id === activeLocalShop?.ownerAccountId || a.roleLabel === 'owner'
+      ) || activeAccounts[0];
+    return ownerAcct?.ph || '';
+  }, [isCloudActive, shop, activeLocalShop, activeAccounts]);
+
+  const canCreateNewAccount = isCloudActive
+    ? !isCloudStaff && effectivePermissions.canManageStaff
+    : effectiveUserType === 'shopkeeper';
 
   const currentAccountIndex = useMemo(() => {
     const idx = activeAccounts.findIndex((a) => a.id === currentAccount.id);
@@ -960,7 +1033,16 @@ export default function App() {
 
   const handleUpdateStaffProfile = (patch: { name?: string; ph?: string }) => {
     if (isCloudActive && shop) {
-      if (isCloudStaff) return;
+      if (isCloudStaff) {
+        if (!firebaseUser) return;
+        void saveStaffSelfProfile(
+          shop.shopId,
+          currentAccount.id,
+          firebaseUser.uid,
+          patch
+        );
+        return;
+      }
       const nextName = patch.name ?? currentAccount.name;
       const nextPh = patch.ph ?? (currentAccount.ph || '');
       void saveOwnerStaffPatch(
@@ -969,13 +1051,55 @@ export default function App() {
         { name: nextName, ph: nextPh },
         { name: nextName }
       );
+      if (
+        cloudRole === 'owner' &&
+        firebaseUser &&
+        patch.ph !== undefined &&
+        currentAccount.id === member?.staffId &&
+        isValidMobileNumber(patch.ph)
+      ) {
+        const cleanPh = normalizeMobileNumber(patch.ph);
+        void updateShopOwnerPhone(shop.shopId, firebaseUser.uid, cleanPh).then(
+          (saved) => {
+            setShop((prev) => (prev ? { ...prev, ownerPhone: saved } : prev));
+          }
+        );
+      }
       return;
     }
-    updateCurrentAccount((acct) => ({
-      ...acct,
-      ...(patch.name !== undefined ? { name: patch.name } : {}),
-      ...(patch.ph !== undefined ? { ph: patch.ph } : {}),
-    }));
+    const normalizedPatchPh =
+      patch.ph !== undefined
+        ? normalizeMobileNumber(patch.ph) || patch.ph.trim()
+        : undefined;
+    setRoot((prev) => {
+      const nextAccts = prev.accts.map((a) =>
+        a.id === currentAccount.id
+          ? {
+              ...a,
+              ...(patch.name !== undefined ? { name: patch.name } : {}),
+              ...(normalizedPatchPh !== undefined
+                ? { ph: normalizedPatchPh }
+                : {}),
+            }
+          : a
+      );
+      const nextShops =
+        normalizedPatchPh !== undefined && prev.shops
+          ? prev.shops.map((s) =>
+              s.ownerAccountId === currentAccount.id
+                ? {
+                    ...s,
+                    ownerPhone: normalizedPatchPh,
+                  }
+                : s
+            )
+          : prev.shops;
+      return {
+        ...prev,
+        accts: nextAccts,
+        shops: nextShops,
+      };
+    });
   };
 
   const handleChangeSalary = (amount: number) => {
@@ -1088,6 +1212,123 @@ export default function App() {
     });
   };
 
+  const handleChangeUserType = (nextType: UserAccountType) => {
+    if (isCloudActive) return;
+    if (nextType === 'shopkeeper') {
+      let savedWorkplace = '';
+      try {
+        const raw = localStorage.getItem('meri_hazri_staff_prefs_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw) as { workplace?: string };
+          savedWorkplace = (parsed.workplace || '').trim();
+        }
+      } catch {
+        // ignore
+      }
+      setRoot((prev) => {
+        const existingShops = prev.shops && prev.shops.length > 0 ? prev.shops : null;
+        if (existingShops) {
+          return {
+            ...prev,
+            userType: 'shopkeeper',
+            activeShopId: prev.activeShopId || existingShops[0].id,
+          };
+        }
+        const shopId = 'shop_1';
+        const ownerAcct =
+          prev.accts.find((a) => a.id === prev.cur) || prev.accts[0];
+        const newShop: LocalShop = {
+          id: shopId,
+          name: savedWorkplace || 'मेरी दुकान',
+          ownerPhone: normalizeMobileNumber(ownerAcct?.ph) || ownerAcct?.ph || '',
+          ownerAccountId: ownerAcct?.id || 'a1',
+        };
+        return {
+          ...prev,
+          userType: 'shopkeeper',
+          activeShopId: shopId,
+          shops: [newShop],
+          accts: prev.accts.map((a) => ({
+            ...a,
+            shopId: a.shopId || shopId,
+            roleLabel: a.id === ownerAcct?.id ? 'owner' : 'staff',
+          })),
+        };
+      });
+    } else {
+      setRoot((prev) => ({
+        ...prev,
+        userType: 'staff',
+      }));
+    }
+  };
+
+  const handleSwitchLocalShop = (shopId: string) => {
+    setRoot((prev) => {
+      const targetShop = prev.shops?.find((s) => s.id === shopId);
+      if (!targetShop) return prev;
+      const targetAcct =
+        prev.accts.find((a) => a.id === targetShop.ownerAccountId) ||
+        prev.accts.find((a) => a.shopId === shopId) ||
+        prev.accts[0];
+      return {
+        ...prev,
+        activeShopId: shopId,
+        cur: targetAcct ? targetAcct.id : prev.cur,
+      };
+    });
+    setUpToDate(todayKey);
+  };
+
+  const handleCreateLocalShop = ({
+    shopName,
+    ownerName,
+    ownerPhone,
+  }: {
+    shopName: string;
+    ownerName: string;
+    ownerPhone: string;
+  }) => {
+    const newShopId = `shop_${Date.now()}`;
+    const newOwnerId = `a_${Date.now()}`;
+    const cleanPhone = normalizeMobileNumber(ownerPhone);
+    const ownerAcct: Account = {
+      id: newOwnerId,
+      name: ownerName.trim(),
+      ph: cleanPhone,
+      em: '',
+      photo: '',
+      emo: '',
+      pin: '',
+      days: {},
+      money: [],
+      sal: {},
+      stories: [],
+      shopId: newShopId,
+      roleLabel: 'owner',
+    };
+    const newShop: LocalShop = {
+      id: newShopId,
+      name: shopName.trim(),
+      ownerPhone: cleanPhone,
+      ownerAccountId: newOwnerId,
+    };
+    setRoot((prev) => {
+      const existingShops =
+        prev.shops && prev.shops.length > 0 ? prev.shops : localShops;
+      return {
+        ...prev,
+        userType: 'shopkeeper',
+        activeShopId: newShopId,
+        shops: [...existingShops, newShop],
+        cur: newOwnerId,
+        accts: [...prev.accts, ownerAcct],
+      };
+    });
+    setUnlockedIds((prev) => ({ ...prev, [newOwnerId]: true }));
+    setUpToDate(todayKey);
+  };
+
   const handleSaveAccount = async (
     mode: 'add' | 'edit',
     payload: {
@@ -1098,19 +1339,48 @@ export default function App() {
       photo: string;
       emo: string;
       passcode?: string;
+      ownerPhone?: string;
     }
   ) => {
     if (isCloudActive && shop) {
       if (mode === 'add') {
         if (isCloudStaff || !effectivePermissions.canManageStaff) return;
-        const createdId = await addShopStaff(shop, payload);
+        let workingShop = shop;
+        const cleanOwnerPh = normalizeMobileNumber(
+          payload.ownerPhone || shop.ownerPhone
+        );
+        if (
+          cloudRole === 'owner' &&
+          firebaseUser &&
+          isValidMobileNumber(cleanOwnerPh) &&
+          cleanOwnerPh !== normalizeMobileNumber(shop.ownerPhone)
+        ) {
+          const savedOwnerPh = await updateShopOwnerPhone(
+            shop.shopId,
+            firebaseUser.uid,
+            cleanOwnerPh
+          );
+          workingShop = { ...shop, ownerPhone: savedOwnerPh };
+          setShop(workingShop);
+          setUserShops((prev) =>
+            prev.map((item) =>
+              item.shop.shopId === shop.shopId
+                ? { ...item, shop: { ...item.shop, ownerPhone: savedOwnerPh } }
+                : item
+            )
+          );
+        }
+        const createdId = await addShopStaff(workingShop, payload);
         setSelectedCloudStaffId(createdId);
         setUpToDate(todayKey);
         return;
       }
       if (mode === 'edit' && payload.id) {
         if (isCloudStaff) {
-          await saveStaffDirectoryProfile(shop.shopId, payload.id, {
+          if (!firebaseUser) return;
+          await saveStaffSelfProfile(shop.shopId, payload.id, firebaseUser.uid, {
+            name: payload.name,
+            ph: payload.ph,
             photo: payload.photo,
             emo: payload.emo,
           });
@@ -1121,6 +1391,20 @@ export default function App() {
             { name: payload.name, ph: payload.ph, em: payload.em },
             { name: payload.name, photo: payload.photo, emo: payload.emo }
           );
+          if (
+            cloudRole === 'owner' &&
+            firebaseUser &&
+            payload.id === member?.staffId &&
+            isValidMobileNumber(payload.ph)
+          ) {
+            const cleanPh = normalizeMobileNumber(payload.ph);
+            const savedPh = await updateShopOwnerPhone(
+              shop.shopId,
+              firebaseUser.uid,
+              cleanPh
+            );
+            setShop((prev) => (prev ? { ...prev, ownerPhone: savedPh } : prev));
+          }
         }
         return;
       }
@@ -1128,11 +1412,30 @@ export default function App() {
     }
 
     if (mode === 'add') {
+      if (effectiveUserType !== 'shopkeeper') {
+        throw new Error('स्टाफ़ केवल अपना एक ही अकाउंट रख सकता है');
+      }
+      const cleanOwnerPh = normalizeMobileNumber(
+        payload.ownerPhone || activeOwnerPhone
+      );
+      const cleanStaffPh = normalizeMobileNumber(payload.ph);
+      if (!isValidMobileNumber(cleanOwnerPh)) {
+        throw new Error(
+          'स्टाफ़ जोड़ने से पहले दुकान मालिक का 10 अंकों का मोबाइल नंबर डालना अनिवार्य है'
+        );
+      }
+      if (!isValidMobileNumber(cleanStaffPh)) {
+        throw new Error(
+          'दुकान में स्टाफ़ जोड़ने के लिए स्टाफ़ का 10 अंकों का मोबाइल नंबर अनिवार्य है'
+        );
+      }
+
+      const targetShopId = activeLocalShop?.id || 'shop_1';
       const newId = `a${Date.now()}`;
       const baseAcct: Account = {
         id: newId,
         name: payload.name,
-        ph: payload.ph,
+        ph: cleanStaffPh,
         em: payload.em,
         photo: payload.photo,
         emo: payload.emo,
@@ -1141,6 +1444,35 @@ export default function App() {
         money: [],
         sal: {},
         stories: [],
+        shopId: targetShopId,
+        roleLabel: 'staff',
+        phoneVerified: true,
+      };
+
+      const applyLocalStaffAdd = (createdAcct: Account) => {
+        setRoot((prev) => {
+          const shopsBase =
+            prev.shops && prev.shops.length > 0 ? prev.shops : localShops;
+          const nextShops = shopsBase.map((s) =>
+            s.id === targetShopId ? { ...s, ownerPhone: cleanOwnerPh } : s
+          );
+          const ownerAcctId = nextShops.find(
+            (s) => s.id === targetShopId
+          )?.ownerAccountId;
+          const nextAccts = prev.accts.map((a) =>
+            a.id === ownerAcctId
+              ? { ...a, ph: cleanOwnerPh, roleLabel: 'owner' as const, shopId: targetShopId }
+              : a
+          );
+          return {
+            ...prev,
+            userType: 'shopkeeper',
+            activeShopId: targetShopId,
+            shops: nextShops,
+            cur: newId,
+            accts: [...nextAccts, createdAcct],
+          };
+        });
       };
 
       if (payload.passcode) {
@@ -1159,10 +1491,7 @@ export default function App() {
             [newId]: masterKeyBytes,
           }));
           setUnlockedIds((prev) => ({ ...prev, [newId]: true }));
-          setRoot((prev) => ({
-            cur: newId,
-            accts: [...prev.accts, sealedAccount],
-          }));
+          applyLocalStaffAdd(sealedAccount);
           setRecoveryNotice({
             accountName: payload.name,
             key: recoveryKeyFormatted,
@@ -1174,10 +1503,7 @@ export default function App() {
         }
       }
 
-      setRoot((prev) => ({
-        cur: newId,
-        accts: [...prev.accts, baseAcct],
-      }));
+      applyLocalStaffAdd(baseAcct);
       setUnlockedIds((prev) => ({ ...prev, [newId]: true }));
       setUpToDate(todayKey);
     } else if (payload.id) {
@@ -1185,14 +1511,18 @@ export default function App() {
       if (target && (target.e2ee?.enabled || target.pin) && !unlockedIds[target.id]) {
         return; // Cannot edit a locked account
       }
+      const cleanPh = normalizeMobileNumber(payload.ph) || payload.ph.trim();
       setRoot((prev) => ({
         ...prev,
+        shops: prev.shops?.map((s) =>
+          s.ownerAccountId === payload.id ? { ...s, ownerPhone: cleanPh } : s
+        ),
         accts: prev.accts.map((a) => {
           if (a.id !== payload.id) return a;
           return {
             ...a,
             name: payload.name,
-            ph: payload.ph,
+            ph: cleanPh,
             em: payload.em,
             photo: payload.photo,
             emo: payload.emo,
@@ -1225,12 +1555,13 @@ export default function App() {
 
     if (root.accts.length < 2) return;
     const target = root.accts.find((a) => a.id === id);
-    if ((target?.e2ee?.enabled || target?.pin) && !unlockedIds[id]) {
+    if (!target || target.roleLabel === 'owner') return;
+    if ((target.e2ee?.enabled || target.pin) && !unlockedIds[id]) {
       setRoot((prev) => ({ ...prev, cur: id }));
       setAccountModal({ open: false, mode: 'list' });
       return;
     }
-    target?.stories?.forEach((s) => {
+    target.stories?.forEach((s) => {
       if (s.mediaId) void deleteMediaBlob(s.mediaId);
     });
     setSessionMasterKeys((prev) => {
@@ -1245,8 +1576,15 @@ export default function App() {
     });
     setRoot((prev) => {
       const remaining = prev.accts.filter((a) => a.id !== id);
+      const sameShopRemaining = activeLocalShop
+        ? remaining.filter(
+            (a) => (a.shopId || localShops[0]?.id) === activeLocalShop.id
+          )
+        : remaining;
+      const nextFallback = sameShopRemaining[0] || remaining[0];
       return {
-        cur: prev.cur === id ? remaining[0].id : prev.cur,
+        ...prev,
+        cur: prev.cur === id && nextFallback ? nextFallback.id : prev.cur,
         accts: remaining,
       };
     });
@@ -1528,29 +1866,58 @@ export default function App() {
   }
 
   const handleCompleteWelcome = ({
+    userType,
     name,
     salary,
     workplace,
+    phone,
   }: {
+    userType: UserAccountType;
     name: string;
     salary: number;
     workplace: string;
+    phone: string;
   }) => {
     const trimmedName = name.trim();
+    const cleanPhone = normalizeMobileNumber(phone);
     if (trimmedName) {
       const mKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
-      setRoot((prev) => ({
-        ...prev,
-        accts: prev.accts.map((a, idx) =>
-          idx === 0 || a.id === prev.cur
-            ? {
-                ...a,
-                name: trimmedName,
-                sal: salary > 0 ? { ...a.sal, [mKey]: salary } : a.sal,
-              }
-            : a
-        ),
-      }));
+      setRoot((prev) => {
+        const firstId = prev.accts[0]?.id || 'a1';
+        const isShopkeeper = userType === 'shopkeeper';
+        const initialShopId = 'shop_1';
+        const nextShops: LocalShop[] | undefined = isShopkeeper
+          ? [
+              {
+                id: initialShopId,
+                name: workplace.trim() || 'मेरी दुकान',
+                ownerPhone: cleanPhone,
+                ownerAccountId: firstId,
+              },
+            ]
+          : undefined;
+        return {
+          ...prev,
+          userType,
+          activeShopId: isShopkeeper ? initialShopId : undefined,
+          shops: nextShops,
+          accts: prev.accts.map((a, idx) =>
+            idx === 0 || a.id === prev.cur
+              ? {
+                  ...a,
+                  name: trimmedName,
+                  ph: cleanPhone || a.ph || '',
+                  roleLabel: isShopkeeper ? 'owner' : 'staff',
+                  shopId: isShopkeeper ? initialShopId : undefined,
+                  sal:
+                    !isShopkeeper && salary > 0
+                      ? { ...a.sal, [mKey]: salary }
+                      : a.sal,
+                }
+              : a
+          ),
+        };
+      });
     }
     if (workplace.trim()) {
       try {
@@ -1629,7 +1996,13 @@ export default function App() {
           onOpenShopConnect={() => openShopTeam('team')}
           accountsCount={activeAccounts.length}
           firebaseUserEmail={firebaseUser?.email || ''}
-          canCreateAccount={!isCloudStaff && effectivePermissions.canManageStaff}
+          canCreateAccount={canCreateNewAccount}
+          userType={effectiveUserType}
+          activeShopName={
+            isCloudActive ? shop?.name || '' : activeLocalShop?.name || ''
+          }
+          shopsCount={isCloudActive ? userShops.length : localShops.length}
+          onChangeUserType={handleChangeUserType}
           onOpenAccountList={() => setAccountModal({ open: true, mode: 'list' })}
           onOpenCreateAccount={() => setAccountModal({ open: true, mode: 'add' })}
           onOpenEditProfile={() => setAccountModal({ open: true, mode: 'edit' })}
@@ -2429,11 +2802,20 @@ export default function App() {
         currentAccount={currentAccount}
         unlockedIds={unlockedIds}
         cloudRole={cloudRole}
-        canManageStaff={effectivePermissions.canManageStaff}
+        canManageStaff={canCreateNewAccount}
+        userType={effectiveUserType}
+        localShops={localShops}
+        activeShopId={activeLocalShop?.id || ''}
+        activeShopName={
+          isCloudActive ? shop?.name || '' : activeLocalShop?.name || ''
+        }
+        ownerPhone={activeOwnerPhone}
         onClose={() => setAccountModal((s) => ({ ...s, open: false }))}
         onSelectAccount={handleSelectAccount}
         onSaveAccount={handleSaveAccount}
         onDeleteAccount={handleDeleteAccount}
+        onSwitchLocalShop={handleSwitchLocalShop}
+        onCreateLocalShop={handleCreateLocalShop}
         onOpenStoryComposer={() => setStoryComposerOpen(true)}
         onOpenStoryViewer={(accountId) => {
           const acct = storyViewerAccounts.find((a) => a.id === accountId);
@@ -2458,6 +2840,8 @@ export default function App() {
         member={member}
         userShops={userShops}
         accounts={activeAccounts}
+        userType={effectiveUserType}
+        defaultPhone={activeOwnerPhone || currentAccount.ph || ''}
         effectivePermissions={effectivePermissions}
         directory={shopDirectory}
         followedStaffIds={followedStaffIds}
@@ -2473,26 +2857,27 @@ export default function App() {
         onGoogleLogout={async () => {
           await signOut(auth);
         }}
-        onCreateShop={async (shopName, syncLocal) => {
+        onCreateShop={async (shopName, syncLocal, ownerPhone) => {
           if (!firebaseUser) return;
           const ownerSeed: Account = {
             id: 'a1',
             name:
-              firebaseUser.displayName || root.accts[0]?.name || 'Shop Owner',
-            ph: root.accts[0]?.ph || '',
+              firebaseUser.displayName || currentAccount.name || 'Shop Owner',
+            ph: ownerPhone,
             em: firebaseUser.email || '',
-            photo: root.accts[0]?.photo || '',
-            emo: root.accts[0]?.emo || '',
+            photo: currentAccount.photo || '',
+            emo: currentAccount.emo || '',
             days: {},
             money: [],
             sal: {},
             stories: [],
           };
-          const seedList = syncLocal ? root.accts : [ownerSeed];
+          const seedList = syncLocal ? activeAccounts : [ownerSeed];
           const res = await createShopWorkspace(
             firebaseUser,
             shopName,
-            seedList
+            seedList,
+            ownerPhone
           );
           setShopDirectory([]);
           setShopAccounts([]);
@@ -2507,9 +2892,14 @@ export default function App() {
           const refreshedShops = await loadUserShops(firebaseUser, shopIds);
           setUserShops(refreshedShops);
         }}
-        onJoinShop={async (code) => {
+        onJoinShop={async (code, staffPhone) => {
           if (!firebaseUser) return;
-          const res = await joinShopByCode(firebaseUser, code);
+          const res = await joinShopByCode(
+            firebaseUser,
+            code,
+            staffPhone,
+            currentAccount.name
+          );
           setShopDirectory([]);
           setShopAccounts([]);
           setFollowedStaffIds(new Set());
@@ -2522,6 +2912,22 @@ export default function App() {
           const { shopIds } = await ensureUserDoc(firebaseUser);
           const refreshedShops = await loadUserShops(firebaseUser, shopIds);
           setUserShops(refreshedShops);
+        }}
+        onUpdateOwnerPhone={async (ownerPhone) => {
+          if (!firebaseUser || !shop) return;
+          const savedPhone = await updateShopOwnerPhone(
+            shop.shopId,
+            firebaseUser.uid,
+            ownerPhone
+          );
+          setShop((prev) => (prev ? { ...prev, ownerPhone: savedPhone } : prev));
+          setUserShops((prev) =>
+            prev.map((item) =>
+              item.shop.shopId === shop.shopId
+                ? { ...item, shop: { ...item.shop, ownerPhone: savedPhone } }
+                : item
+            )
+          );
         }}
         onSwitchShop={handleSwitchShopWorkspace}
         onRenameShop={async (nextName) => {

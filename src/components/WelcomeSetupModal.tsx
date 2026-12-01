@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
-import { Store, UserPlus } from 'lucide-react';
+import { CheckCircle2, Phone, Store, UserCheck, UserPlus } from 'lucide-react';
+import { UserAccountType } from '../types';
+import { isValidMobileNumber, normalizeMobileNumber } from '../utils/hazri';
 
 interface WelcomeSetupModalProps {
   isOpen: boolean;
   onComplete: (payload: {
+    userType: UserAccountType;
     name: string;
     salary: number;
     workplace: string;
+    phone: string;
   }) => void;
   onOpenShopLogin: () => void;
   onSkip: () => void;
@@ -18,21 +22,42 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   onOpenShopLogin,
   onSkip,
 }) => {
+  const [userType, setUserType] = useState<UserAccountType>('staff');
   const [name, setName] = useState('');
   const [salary, setSalary] = useState('');
   const [workplace, setWorkplace] = useState('');
+  const [phone, setPhone] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
   if (!isOpen) return null;
 
+  const isShopkeeper = userType === 'shopkeeper';
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg('');
     const trimmedName = name.trim();
-    if (!trimmedName) return;
+    if (!trimmedName) {
+      setErrorMsg('कृपया अपना नाम लिखें');
+      return;
+    }
+    if (isShopkeeper && !workplace.trim()) {
+      setErrorMsg('कृपया अपनी दुकान / शॉप का नाम लिखें');
+      return;
+    }
+    const cleanPhone = normalizeMobileNumber(phone);
+    if (phone.trim() && !isValidMobileNumber(cleanPhone)) {
+      setErrorMsg('मोबाइल नंबर डाल रहे हैं तो सही 10 अंकों का नंबर डालें');
+      return;
+    }
+
     const parsedSalary = Math.max(0, parseFloat(salary) || 0);
     onComplete({
+      userType,
       name: trimmedName,
-      salary: parsedSalary,
+      salary: isShopkeeper ? 0 : parsedSalary,
       workplace: workplace.trim(),
+      phone: cleanPhone,
     });
   };
 
@@ -42,7 +67,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="welcome-setup-title"
-        className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
 
@@ -59,7 +84,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 अपना अकाउंट बनाएं
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                अपनी रोज़ की हाज़िरी और सैलरी का हिसाब रखें
+                पहले चुनें — आप स्टाफ़ हैं या दुकान मालिक?
               </p>
             </div>
           </div>
@@ -73,13 +98,85 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
           </button>
         </div>
 
+        {/* Role Selection Cards */}
+        <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setUserType('staff');
+              setErrorMsg('');
+            }}
+            className={`relative flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
+              userType === 'staff'
+                ? 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-600/20 dark:border-indigo-500 dark:bg-indigo-950/50'
+                : 'border-slate-200 bg-slate-50 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70'
+            }`}
+          >
+            <div className="flex w-full items-center justify-between">
+              <div
+                className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                  userType === 'staff'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-white text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <UserCheck className="h-4 w-4" />
+              </div>
+              {userType === 'staff' && (
+                <CheckCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              )}
+            </div>
+            <div className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
+              स्टाफ़ (Staff)
+            </div>
+            <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+              केवल 1 अपना अकाउंट — खुद की हाज़िरी व सैलरी रखें
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setUserType('shopkeeper');
+              setErrorMsg('');
+            }}
+            className={`relative flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
+              userType === 'shopkeeper'
+                ? 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-600/20 dark:border-indigo-500 dark:bg-indigo-950/50'
+                : 'border-slate-200 bg-slate-50 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70'
+            }`}
+          >
+            <div className="flex w-full items-center justify-between">
+              <div
+                className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                  userType === 'shopkeeper'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-white text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <Store className="h-4 w-4" />
+              </div>
+              {userType === 'shopkeeper' && (
+                <CheckCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              )}
+            </div>
+            <div className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
+              दुकान मालिक
+            </div>
+            <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+              1 शॉप = 1 मालिक + कई स्टाफ़ जोड़ें व अलग शॉप बनाएं
+            </p>
+          </button>
+        </div>
+
         <form onSubmit={handleSubmit} className="mt-4 space-y-3">
           <div>
             <label
               htmlFor="welcome-name"
               className="block text-xs font-medium text-slate-600 dark:text-slate-400"
             >
-              आपका नाम <span className="text-red-500">*</span>
+              {isShopkeeper ? 'मालिक का नाम' : 'आपका नाम'}{' '}
+              <span className="text-red-500">*</span>
             </label>
             <input
               id="welcome-name"
@@ -88,56 +185,109 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="जैसे: राहुल शर्मा"
+              placeholder={isShopkeeper ? 'जैसे: रमेश गुप्ता' : 'जैसे: राहुल शर्मा'}
               className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label
-                htmlFor="welcome-salary"
-                className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-              >
-                महीने की सैलरी (₹)
-              </label>
-              <input
-                id="welcome-salary"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                value={salary}
-                onChange={(e) => setSalary(e.target.value)}
-                placeholder="जैसे: 12000"
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
-            </div>
-
+          {isShopkeeper ? (
             <div>
               <label
                 htmlFor="welcome-workplace"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-400"
               >
-                दुकान / कंपनी (Optional)
+                दुकान / शॉप का नाम <span className="text-red-500">*</span>
               </label>
               <input
                 id="welcome-workplace"
                 type="text"
+                required
                 value={workplace}
                 onChange={(e) => setWorkplace(e.target.value)}
-                placeholder="जैसे: बालाजी स्टोर"
+                placeholder="जैसे: बालाजी टेक्सटाइल्स"
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="welcome-salary"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  महीने की सैलरी (₹)
+                </label>
+                <input
+                  id="welcome-salary"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={salary}
+                  onChange={(e) => setSalary(e.target.value)}
+                  placeholder="जैसे: 12000"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="welcome-workplace"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-400"
+                >
+                  दुकान / कंपनी (Optional)
+                </label>
+                <input
+                  id="welcome-workplace"
+                  type="text"
+                  value={workplace}
+                  onChange={(e) => setWorkplace(e.target.value)}
+                  placeholder="जैसे: बालाजी स्टोर"
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="welcome-phone"
+              className="flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-400"
+            >
+              <Phone className="h-3.5 w-3.5 text-slate-400" />
+              <span>मोबाइल नंबर (अभी Optional)</span>
+            </label>
+            <input
+              id="welcome-phone"
+              type="tel"
+              inputMode="numeric"
+              maxLength={14}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="जैसे: 9876543210"
+              className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            />
+            <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+              {isShopkeeper
+                ? 'अकेले इस्तेमाल पर नंबर ज़रूरी नहीं, लेकिन स्टाफ़ जोड़ते समय आपका और स्टाफ़ दोनों का मोबाइल नंबर अनिवार्य होगा।'
+                : 'अकेले इस्तेमाल पर नंबर ज़रूरी नहीं, लेकिन किसी दुकान से जुड़ने पर मोबाइल नंबर वेरिफ़िकेशन अनिवार्य होगा।'}
+            </p>
           </div>
+
+          {errorMsg && (
+            <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
+              {errorMsg}
+            </p>
+          )}
 
           <button
             type="submit"
-            disabled={!name.trim()}
+            disabled={!name.trim() || (isShopkeeper && !workplace.trim())}
             className="min-h-[46px] w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
           >
-            मेरा अकाउंट शुरू करें
+            {isShopkeeper
+              ? 'दुकान मालिक अकाउंट शुरू करें'
+              : 'मेरा स्टाफ़ अकाउंट शुरू करें'}
           </button>
         </form>
 

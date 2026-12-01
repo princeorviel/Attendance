@@ -27,7 +27,12 @@ import {
   Story,
   UserShopSummary,
 } from '../types';
-import { DEFAULT_MANAGER_PERMISSIONS, expandDateRange } from './hazri';
+import {
+  DEFAULT_MANAGER_PERMISSIONS,
+  expandDateRange,
+  isValidMobileNumber,
+  normalizeMobileNumber,
+} from './hazri';
 
 function makeRandomCode(len = 8): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -151,6 +156,7 @@ export async function loadUserShops(
           name: String(sd.name || 'Shop'),
           ownerUid: String(sd.ownerUid || ''),
           ownerEmail: String(sd.ownerEmail || ''),
+          ownerPhone: sd.ownerPhone ? String(sd.ownerPhone) : '',
           joinCode: String(sd.joinCode || ''),
           managerUids: Array.isArray(sd.managerUids)
             ? sd.managerUids.map((x) => String(x))
@@ -250,6 +256,7 @@ export async function loadActiveShopContext(
         name: String(sd.name),
         ownerUid: String(sd.ownerUid),
         ownerEmail: String(sd.ownerEmail),
+        ownerPhone: sd.ownerPhone ? String(sd.ownerPhone) : '',
         joinCode: String(sd.joinCode),
         managerUids: Array.isArray(sd.managerUids) ? sd.managerUids : [],
       },
@@ -259,6 +266,7 @@ export async function loadActiveShopContext(
         ownerUid: String(md.ownerUid),
         email: String(md.email),
         displayName: String(md.displayName),
+        phone: md.phone ? String(md.phone) : '',
         role: (md.role as ShopRole) || 'staff',
         staffId: md.staffId ? String(md.staffId) : '',
         permissions: md.permissions
@@ -274,27 +282,38 @@ export async function loadActiveShopContext(
 export async function createShopWorkspace(
   user: User,
   shopName: string,
-  localAccounts: Account[]
+  localAccounts: Account[],
+  ownerPhone = ''
 ): Promise<{ shop: ShopDoc; member: ShopMemberDoc }> {
+  const cleanOwnerPhone = normalizeMobileNumber(
+    ownerPhone || localAccounts[0]?.ph || ''
+  );
+  if (!isValidMobileNumber(cleanOwnerPhone)) {
+    throw new Error(
+      'Shop बनाने और स्टाफ़ जोड़ने के लिए दुकान मालिक का 10 अंकों का मोबाइल नंबर ज़रूरी है'
+    );
+  }
+
   const shopId = `shop_${Date.now()}_${makeRandomCode(6).toLowerCase()}`;
   const joinCode = `SHOP-${makeRandomCode(8)}`;
   const ownerEmail = clampStr(user.email || 'user@example.com', 200);
   const ownerName = clampStr(user.displayName || 'Shop Owner', 100) || 'Shop Owner';
 
   try {
-    // 1. Create Shop doc
+    // 1. Create Shop doc (ownerPhone stored strictly on member-scoped shops/{shopId}, NEVER on shopInvites)
     await setDoc(doc(db, 'shops', shopId), {
       shopId,
       name: clampStr(shopName, 100) || 'My Shop',
       ownerUid: user.uid,
       ownerEmail,
+      ownerPhone: cleanOwnerPhone,
       joinCode,
       managerUids: [],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
 
-    // 2. Create secret invite doc
+    // 2. Create secret invite doc (Zero PII)
     await setDoc(doc(db, 'shopInvites', joinCode), {
       joinCode,
       shopId,
@@ -311,13 +330,14 @@ export async function createShopWorkspace(
       ownerUid: user.uid,
       email: ownerEmail,
       displayName: ownerName,
+      phone: cleanOwnerPhone,
       role: 'owner',
       staffId: ownerStaffId,
       joinedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
 
-    // 4. Sync initial accounts (owner = a1, others = staff slots)
+    // 4. Sync initial accounts (owner = first, others = staff slots)
     const accountsToSeed = localAccounts.length > 0 ? localAccounts : [];
     for (let i = 0; i < accountsToSeed.length; i++) {
       const acct = accountsToSeed[i];
@@ -327,6 +347,9 @@ export async function createShopWorkspace(
       const linkedEmail = isFirst
         ? ownerEmail.toLowerCase()
         : clampStr(acct.em, 200).toLowerCase();
+      const staffPh = isFirst
+        ? cleanOwnerPhone
+        : normalizeMobileNumber(acct.ph) || clampStr(acct.ph, 30);
 
       await setDoc(doc(db, 'shops', shopId, 'directory', staffId), {
         staffId,
@@ -352,7 +375,7 @@ export async function createShopWorkspace(
         linkedUid,
         linkedEmail,
         name: clampStr(acct.name, 100) || 'Staff',
-        ph: clampStr(acct.ph, 30),
+        ph: staffPh,
         em: clampStr(acct.em, 200),
         days: acct.days || {},
         selfDays: acct.selfDays || {},
@@ -363,8 +386,17 @@ export async function createShopWorkspace(
       });
     }
 
-    // 5. Update user's activeShopId & shopIds
+    // 5. Update user's activeShopId, shopIds, userType & phone
     await addShopIdToUserDoc(user, shopId);
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        userType: 'shopkeeper',
+        phone: cleanOwnerPhone,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // non-fatal
+    }
 
     return {
       shop: {
@@ -372,6 +404,7 @@ export async function createShopWorkspace(
         name: clampStr(shopName, 100) || 'My Shop',
         ownerUid: user.uid,
         ownerEmail,
+        ownerPhone: cleanOwnerPhone,
         joinCode,
         managerUids: [],
       },
@@ -381,6 +414,7 @@ export async function createShopWorkspace(
         ownerUid: user.uid,
         email: ownerEmail,
         displayName: ownerName,
+        phone: cleanOwnerPhone,
         role: 'owner',
         staffId: ownerStaffId,
       },
@@ -390,13 +424,46 @@ export async function createShopWorkspace(
   }
 }
 
+export async function updateShopOwnerPhone(
+  shopId: string,
+  ownerUid: string,
+  ownerPhone: string
+): Promise<string> {
+  const cleanPhone = normalizeMobileNumber(ownerPhone);
+  if (!isValidMobileNumber(cleanPhone)) {
+    throw new Error('कृपया 10 अंकों का सही मोबाइल नंबर डालें');
+  }
+  try {
+    await updateDoc(doc(db, 'shops', shopId), {
+      ownerPhone: cleanPhone,
+      updatedAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, 'shops', shopId, 'members', ownerUid), {
+      phone: cleanPhone,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanPhone;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `shops/${shopId}`);
+  }
+}
+
 export async function joinShopByCode(
   user: User,
-  rawCode: string
+  rawCode: string,
+  staffPhone = '',
+  preferredName = ''
 ): Promise<{ shop: ShopDoc; member: ShopMemberDoc }> {
   const joinCode = rawCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
   if (!joinCode) {
     throw new Error('सही Shop Code डालें');
+  }
+
+  const normalizedPhone = normalizeMobileNumber(staffPhone);
+  if (!isValidMobileNumber(normalizedPhone)) {
+    throw new Error(
+      'Shop से जुड़ने के लिए आपका 10 अंकों का मोबाइल नंबर अनिवार्य है (ताकि आपकी पहचान वेरिफ़ाई हो सके)'
+    );
   }
 
   let inviteData: Record<string, unknown>;
@@ -414,7 +481,9 @@ export async function joinShopByCode(
   const shopId = String(inviteData.shopId);
   const ownerUid = String(inviteData.ownerUid);
   const userEmail = clampStr(user.email || 'user@example.com', 200).toLowerCase();
-  const displayName = clampStr(user.displayName || userEmail || 'Staff', 100) || 'Staff';
+  const displayName =
+    clampStr(preferredName || user.displayName || userEmail || 'Staff', 100) ||
+    'Staff';
 
   try {
     const memberRef = doc(db, 'shops', shopId, 'members', user.uid);
@@ -431,15 +500,43 @@ export async function joinShopByCode(
         ownerUid,
         email: userEmail,
         displayName,
+        phone: normalizedPhone,
         role: 'staff',
         staffId: '',
         joinCode,
         joinedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+    } else if (!existingMember.data().phone) {
+      await updateDoc(memberRef, {
+        phone: normalizedPhone,
+        updatedAt: serverTimestamp(),
+      });
     }
 
-    // Try finding an unlinked pre-created staffPrivate doc matching this user's Gmail
+    // 1. First try finding an unlinked pre-created staffPrivate slot matching Staff's 10-digit mobile number
+    if (!assignedStaffId) {
+      const phoneClaimQ = query(
+        collection(db, 'shops', shopId, 'staffPrivate'),
+        where('linkedUid', '==', ''),
+        where('ph', '==', normalizedPhone)
+      );
+      const phoneSnaps = await getDocs(phoneClaimQ);
+      const phoneMatch = phoneSnaps.docs[0];
+      if (phoneMatch) {
+        assignedStaffId = phoneMatch.id;
+        await updateDoc(doc(db, 'shops', shopId, 'staffPrivate', assignedStaffId), {
+          linkedUid: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+        await updateDoc(doc(db, 'shops', shopId, 'directory', assignedStaffId), {
+          linkedUid: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    // 2. Fallback: find an unlinked pre-created staffPrivate slot matching this user's Gmail
     if (!assignedStaffId && user.email) {
       const claimQ = query(
         collection(db, 'shops', shopId, 'staffPrivate'),
@@ -461,7 +558,7 @@ export async function joinShopByCode(
       }
     }
 
-    // If Owner didn't pre-create an email slot, create staff's own isolated slot
+    // 3. If Owner didn't pre-create a slot yet (existing Staff joining directly), create Staff's single isolated slot with verified phone
     if (!assignedStaffId) {
       const shopSnap = await getDoc(doc(db, 'shops', shopId));
       const managerUids = Array.isArray(shopSnap.data()?.managerUids)
@@ -502,7 +599,7 @@ export async function joinShopByCode(
           linkedUid: user.uid,
           linkedEmail: userEmail,
           name: displayName,
-          ph: '',
+          ph: normalizedPhone,
           em: userEmail,
           days: {},
           selfDays: {},
@@ -520,6 +617,14 @@ export async function joinShopByCode(
     });
 
     await addShopIdToUserDoc(user, shopId);
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        phone: normalizedPhone,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // non-fatal
+    }
 
     const ctx = await loadActiveShopContext(user, shopId);
     if (!ctx) {
@@ -679,6 +784,18 @@ export async function addShopStaff(
     emo: string;
   }
 ): Promise<string> {
+  if (!isValidMobileNumber(shop.ownerPhone)) {
+    throw new Error(
+      'स्टाफ़ जोड़ने से पहले दुकान मालिक का 10 अंकों का मोबाइल नंबर जोड़ना अनिवार्य है'
+    );
+  }
+  const cleanStaffPhone = normalizeMobileNumber(payload.ph);
+  if (!isValidMobileNumber(cleanStaffPhone)) {
+    throw new Error(
+      'दुकान में स्टाफ़ जोड़ने के लिए स्टाफ़ का 10 अंकों का मोबाइल नंबर अनिवार्य है'
+    );
+  }
+
   const staffId = `staff_${Date.now()}_${makeRandomCode(4).toLowerCase()}`;
   const cleanEmail = clampStr(payload.em, 200).toLowerCase();
   try {
@@ -706,7 +823,7 @@ export async function addShopStaff(
       linkedUid: '',
       linkedEmail: cleanEmail,
       name: clampStr(payload.name, 100) || 'Staff',
-      ph: clampStr(payload.ph, 30),
+      ph: cleanStaffPhone,
       em: cleanEmail,
       days: {},
       selfDays: {},
@@ -868,10 +985,13 @@ export async function saveStaffSelfAttendance(
 export async function saveStaffDirectoryProfile(
   shopId: string,
   staffId: string,
-  patch: Partial<{ photo: string; emo: string; stories: Story[] }>
+  patch: Partial<{ name: string; photo: string; emo: string; stories: Story[] }>
 ): Promise<void> {
   try {
     const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.name !== undefined && clampStr(patch.name, 100)) {
+      clean.name = clampStr(patch.name, 100);
+    }
     if (patch.photo !== undefined) clean.photo = clampStr(patch.photo, 380000);
     if (patch.emo !== undefined) clean.emo = clampStr(patch.emo, 16);
     if (patch.stories !== undefined)
@@ -882,6 +1002,72 @@ export async function saveStaffDirectoryProfile(
       err,
       OperationType.UPDATE,
       `shops/${shopId}/directory/${staffId}`
+    );
+  }
+}
+
+export async function saveStaffSelfProfile(
+  shopId: string,
+  staffId: string,
+  uid: string,
+  patch: Partial<{ name: string; ph: string; photo: string; emo: string }>
+): Promise<void> {
+  try {
+    const dirClean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    const privClean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    const memClean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    let hasDir = false;
+    let hasPriv = false;
+    let hasMem = false;
+
+    if (patch.name !== undefined) {
+      const cleanName = clampStr(patch.name, 100);
+      if (cleanName) {
+        dirClean.name = cleanName;
+        privClean.name = cleanName;
+        memClean.displayName = cleanName;
+        hasDir = true;
+        hasPriv = true;
+        hasMem = true;
+      }
+    }
+    if (patch.photo !== undefined) {
+      dirClean.photo = clampStr(patch.photo, 380000);
+      hasDir = true;
+    }
+    if (patch.emo !== undefined) {
+      dirClean.emo = clampStr(patch.emo, 16);
+      hasDir = true;
+    }
+    if (patch.ph !== undefined) {
+      const normPh = normalizeMobileNumber(patch.ph);
+      const nextPh = normPh || clampStr(patch.ph, 30);
+      privClean.ph = nextPh;
+      hasPriv = true;
+      if (isValidMobileNumber(nextPh)) {
+        memClean.phone = nextPh;
+        hasMem = true;
+      }
+    }
+
+    const ops: Array<Promise<unknown>> = [];
+    if (hasDir) {
+      ops.push(updateDoc(doc(db, 'shops', shopId, 'directory', staffId), dirClean));
+    }
+    if (hasPriv) {
+      ops.push(
+        updateDoc(doc(db, 'shops', shopId, 'staffPrivate', staffId), privClean)
+      );
+    }
+    if (hasMem && uid) {
+      ops.push(updateDoc(doc(db, 'shops', shopId, 'members', uid), memClean));
+    }
+    await Promise.all(ops);
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `shops/${shopId}/staffPrivate/${staffId}`
     );
   }
 }
@@ -1508,6 +1694,7 @@ export function subscribeShopWorkspace(
             ownerUid: String(md.ownerUid),
             email: String(md.email),
             displayName: String(md.displayName),
+            phone: md.phone ? String(md.phone) : '',
             role: (md.role as ShopRole) || 'staff',
             staffId: md.staffId ? String(md.staffId) : '',
             permissions: md.permissions

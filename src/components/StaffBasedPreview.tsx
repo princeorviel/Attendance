@@ -37,6 +37,7 @@ import {
   ShopRole,
   StoryMediaType,
   ThemeMode,
+  UserAccountType,
 } from '../types';
 import { AdBanner } from './AdBanner';
 import { Avatar } from './Avatar';
@@ -142,6 +143,10 @@ interface StaffBasedPreviewProps {
   accountsCount: number;
   firebaseUserEmail?: string;
   canCreateAccount?: boolean;
+  userType?: UserAccountType;
+  activeShopName?: string;
+  shopsCount?: number;
+  onChangeUserType?: (nextType: UserAccountType) => void;
   accountIndex?: number;
   onOpenAccountList: () => void;
   onOpenCreateAccount: () => void;
@@ -194,6 +199,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   accountsCount,
   firebaseUserEmail,
   canCreateAccount = true,
+  userType = 'staff',
+  activeShopName = '',
+  shopsCount = 1,
+  onChangeUserType,
   accountIndex = 0,
   onOpenAccountList,
   onOpenCreateAccount,
@@ -567,13 +576,23 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 type="button"
                 onClick={() => {
                   setAvatarMenuOpen(false);
-                  onOpenAccountList();
+                  if (!canCreateAccount && onOpenEditProfile) {
+                    onOpenEditProfile();
+                  } else {
+                    onOpenAccountList();
+                  }
                 }}
-                title="अकाउंट बदलें या नया अकाउंट बनाएं"
+                title={
+                  canCreateAccount
+                    ? 'अकाउंट / स्टाफ़ बदलें या जोड़ें'
+                    : 'अपनी प्रोफ़ाइल बदलें'
+                }
                 className="inline-flex min-h-[30px] items-center gap-0.5 rounded-lg px-1 py-1 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200/60 dark:text-slate-100 dark:hover:bg-slate-700/60"
               >
                 <span className="max-w-[70px] truncate sm:max-w-[115px]">{account.name}</span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                {canCreateAccount && (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                )}
               </button>
 
               {avatarMenuOpen && (
@@ -665,8 +684,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               <button
                 type="button"
                 onClick={onOpenCreateAccount}
-                aria-label="नया अकाउंट बनाएं"
-                title="नया अकाउंट बनाएं"
+                aria-label="स्टाफ़ जोड़ें"
+                title="दुकान में नया स्टाफ़ जोड़ें"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
               >
                 <UserPlus className="h-4 w-4" />
@@ -1488,42 +1507,102 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {/* TAB 4: MY STAFF PROFILE, ACCOUNTS & CLOUD SHOP */}
         {activeTab === 'profile' && (
           <div className="mx-auto w-full max-w-2xl space-y-2.5 sm:space-y-4">
-            {/* Compact Accounts Switcher & Create Account Bar */}
+            {/* Role-Aware Account & Shop Bar */}
             <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
-                    <Users className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
-                      अकाउंट्स ({accountsCount})
+              {userType === 'staff' || cloudRole === 'staff' ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400">
+                        <UserCircle2 className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
+                          स्टाफ़ अकाउंट (1 पर्सनल अकाउंट)
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                          {account.name} · आप इसी प्रोफ़ाइल को एडिट कर सकते हैं
+                        </div>
+                      </div>
                     </div>
-                    <div className="truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-                      अभी खुला: {account.name}
-                    </div>
+                    {onOpenEditProfile && (
+                      <button
+                        type="button"
+                        onClick={onOpenEditProfile}
+                        className="min-h-[36px] shrink-0 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 sm:min-h-[40px]"
+                      >
+                        एडिट करें
+                      </button>
+                    )}
                   </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={onOpenAccountList}
-                    className="min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-[40px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                  >
-                    बदलें
-                  </button>
-                  {canCreateAccount && (
-                    <button
-                      type="button"
-                      onClick={onOpenCreateAccount}
-                      className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 sm:min-h-[40px] sm:px-3"
-                    >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      <span>नया अकाउंट</span>
-                    </button>
+                  {!cloudRole && onChangeUserType && (
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">
+                        क्या आपकी अपनी दुकान है और स्टाफ़ जोड़ने हैं?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onChangeUserType('shopkeeper')}
+                        className="shrink-0 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        दुकान मालिक बनें →
+                      </button>
+                    </div>
                   )}
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                        <Store className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
+                          {activeShopName || 'मेरी दुकान'} · मालिक व स्टाफ़ ({accountsCount})
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                          अभी खुला: {account.name}
+                          {shopsCount > 1 ? ` · ${shopsCount} दुकानें` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onOpenAccountList}
+                        className="min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-[40px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                      >
+                        दुकान / स्टाफ़
+                      </button>
+                      {canCreateAccount && (
+                        <button
+                          type="button"
+                          onClick={onOpenCreateAccount}
+                          className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 sm:min-h-[40px] sm:px-3"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          <span>स्टाफ़ जोड़ें</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {!cloudRole && accountsCount <= 1 && shopsCount <= 1 && onChangeUserType && (
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] dark:border-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">
+                        केवल अपना पर्सनल स्टाफ़ अकाउंट रखना चाहते हैं?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onChangeUserType('staff')}
+                        className="shrink-0 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        स्टाफ़ मोड चुनें
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -1634,17 +1713,20 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 sm:text-xs dark:text-slate-400">
-                    मालिक का WhatsApp नंबर (सीधा हिसाब भेजने के लिए, Optional)
+                    {userType === 'shopkeeper' && cloudRole !== 'staff'
+                      ? 'दुकान मालिक का मोबाइल नंबर (अकेले के लिए Optional, स्टाफ़ जोड़ने पर अनिवार्य)'
+                      : 'मेरा मोबाइल नंबर (अकेले के लिए Optional, दुकान से जुड़ने पर अनिवार्य)'}
                   </label>
                   <input
                     type="tel"
-                    inputMode="tel"
+                    inputMode="numeric"
+                    maxLength={14}
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value)}
                     onBlur={() => {
                       if (phoneInput.trim() !== (account.ph || '')) {
                         onUpdateProfile({ ph: phoneInput.trim() });
-                        showToast('नंबर सेव हो गया');
+                        showToast('मोबाइल नंबर सेव हो गया');
                       }
                     }}
                     placeholder="जैसे 9876543210"

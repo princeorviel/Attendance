@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   Pencil,
+  Phone,
   Plus,
   RefreshCw,
   Send,
@@ -27,11 +28,14 @@ import {
   ShopMemberDoc,
   ShopShareDoc,
   StaffDirectoryCard,
+  UserAccountType,
   UserShopSummary,
 } from '../types';
 import {
   DEFAULT_MANAGER_PERMISSIONS,
   getAccountColorHue,
+  isValidMobileNumber,
+  normalizeMobileNumber,
 } from '../utils/hazri';
 import { getPublicAppUrl } from '../utils/appUrl';
 
@@ -44,6 +48,8 @@ interface ShopTeamModalProps {
   member: ShopMemberDoc | null;
   userShops: UserShopSummary[];
   accounts?: Account[];
+  userType?: UserAccountType;
+  defaultPhone?: string;
   effectivePermissions: ManagerPermissions;
   directory: StaffDirectoryCard[];
   followedStaffIds: Set<string>;
@@ -55,8 +61,13 @@ interface ShopTeamModalProps {
   onClose: () => void;
   onGoogleLogin: () => Promise<void>;
   onGoogleLogout: () => Promise<void>;
-  onCreateShop: (shopName: string, syncLocal: boolean) => Promise<void>;
-  onJoinShop: (code: string) => Promise<void>;
+  onCreateShop: (
+    shopName: string,
+    syncLocal: boolean,
+    ownerPhone: string
+  ) => Promise<void>;
+  onJoinShop: (code: string, staffPhone: string) => Promise<void>;
+  onUpdateOwnerPhone?: (ownerPhone: string) => Promise<void>;
   onSwitchShop: (shopId: string) => Promise<void>;
   onRenameShop: (nextName: string) => Promise<void>;
   onRegenerateJoinCode: () => Promise<void>;
@@ -97,6 +108,8 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   member,
   userShops,
   accounts = [],
+  userType = 'staff',
+  defaultPhone = '',
   effectivePermissions,
   directory,
   followedStaffIds,
@@ -110,6 +123,7 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   onGoogleLogout,
   onCreateShop,
   onJoinShop,
+  onUpdateOwnerPhone,
   onSwitchShop,
   onRenameShop,
   onRegenerateJoinCode,
@@ -129,10 +143,14 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   const [showCreateJoin, setShowCreateJoin] = useState(false);
   const [editingBranchName, setEditingBranchName] = useState(false);
   const [branchNameDraft, setBranchNameDraft] = useState('');
+  const [editingOwnerPhone, setEditingOwnerPhone] = useState(false);
+  const [ownerPhoneDraft, setOwnerPhoneDraft] = useState('');
   const [expandedPermUid, setExpandedPermUid] = useState('');
   const [shopNameInput, setShopNameInput] = useState('');
+  const [createOwnerPhone, setCreateOwnerPhone] = useState('');
   const [syncLocal, setSyncLocal] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinStaffPhone, setJoinStaffPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
@@ -152,13 +170,26 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
     setTab(initialTab);
     setShowCreateJoin(false);
     setEditingBranchName(false);
+    setEditingOwnerPhone(false);
     setExpandedPermUid('');
     setConfirmDeleteMode(null);
     setErrorMsg('');
     setStatusMsg('');
     setShareTitle(defaultShareTitle);
     setShareBody(defaultShareText);
-  }, [isOpen, initialTab, defaultShareTitle, defaultShareText]);
+    const seedPh = normalizeMobileNumber(defaultPhone || currentAccount.ph || '');
+    setCreateOwnerPhone(seedPh);
+    setJoinStaffPhone(seedPh);
+    setOwnerPhoneDraft(normalizeMobileNumber(shop?.ownerPhone || seedPh));
+  }, [
+    isOpen,
+    initialTab,
+    defaultShareTitle,
+    defaultShareText,
+    defaultPhone,
+    currentAccount.ph,
+    shop?.ownerPhone,
+  ]);
 
   useEffect(() => {
     if (confirmDeleteMode && confirmBannerRef.current) {
@@ -176,9 +207,12 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
     member?.role === 'owner' || member?.role === 'manager';
 
   const accountEmailByStaffId = new Map<string, string>();
+  const accountPhoneByStaffId = new Map<string, string>();
   accounts.forEach((a) => {
     const email = (a.linkedEmail || a.em || '').trim().toLowerCase();
     if (email) accountEmailByStaffId.set(a.id, email);
+    const ph = normalizeMobileNumber(a.ph);
+    if (ph) accountPhoneByStaffId.set(a.id, ph);
   });
 
   const shareRecipients = directory
@@ -220,10 +254,17 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!shopNameInput.trim()) return;
+    const cleanPhone = normalizeMobileNumber(createOwnerPhone);
+    if (!isValidMobileNumber(cleanPhone)) {
+      setErrorMsg(
+        'नई Shop बनाने व स्टाफ़ जोड़ने के लिए दुकान मालिक का 10 अंकों का मोबाइल नंबर अनिवार्य है'
+      );
+      return;
+    }
     setBusy(true);
     setErrorMsg('');
     try {
-      await onCreateShop(shopNameInput.trim(), syncLocal);
+      await onCreateShop(shopNameInput.trim(), syncLocal, cleanPhone);
       setShopNameInput('');
       setShowCreateJoin(false);
       showTempMsg('नई Shop बन गई! आपकी पुरानी Shops भी सुरक्षित हैं ✓');
@@ -237,13 +278,20 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinCodeInput.trim()) return;
+    const cleanPhone = normalizeMobileNumber(joinStaffPhone);
+    if (!isValidMobileNumber(cleanPhone)) {
+      setErrorMsg(
+        'दुकान से जुड़ने व वेरिफ़ाई होने के लिए आपका 10 अंकों का मोबाइल नंबर अनिवार्य है'
+      );
+      return;
+    }
     setBusy(true);
     setErrorMsg('');
     try {
-      await onJoinShop(joinCodeInput.trim());
+      await onJoinShop(joinCodeInput.trim(), cleanPhone);
       setJoinCodeInput('');
       setShowCreateJoin(false);
-      showTempMsg('आप सफलतापूर्वक Shop से जुड़ गए हैं ✓');
+      showTempMsg('मोबाइल नंबर वेरिफ़ाई हुआ — आप Shop से जुड़ गए हैं ✓');
     } catch (err) {
       setErrorMsg((err as Error)?.message || 'Shop से जुड़ने में समस्या आई');
     } finally {
@@ -337,7 +385,7 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   };
 
   const inviteText = shop
-    ? `हमारी शॉप "${shop.name}" के Attendance ऐप से जुड़ने के लिए ऐप खोलकर Google Login करें और यह Shop Code डालें:\n\nShop Code: ${shop.joinCode}\nलिंक: ${getPublicAppUrl()}`
+    ? `हमारी शॉप "${shop.name}" के Attendance ऐप से जुड़ने के लिए ऐप खोलकर Google Login करें, यह Shop Code और अपना 10 अंकों का मोबाइल नंबर डालें:\n\nShop Code: ${shop.joinCode}\nलिंक: ${getPublicAppUrl()}`
     : '';
 
   return (
@@ -501,68 +549,114 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
               </div>
             )}
 
-            {/* Option A: Create Shop as Owner */}
-            <form
-              onSubmit={handleCreate}
-              className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-2.5 dark:border-indigo-900 dark:bg-indigo-950/30"
-            >
-              <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
-                <Crown className="h-4 w-4 text-amber-500" />
-                <span>नई Shop बनाएं (Owner / Manager बनने के लिए)</span>
-              </div>
-              <input
-                type="text"
-                value={shopNameInput}
-                onChange={(e) => setShopNameInput(e.target.value)}
-                placeholder="Shop का नाम (जैसे: Sharma Textiles)"
-                required
-                className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              />
-              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+            {/* Dual Forms: Prioritize Staff Join for Staff users, Create Shop for Shopkeepers */}
+            <div className="flex flex-col gap-4">
+              {/* Option A: Create Shop as Shopkeeper */}
+              <form
+                onSubmit={handleCreate}
+                className={`rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-2.5 dark:border-indigo-900 dark:bg-indigo-950/30 ${
+                  userType === 'staff' && ownedShopsCount === 0
+                    ? 'order-2'
+                    : 'order-1'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
+                  <Crown className="h-4 w-4 text-amber-500" />
+                  <span>नई Shop बनाएं (दुकान मालिक — हर शॉप का अलग अकाउंट)</span>
+                </div>
                 <input
-                  type="checkbox"
-                  checked={syncLocal}
-                  onChange={(e) => setSyncLocal(e.target.checked)}
-                  className="h-4 w-4 accent-indigo-600"
+                  type="text"
+                  value={shopNameInput}
+                  onChange={(e) => setShopNameInput(e.target.value)}
+                  placeholder="Shop का नाम (जैसे: Sharma Textiles)"
+                  required
+                  className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
-                <span>इस फ़ोन के पुराने Local Offline अकाउंट भी नई Shop में कॉपी करें (वैकल्पिक)</span>
-              </label>
-              <button
-                type="submit"
-                disabled={busy}
-                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{busy ? 'बन रही है…' : 'नई Shop बनाएं व Code पाएं'}</span>
-              </button>
-            </form>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    दुकान मालिक का मोबाइल नंबर (10 अंक — स्टाफ़ वेरिफ़िकेशन के लिए अनिवार्य){' '}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={14}
+                    value={createOwnerPhone}
+                    onChange={(e) => setCreateOwnerPhone(e.target.value)}
+                    placeholder="जैसे: 9876543210"
+                    required
+                    className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={syncLocal}
+                    onChange={(e) => setSyncLocal(e.target.checked)}
+                    className="h-4 w-4 accent-indigo-600"
+                  />
+                  <span>इस फ़ोन के पुराने Local Offline अकाउंट भी नई Shop में कॉपी करें (वैकल्पिक)</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>{busy ? 'बन रही है…' : 'नई Shop बनाएं व Code पाएं'}</span>
+                </button>
+              </form>
 
-            {/* Option B: Join Shop as Staff */}
-            <form
-              onSubmit={handleJoin}
-              className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 dark:border-slate-800 dark:bg-slate-900"
-            >
-              <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
-                <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Staff के रूप में Shop से जुड़ें</span>
-              </div>
-              <input
-                type="text"
-                value={joinCodeInput}
-                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                placeholder="Owner से मिला Shop Code डालें (जैसे: SHOP-4K8P2A)"
-                required
-                className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm uppercase tracking-wider text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={busy}
-                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+              {/* Option B: Join Shop as Staff */}
+              <form
+                onSubmit={handleJoin}
+                className={`rounded-2xl border border-emerald-200 bg-white p-4 space-y-2.5 dark:border-emerald-900/60 dark:bg-slate-900 ${
+                  userType === 'staff' && ownedShopsCount === 0
+                    ? 'order-1'
+                    : 'order-2'
+                }`}
               >
-                <UserCheck className="h-4 w-4" />
-                <span>{busy ? 'जुड़ रहे हैं…' : 'Shop से जुड़ें'}</span>
-              </button>
-            </form>
+                <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
+                  <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Staff के रूप में दुकान से जुड़ें</span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                  दुकान से जुड़ते समय आपका <strong>10 अंकों का मोबाइल नंबर अनिवार्य</strong> है। यदि मालिक ने आपका नंबर पहले से जोड़ा है तो आपका अकाउंट ऑटो-वेरिफ़ाई हो जाएगा।
+                </p>
+                <input
+                  type="text"
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  placeholder="मालिक से मिला Shop Code डालें (जैसे: SHOP-4K8P2A)"
+                  required
+                  className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm uppercase tracking-wider text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    स्टाफ़ का मोबाइल नंबर (10 अंक — अनिवार्य){' '}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={14}
+                    value={joinStaffPhone}
+                    onChange={(e) => setJoinStaffPhone(e.target.value)}
+                    placeholder="आपका 10 अंकों का मोबाइल नंबर"
+                    required
+                    className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  <UserCheck className="h-4 w-4" />
+                  <span>{busy ? 'वेरिफ़ाई हो रहा है…' : 'मोबाइल वेरिफ़ाई करके जुड़ें'}</span>
+                </button>
+              </form>
+            </div>
 
             {/* Danger Zone: Permanently Delete Shopkeeper ID */}
             <div className="rounded-2xl border border-red-200 bg-red-50/60 p-3.5 space-y-2.5 dark:border-red-900/70 dark:bg-red-950/25">
@@ -792,6 +886,104 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
                     लॉगआउट
                   </button>
                 </div>
+              </div>
+
+              {/* Shopkeeper Verified Mobile Number Strip */}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-[11px] dark:border-slate-700">
+                {editingOwnerPhone && isOwner && onUpdateOwnerPhone ? (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const clean = normalizeMobileNumber(ownerPhoneDraft);
+                      if (!isValidMobileNumber(clean)) {
+                        setErrorMsg('कृपया सही 10 अंकों का मोबाइल नंबर डालें');
+                        return;
+                      }
+                      setBusy(true);
+                      setErrorMsg('');
+                      try {
+                        await onUpdateOwnerPhone(clean);
+                        setEditingOwnerPhone(false);
+                        showTempMsg('दुकान मालिक का मोबाइल नंबर सेव हो गया ✓');
+                      } catch (err) {
+                        setErrorMsg(
+                          (err as Error)?.message || 'मोबाइल नंबर सेव नहीं हो सका'
+                        );
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="flex w-full items-center gap-1.5"
+                  >
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={14}
+                      value={ownerPhoneDraft}
+                      onChange={(e) => setOwnerPhoneDraft(e.target.value)}
+                      placeholder="मालिक का 10 अंकों का नंबर"
+                      required
+                      className="min-h-[34px] flex-1 rounded-lg border border-indigo-300 bg-white px-2.5 font-mono-num text-xs text-slate-900 dark:border-indigo-700 dark:bg-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                    >
+                      सेव
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingOwnerPhone(false)}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    >
+                      रद्द
+                    </button>
+                  </form>
+                ) : isValidMobileNumber(shop.ownerPhone) ? (
+                  <div className="flex w-full items-center justify-between gap-2 text-slate-600 dark:text-slate-300">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Phone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>मालिक का मोबाइल:</span>
+                      <strong className="font-mono-num text-slate-900 dark:text-white">
+                        {shop.ownerPhone}
+                      </strong>
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                        वेरिफ़ाइड ✓
+                      </span>
+                    </span>
+                    {isOwner && onUpdateOwnerPhone && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOwnerPhoneDraft(shop.ownerPhone || '');
+                          setEditingOwnerPhone(true);
+                        }}
+                        className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        बदलें
+                      </button>
+                    )}
+                  </div>
+                ) : isOwner && onUpdateOwnerPhone ? (
+                  <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                    <span>
+                      ⚠️ स्टाफ़ जोड़ने से पहले मालिक का 10 अंकों का मोबाइल नंबर जोड़ें
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOwnerPhoneDraft(
+                          normalizeMobileNumber(defaultPhone || currentAccount.ph || '')
+                        );
+                        setEditingOwnerPhone(true);
+                      }}
+                      className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                    >
+                      नंबर जोड़ें
+                    </button>
+                  </div>
+                ) : null}
               </div>
 
               {member.role === 'manager' && (
@@ -1096,7 +1288,10 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
                                 {card.followersCount}
                               </span>{' '}
                               Followers
-                              {card.linkedUid ? ' · लॉगिन जुड़ा' : ' · लॉगिन बाकी'}
+                              {card.linkedUid ? ' · लॉगिन जुड़ा ✓' : ' · लॉगिन बाकी'}
+                              {accountPhoneByStaffId.get(card.staffId)
+                                ? ` · 📞 ${accountPhoneByStaffId.get(card.staffId)}`
+                                : ''}
                             </div>
                           </div>
                         </div>

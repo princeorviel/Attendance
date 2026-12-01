@@ -51,27 +51,46 @@ service cloud.firestore {
       );
     }
 
+    function hasUnboundMemberSlot(shopId) {
+      return exists(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)) &&
+        (
+          !('staffId' in get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data.staffId == ''
+        );
+    }
+
+    function matchesMemberPhone(shopId, targetPh) {
+      return exists(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)) &&
+        'phone' in get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data &&
+        get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data.phone is string &&
+        get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data.phone.size() == 10 &&
+        targetPh == get(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)).data.phone;
+    }
+
     // Entity Validators (Pillar 2)
     function isValidUserPrivate(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoUrl', 'activeShopId', 'shopIds', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoUrl', 'activeShopId', 'shopIds', 'userType', 'phone', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
         (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
         (!('activeShopId' in data) || (data.activeShopId is string && data.activeShopId.size() <= 128)) &&
         (!('shopIds' in data) || (data.shopIds is list && data.shopIds.size() <= 30 && (data.shopIds.size() == 0 || data.shopIds[0] is string))) &&
+        (!('userType' in data) || data.userType in ['staff', 'shopkeeper']) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidShop(data) {
       return data.keys().hasAll(['shopId', 'name', 'ownerUid', 'ownerEmail', 'joinCode', 'managerUids', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['shopId', 'name', 'ownerUid', 'ownerEmail', 'joinCode', 'managerUids', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['shopId', 'name', 'ownerUid', 'ownerEmail', 'ownerPhone', 'joinCode', 'managerUids', 'createdAt', 'updatedAt']) &&
         isValidId(data.shopId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         isValidId(data.ownerUid) &&
         data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 200 &&
+        (!('ownerPhone' in data) || (data.ownerPhone is string && data.ownerPhone.size() <= 30)) &&
         data.joinCode is string && data.joinCode.size() >= 4 && data.joinCode.size() <= 24 && data.joinCode.matches('^[A-Z0-9\\-]+$') &&
         data.managerUids is list && data.managerUids.size() <= 10 &&
         (data.managerUids.size() == 0 || data.managerUids[0] is string) &&
@@ -91,12 +110,13 @@ service cloud.firestore {
 
     function isValidShopMember(data) {
       return data.keys().hasAll(['uid', 'shopId', 'ownerUid', 'email', 'displayName', 'role', 'joinedAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'shopId', 'ownerUid', 'email', 'displayName', 'role', 'staffId', 'joinCode', 'permissions', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'shopId', 'ownerUid', 'email', 'displayName', 'phone', 'role', 'staffId', 'joinCode', 'permissions', 'joinedAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         isValidId(data.shopId) &&
         isValidId(data.ownerUid) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
         data.role in ['owner', 'manager', 'staff'] &&
         (!('staffId' in data) || (data.staffId is string && data.staffId.size() <= 128)) &&
         (!('joinCode' in data) || (data.joinCode is string && data.joinCode.size() <= 24)) &&
@@ -236,11 +256,11 @@ service cloud.firestore {
         incoming().email == existing().email &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'activeShopId', 'shopIds', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'activeShopId', 'shopIds', 'userType', 'phone', 'updatedAt']);
       allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
     }
 
-    // Secret Join Code Lookup (Exact get only; zero shop enumeration; parent shop ownership verified on create)
+    // Secret Join Code Lookup (Exact get only; zero shop enumeration; zero PII; parent shop ownership verified on create)
     match /shopInvites/{joinCode} {
       allow get: if isVerifiedUser() && isValidId(joinCode);
       allow list: if false;
@@ -275,7 +295,7 @@ service cloud.firestore {
         incoming().ownerUid == existing().ownerUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'joinCode', 'managerUids', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ownerPhone', 'joinCode', 'managerUids', 'updatedAt']);
       allow delete: if isVerifiedUser() && isValidId(shopId) && existing().ownerUid == request.auth.uid;
 
       // Memberships & Roles (Master Gate for Shop Tenant Access)
@@ -314,8 +334,18 @@ service cloud.firestore {
           incoming().joinedAt == existing().joinedAt &&
           incoming().updatedAt == request.time &&
           (
-            (isShopOwner(shopId) && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'permissions', 'staffId', 'displayName', 'updatedAt'])) ||
-            (request.auth.uid == memberUid && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['staffId', 'displayName', 'updatedAt']))
+            (isShopOwner(shopId) && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'permissions', 'staffId', 'displayName', 'phone', 'updatedAt'])) ||
+            (
+              request.auth.uid == memberUid &&
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['staffId', 'displayName', 'phone', 'updatedAt']) &&
+              (
+                !('phone' in incoming().diff(existing()).affectedKeys()) ||
+                !('phone' in existing()) ||
+                existing().phone == '' ||
+                ('staffId' in existing() && existing().staffId != '')
+              )
+            )
           );
         allow delete: if isVerifiedUser() && isValidId(shopId) && isValidId(memberUid) &&
           isShopOwner(shopId);
@@ -335,7 +365,7 @@ service cloud.firestore {
           incoming().ownerUid == get(/databases/$(database)/documents/shops/$(shopId)).data.ownerUid &&
           (
             isShopOwnerOrManager(shopId) ||
-            (isShopMember(shopId) && incoming().linkedUid == request.auth.uid && incoming().roleLabel == 'staff' && incoming().followersCount == 0)
+            (isShopMember(shopId) && hasUnboundMemberSlot(shopId) && incoming().linkedUid == request.auth.uid && incoming().roleLabel == 'staff' && incoming().followersCount == 0)
           );
         allow update: if isVerifiedUser() && isValidId(shopId) && isValidId(staffId) &&
           isValidStaffDirectory(incoming()) &&
@@ -347,16 +377,20 @@ service cloud.firestore {
           (
             // Tier 1: Owner/Manager full profile & role updates
             (isShopOwnerOrManager(shopId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photo', 'emo', 'roleLabel', 'linkedUid', 'managerUids', 'stories', 'followersCount', 'updatedAt'])) ||
-            // Tier 2a: Linked staff member updating own avatar/stories
-            (isShopMember(shopId) && existing().linkedUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['photo', 'emo', 'stories', 'updatedAt'])) ||
-            // Tier 2b: Staff claiming pre-created email-matched profile
+            // Tier 2a: Linked staff member updating own name/avatar/stories
+            (isShopMember(shopId) && existing().linkedUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photo', 'emo', 'stories', 'updatedAt'])) ||
+            // Tier 2b: Unbound Staff claiming pre-created email-matched OR phone-matched profile
             (
               isShopMember(shopId) &&
+              hasUnboundMemberSlot(shopId) &&
               (!('linkedUid' in existing()) || existing().linkedUid == '') &&
               incoming().linkedUid == request.auth.uid &&
               incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']) &&
               exists(/databases/$(database)/documents/shops/$(shopId)/staffPrivate/$(staffId)) &&
-              get(/databases/$(database)/documents/shops/$(shopId)/staffPrivate/$(staffId)).data.linkedEmail == request.auth.token.email
+              (
+                get(/databases/$(database)/documents/shops/$(shopId)/staffPrivate/$(staffId)).data.linkedEmail == request.auth.token.email ||
+                matchesMemberPhone(shopId, get(/databases/$(database)/documents/shops/$(shopId)/staffPrivate/$(staffId)).data.ph)
+              )
             ) ||
             // Tier 2c: Atomic +1/-1 followersCount coupled with follow edge create/delete (Pillar 7)
             (
@@ -384,13 +418,15 @@ service cloud.firestore {
         allow get: if isVerifiedUser() && isValidId(shopId) && isValidId(staffId) && isShopMember(shopId) && (
           isShopOwnerOrManager(shopId) ||
           existing().linkedUid == request.auth.uid ||
-          ((!('linkedUid' in existing()) || existing().linkedUid == '') && 'linkedEmail' in existing() && existing().linkedEmail == request.auth.token.email)
+          (hasUnboundMemberSlot(shopId) && (!('linkedUid' in existing()) || existing().linkedUid == '') && 'linkedEmail' in existing() && existing().linkedEmail == request.auth.token.email) ||
+          (hasUnboundMemberSlot(shopId) && (!('linkedUid' in existing()) || existing().linkedUid == '') && 'ph' in existing() && matchesMemberPhone(shopId, existing().ph))
         );
         allow list: if isVerifiedUser() && isShopMember(shopId) && (
           resource.data.ownerUid == request.auth.uid ||
           request.auth.uid in resource.data.managerUids ||
           resource.data.linkedUid == request.auth.uid ||
-          (resource.data.linkedUid == '' && resource.data.linkedEmail == request.auth.token.email)
+          (hasUnboundMemberSlot(shopId) && resource.data.linkedUid == '' && resource.data.linkedEmail == request.auth.token.email) ||
+          (hasUnboundMemberSlot(shopId) && resource.data.linkedUid == '' && matchesMemberPhone(shopId, resource.data.ph))
         );
         allow create: if isVerifiedUser() && isValidId(shopId) && isValidId(staffId) &&
           isValidStaffPrivate(incoming()) &&
@@ -404,6 +440,7 @@ service cloud.firestore {
             isShopOwnerOrManager(shopId) ||
             (
               isShopMember(shopId) &&
+              hasUnboundMemberSlot(shopId) &&
               incoming().linkedUid == request.auth.uid &&
               incoming().days.size() == 0 &&
               incoming().money.size() == 0 &&
@@ -423,20 +460,23 @@ service cloud.firestore {
               isShopOwnerOrManager(shopId) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ph', 'em', 'linkedUid', 'linkedEmail', 'managerUids', 'days', 'selfDays', 'money', 'sal', 'updatedAt'])
             ) ||
-            // Tier 2a: Linked active Staff can ONLY mark own selfDays
+            // Tier 2a: Linked active Staff can edit own name/phone/selfDays
             (
               isShopMember(shopId) &&
               existing().linkedUid == request.auth.uid &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['selfDays', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ph', 'selfDays', 'updatedAt'])
             ) ||
-            // Tier 2b: Email-invited Staff claiming their own slot
+            // Tier 2b: Unbound Email-matched OR Phone-matched Staff claiming their own slot
             (
               isShopMember(shopId) &&
+              hasUnboundMemberSlot(shopId) &&
               (!('linkedUid' in existing()) || existing().linkedUid == '') &&
-              'linkedEmail' in existing() &&
-              existing().linkedEmail == request.auth.token.email &&
               incoming().linkedUid == request.auth.uid &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']) &&
+              (
+                ('linkedEmail' in existing() && existing().linkedEmail == request.auth.token.email) ||
+                ('ph' in existing() && matchesMemberPhone(shopId, existing().ph))
+              )
             )
           );
         allow delete: if isVerifiedUser() && isValidId(shopId) && isValidId(staffId) && isShopOwnerOrManager(shopId);

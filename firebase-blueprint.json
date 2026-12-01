@@ -33,6 +33,16 @@
           "type": "array",
           "description": "Bounded list of up to 30 shop IDs created or joined by the user."
         },
+        "userType": {
+          "type": "string",
+          "enum": ["staff", "shopkeeper"],
+          "description": "Account type selected by the user."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "User's verified 10-digit mobile number."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -70,6 +80,11 @@
           "type": "string",
           "format": "email",
           "maxLength": 200
+        },
+        "ownerPhone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Shopkeeper 10-digit mobile number used to verify staff connections."
         },
         "joinCode": {
           "type": "string",
@@ -124,6 +139,11 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Verified 10-digit mobile number of the shop member."
         },
         "role": {
           "type": "string",

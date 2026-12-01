@@ -2296,8 +2296,25 @@ export default function App() {
     setShowWelcome(false);
   };
 
+  // Home screen top stays 100% clean for everyone — only shows Staff's Red ❌ Mismatch Alert when an actual mismatch exists
   const dataLockBannerNode =
-    isCloudActive && shop && cloudRole ? (
+    isCloudActive && shop && isCloudStaff ? (
+      <DataLockStatusCard
+        shop={shop}
+        role="staff"
+        todayKey={todayKey}
+        nowHHMM={nowHHMM}
+        staffAccounts={shopAccounts}
+        currentAccount={currentAccount}
+        requests={shopRequests}
+        onLockDate={handleLockShopDate}
+        onSendMismatchReview={handleSendMismatchReview}
+      />
+    ) : null;
+
+  // Owner / Authorized Manager Data Lock control lives cleanly inside Shop & Team modal
+  const ownerDataLockPanel =
+    isCloudActive && shop && cloudRole && !isCloudStaff ? (
       <DataLockStatusCard
         shop={shop}
         role={cloudRole}
@@ -2311,51 +2328,13 @@ export default function App() {
         onUpdateCloseTime={
           cloudRole === 'owner' ? handleUpdateShopCloseTime : undefined
         }
-        onSendMismatchReview={isCloudStaff ? handleSendMismatchReview : undefined}
         onResolveMismatch={canLockShopData ? handleResolveMismatch : undefined}
-        onSelectStaff={(staffId) => setSelectedCloudStaffId(staffId)}
+        onSelectStaff={(staffId) => {
+          setSelectedCloudStaffId(staffId);
+          setShopTeamOpen(false);
+        }}
       />
-    ) : (
-      <section className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/80 bg-indigo-50/75 px-3.5 py-2.5 dark:border-indigo-900/70 dark:bg-indigo-950/35">
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
-            <Lock className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs font-extrabold text-indigo-950 dark:text-indigo-100">
-              रोज़ाना Data Lock व ❌ मिलान अलर्ट (Cloud Shop)
-            </div>
-            <p className="truncate text-[11px] text-indigo-800/85 dark:text-indigo-300/85">
-              {effectiveUserType === 'shopkeeper'
-                ? 'Data Lock (या भूलने पर Shop Close Auto-Lock) के बाद ही मिलान व ❌ अलर्ट लागू होगा'
-                : 'अपनी दुकान से जुड़ें — Data Lock या Shop Close Auto-Lock पर लाइव मिलान होगा'}
-            </p>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => openShopTeam('team')}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
-          >
-            <Lock className="h-3.5 w-3.5" />
-            <span>
-              {effectiveUserType === 'shopkeeper'
-                ? 'Cloud Shop चालू करें'
-                : 'Shop से जुड़ें'}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCloudDemoOpen(true)}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            <span>डेमो</span>
-          </button>
-        </div>
-      </section>
-    );
+    ) : null;
 
   return (
     <>
@@ -3616,7 +3595,7 @@ export default function App() {
           );
         }}
         onOpenStoryViewer={(accountId) => setStoryViewerAccountId(accountId)}
-        onOpenDemoPreview={() => setCloudDemoOpen(true)}
+        dataLockPanel={ownerDataLockPanel}
       />
 
       <CloudShopDemoModal

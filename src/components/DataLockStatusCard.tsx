@@ -264,37 +264,8 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
       );
     }
 
-    // Staff clean status bar (no mismatches)
-    return (
-      <section className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2.5 text-xs dark:border-emerald-900/70 dark:bg-emerald-950/35">
-        <div className="flex min-w-0 items-center gap-2">
-          {isTodayLocked ? (
-            <Lock className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-          ) : (
-            <Unlock className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
-          )}
-          <div className="min-w-0">
-            <span className="font-bold text-emerald-900 dark:text-emerald-200">
-              {isTodayLocked
-                ? `आज (${formatDisplayDate(todayKey)}) का डेटा लॉक व मैच है`
-                : `आज का डेटा अभी खुला है — अपनी हाज़िरी / Advance खुद लगाएं`}
-            </span>
-            <span className="ml-1.5 text-[11px] text-emerald-800/85 dark:text-emerald-300/80">
-              ·{' '}
-              {isTodayLocked
-                ? isTodayExplicit
-                  ? 'Owner द्वारा Data Lock किया गया'
-                  : `Shop Close (${formatTime12Hr(closeTime)}) पर Auto-Lock हुआ`
-                : `Owner के Data Lock या Shop Close (${formatTime12Hr(closeTime)}) से पहले कोई ❌ अलर्ट/लॉक नहीं`}
-            </span>
-          </div>
-        </div>
-        <span className="inline-flex items-center gap-1 rounded-lg bg-white/90 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-slate-900 dark:text-emerald-300">
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          डेटा मैच
-        </span>
-      </section>
-    );
+    // Keep Staff's Home screen completely clean when there is no mismatch
+    return null;
   }
 
   // ==================== OWNER / AUTHORIZED MANAGER VIEW ====================

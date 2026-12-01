@@ -1284,16 +1284,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {onOpenCloudDemo && (
-                    <button
-                      type="button"
-                      onClick={onOpenCloudDemo}
-                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 sm:min-h-[40px] dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      <span>डेमो देखें</span>
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={onOpenShopConnect}

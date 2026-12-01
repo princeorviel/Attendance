@@ -83,7 +83,9 @@ export interface Account {
   days: Record<string, DayEntry>;
   selfDays?: Record<string, DayEntry>;
   money: MoneyEntry[];
+  selfMoney?: MoneyEntry[];
   sal: Record<string, number>;
+  selfSal?: Record<string, number>;
   stories?: Story[];
   linkedUid?: string;
   linkedEmail?: string;
@@ -98,6 +100,14 @@ export interface RootState {
   userType?: UserAccountType;
   activeShopId?: string;
   shops?: LocalShop[];
+  defaultSalaryRule?: SalaryRule;
+}
+
+export interface DayLockInfo {
+  lockedAt: number;
+  lockedByUid: string;
+  lockedByName: string;
+  auto?: boolean;
 }
 
 export interface ShopDoc {
@@ -108,6 +118,9 @@ export interface ShopDoc {
   ownerPhone?: string;
   joinCode: string;
   managerUids: string[];
+  shopCloseTime?: string; // "HH:MM" 24-hour format, default "21:00"
+  lockStartDate?: string; // "YYYY-MM-DD" when per-day auto-lock begins
+  lockedDates?: Record<string, DayLockInfo>;
 }
 
 export interface UserShopSummary {
@@ -165,8 +178,17 @@ export interface ShopShareDoc {
   createdAt?: unknown;
 }
 
-export type ShopRequestType = 'punch' | 'leave';
+export type ShopRequestType = 'punch' | 'leave' | 'review';
 export type ShopRequestStatus = 'pending' | 'approved' | 'rejected';
+export type ShopRequestedStatusCode =
+  | 'P'
+  | 'A'
+  | 'H'
+  | 'L'
+  | 'O'
+  | 'ADV'
+  | 'PAY'
+  | 'SAL';
 
 export interface ShopRequestDoc {
   requestId: string;
@@ -177,7 +199,7 @@ export interface ShopRequestDoc {
   staffUid: string;
   staffName: string;
   type: ShopRequestType;
-  requestedStatus: 'P' | 'H' | 'L';
+  requestedStatus: ShopRequestedStatusCode;
   fromDate: string;
   toDate: string;
   reason?: string;
@@ -191,6 +213,22 @@ export interface ShopRequestDoc {
   reviewedByName?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type DataMismatchKind = 'attendance' | 'advance' | 'payment' | 'salary';
+
+export interface DataMismatchItem {
+  id: string;
+  kind: DataMismatchKind;
+  dateKey?: string; // YYYY-MM-DD for attendance/advance/payment
+  ymKey?: string; // YYYY-MM for salary
+  title: string;
+  ownerDisplay: string;
+  staffDisplay: string;
+  ownerStatus?: AttendanceStatus;
+  staffStatus?: AttendanceStatus;
+  ownerAmount?: number;
+  staffAmount?: number;
 }
 
 export type ThemeMode = 'light' | 'dark';

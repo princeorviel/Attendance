@@ -19,6 +19,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Send,
   Share2,
   Store,
   Sun,
@@ -32,6 +33,7 @@ import {
 import {
   Account,
   AttendanceStatus,
+  DataMismatchItem,
   MoneyEntry,
   SalaryRule,
   ShopRole,
@@ -104,6 +106,7 @@ interface StaffBasedPreviewProps {
   monthStart: string;
   monthEnd: string;
   calculation: MonthCalculation;
+  defaultSalaryRule?: SalaryRule;
   cloudRole?: ShopRole | null;
   readOnlyFinance?: boolean;
   readOnlyAttendance?: boolean;
@@ -115,7 +118,10 @@ interface StaffBasedPreviewProps {
   resumeTick?: number;
   onChangeUpToDate: (value: string) => void;
   onChangeSalary: (amount: number) => void;
-  onChangeSalaryRule: (rule: SalaryRule) => void;
+  onChangeSalaryRule: (
+    rule: SalaryRule,
+    options?: { setAsDefault?: boolean }
+  ) => void;
   onMarkTodayPresent: () => void;
   onPunchOutToday: () => void;
   onQuickTodayStatus: (status: 'H' | 'L' | 'A') => void;
@@ -140,6 +146,7 @@ interface StaffBasedPreviewProps {
   onToggleTheme: () => void;
   onExitPreview: () => void;
   onOpenShopConnect: () => void;
+  onOpenCloudDemo?: () => void;
   accountsCount: number;
   firebaseUserEmail?: string;
   canCreateAccount?: boolean;
@@ -153,6 +160,18 @@ interface StaffBasedPreviewProps {
   onOpenEditProfile?: () => void;
   onOpenStoryComposer?: (mode?: StoryMediaType) => void;
   onOpenStoryViewer?: () => void;
+  /** Per-Day Data Lock & Mismatch Integration */
+  dataLockBanner?: React.ReactNode;
+  accountMismatches?: DataMismatchItem[];
+  mismatchedDates?: Set<string>;
+  lockedDates?: Set<string>;
+  isStaffSystemLocked?: boolean;
+  isTodayLockedForStaff?: boolean;
+  ownerPhone?: string;
+  onSendMismatchReview?: (
+    mismatch: DataMismatchItem,
+    note: string
+  ) => Promise<void>;
 }
 
 const TILE_STYLES: Record<Exclude<AttendanceStatus, ''>, string> = {
@@ -172,6 +191,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   monthStart,
   monthEnd,
   calculation,
+  defaultSalaryRule,
   cloudRole,
   readOnlyFinance,
   readOnlyAttendance,
@@ -196,6 +216,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onUpdateProfile,
   onToggleTheme,
   onOpenShopConnect,
+  onOpenCloudDemo,
   accountsCount,
   firebaseUserEmail,
   canCreateAccount = true,
@@ -209,7 +230,18 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onOpenEditProfile,
   onOpenStoryComposer,
   onOpenStoryViewer,
+  dataLockBanner,
+  accountMismatches = [],
+  mismatchedDates,
+  lockedDates,
+  isStaffSystemLocked = false,
+  isTodayLockedForStaff = false,
+  ownerPhone,
+  onSendMismatchReview,
 }) => {
+  const [ledgerReviewSentIds, setLedgerReviewSentIds] = useState<
+    Record<string, boolean>
+  >({});
   const [activeTab, setActiveTab] = useState<StaffTab>('duty');
   const [dutySlide, setDutySlide] = useState<0 | 1>(0);
   const pagerRef = useRef<HTMLDivElement | null>(null);
@@ -747,8 +779,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
       {/* Main Staff-First Workspace */}
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pt-2 pb-[74px] sm:px-6 md:py-6 md:pb-6">
+        {/* Per-Day Data Lock & Red Mismatch Alert Banner (Always visible on Home & when locked) */}
+        {dataLockBanner}
+
         {/* TAB 1: MY DUTY & ATTENDANCE */}
         {activeTab === 'duty' && (() => {
+          const todayDisabledForStaff =
+            isStaffCloud && (isStaffSystemLocked || isTodayLockedForStaff);
           const dutyHeroCard = (
             <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex flex-wrap items-baseline justify-between gap-1.5">
@@ -772,17 +809,28 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
               </div>
 
+              {todayDisabledForStaff && (
+                <div className="mt-2.5 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300">
+                  {isStaffSystemLocked
+                    ? '🔒 सिस्टम लॉक है — जब तक ऊपर दिखाया गया ❌ डेटा मिसमैच मैच नहीं होता, आगे की हाज़िरी / Advance बंद रहेगी।'
+                    : '🔒 आज का दिन Data Lock हो चुका है — अब केवल मालिक ही बदलाव कर सकते हैं।'}
+                </div>
+              )}
+
               {/* 2x2 Tactile Action Grid */}
               <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-2.5">
                 <button
                   type="button"
-                  disabled={Boolean(readOnlyAttendance && !isStaffCloud)}
+                  disabled={
+                    todayDisabledForStaff ||
+                    Boolean(readOnlyAttendance && !isStaffCloud)
+                  }
                   onClick={() => {
                     onMarkTodayPresent();
                     setShowLeaveQuick(false);
                     showToast('आज Present सेव हो गई');
                   }}
-                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13.5px] font-semibold text-white transition-all active:scale-[0.98] disabled:opacity-50 sm:min-h-[50px] sm:text-sm ${
+                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13.5px] font-semibold text-white transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[50px] sm:text-sm ${
                     isTodayPresent
                       ? 'bg-emerald-700 hover:bg-emerald-800'
                       : 'bg-emerald-600 hover:bg-emerald-700'
@@ -794,12 +842,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
                 <button
                   type="button"
-                  disabled={Boolean(readOnlyAttendance && !isStaffCloud)}
+                  disabled={
+                    todayDisabledForStaff ||
+                    Boolean(readOnlyAttendance && !isStaffCloud)
+                  }
                   onClick={() => {
                     onPunchOutToday();
                     showToast('Punch Out समय सेव हो गया');
                   }}
-                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13.5px] font-semibold transition-all active:scale-[0.98] disabled:opacity-50 sm:min-h-[50px] sm:text-sm ${
+                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13.5px] font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[50px] sm:text-sm ${
                     hasPunchedOut
                       ? 'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
                       : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
@@ -811,12 +862,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
                 <button
                   type="button"
-                  disabled={Boolean(readOnlyAttendance && !isStaffCloud)}
+                  disabled={
+                    todayDisabledForStaff ||
+                    Boolean(readOnlyAttendance && !isStaffCloud)
+                  }
                   onClick={() => {
                     setShowLeaveQuick((v) => !v);
                     setShowAdvanceQuick(false);
                   }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[13.5px] font-semibold text-violet-800 transition-colors hover:bg-violet-100/80 disabled:opacity-50 sm:min-h-[48px] sm:text-sm dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[13.5px] font-semibold text-violet-800 transition-colors hover:bg-violet-100/80 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[48px] sm:text-sm dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60"
                 >
                   <Clock className="h-4 w-4 shrink-0" />
                   <span>Half Day / छुट्टी</span>
@@ -824,12 +878,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
                 <button
                   type="button"
-                  disabled={Boolean(readOnlyFinance)}
+                  disabled={todayDisabledForStaff || Boolean(readOnlyFinance)}
                   onClick={() => {
                     setShowAdvanceQuick((v) => !v);
                     setShowLeaveQuick(false);
                   }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[13.5px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100/80 disabled:opacity-50 sm:min-h-[48px] sm:text-sm dark:border-indigo-900/70 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[13.5px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100/80 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[48px] sm:text-sm dark:border-indigo-900/70 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
                 >
                   <IndianRupee className="h-4 w-4 shrink-0" />
                   <span>Advance (₹)</span>
@@ -1147,16 +1201,23 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   const isToday = cell.key === todayKey;
                   const hasMoney = hasMoneyOnDate(account, cell.key);
                   const holiday = getHolidayName(cell.key);
+                  const isMismatched = Boolean(mismatchedDates?.has(cell.key));
 
-                  const styleClass = status
-                    ? TILE_STYLES[status]
-                    : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-100';
+                  const styleClass = isMismatched
+                    ? 'bg-red-50 border-2 border-red-600 text-red-900 hover:bg-red-100 dark:bg-red-950/60 dark:border-red-500 dark:text-red-100'
+                    : status
+                      ? TILE_STYLES[status]
+                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-100';
 
                   return (
                     <button
                       key={cell.key}
                       type="button"
-                      title={holiday || undefined}
+                      title={
+                        isMismatched
+                          ? '❌ डेटा मिसमैच — टैप करके सुधार रिव्यू भेजें'
+                          : holiday || undefined
+                      }
                       onClick={() => setSelectedDateKey(cell.key)}
                       className={`relative flex h-[42px] flex-col items-center justify-center rounded-lg border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[48px] sm:rounded-xl sm:p-1 ${styleClass} ${
                         isToday
@@ -1164,7 +1225,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                           : ''
                       }`}
                     >
-                      {hasMoney && (
+                      {isMismatched && (
+                        <span
+                          aria-label="डेटा मिसमैच"
+                          className="absolute -top-1.5 -right-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white shadow-sm ring-1 ring-white sm:h-5 sm:w-5 sm:text-[10px] dark:ring-slate-900"
+                        >
+                          ❌
+                        </span>
+                      )}
+                      {!isMismatched && hasMoney && (
                         <span
                           className={`absolute top-0.5 right-0.5 font-mono-num text-[9px] font-bold sm:right-1 sm:text-[10px] ${
                             status && status !== 'O'
@@ -1179,7 +1248,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         {cell.day}
                       </span>
                       <span className="mt-0.5 text-[10px] font-bold leading-none sm:mt-1 sm:text-[11px]">
-                        {status === 'O' ? 'छु' : status || '·'}
+                        {isMismatched ? '❌' : status === 'O' ? 'छु' : status || '·'}
                       </span>
                     </button>
                   );
@@ -1214,14 +1283,26 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     Shop Code से जुड़ें, या अकेले ही पूरा हिसाब रखें।
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={onOpenShopConnect}
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-[40px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                >
-                  <Store className="h-3.5 w-3.5" />
-                  <span>Shop Code</span>
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {onOpenCloudDemo && (
+                    <button
+                      type="button"
+                      onClick={onOpenCloudDemo}
+                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 sm:min-h-[40px] dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>डेमो देखें</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onOpenShopConnect}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-[40px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <Store className="h-3.5 w-3.5" />
+                    <span>Shop Code</span>
+                  </button>
+                </div>
               </div>
             </section>
           );
@@ -1316,16 +1397,36 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               monthStart={monthStart}
               monthEnd={monthEnd}
               calculation={calculation}
-              readOnlyFinance={readOnlyFinance}
+              defaultSalaryRule={defaultSalaryRule}
+              readOnlyFinance={readOnlyFinance || isStaffSystemLocked}
+              readOnlyHint={
+                isStaffSystemLocked
+                  ? '🔒 डेटा मिसमैच के कारण सैलरी लॉक है — मालिक से मैच कराएं'
+                  : undefined
+              }
+              salaryMismatch={
+                accountMismatches.find(
+                  (m) =>
+                    m.kind === 'salary' &&
+                    m.ymKey === `${year}-${String(monthIndex + 1).padStart(2, '0')}`
+                ) ||
+                accountMismatches.find((m) => m.kind === 'salary') ||
+                null
+              }
+              onSendMismatchReview={isStaffCloud ? onSendMismatchReview : undefined}
               isCurrentMonth={year === todayYearNum && monthIndex === todayMonthIdx}
               onOpenMonthPicker={() => openJumpPicker('month')}
               onOpenYearPicker={() => openJumpPicker('year')}
               onResetToCurrentMonth={onResetToCurrentMonth}
               onChangeUpToDate={onChangeUpToDate}
               onChangeSalary={onChangeSalary}
-              onChangeSalaryRule={(rule) => {
-                onChangeSalaryRule(rule);
-                showToast('सैलरी हिसाब का नियम सेव हो गया');
+              onChangeSalaryRule={(rule, options) => {
+                onChangeSalaryRule(rule, options);
+                showToast(
+                  options?.setAsDefault
+                    ? 'नया Default सैलरी नियम सेव हो गया'
+                    : 'सैलरी हिसाब का नियम सेव हो गया'
+                );
               }}
               onShareLedger={() => setShareOpen(true)}
             />
@@ -1401,7 +1502,64 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
               </div>
 
-              {!readOnlyFinance && (
+              {/* Advance / Payment Mismatch Red Alert */}
+              {(() => {
+                const moneyMismatches = accountMismatches.filter(
+                  (m) => m.kind === 'advance' || m.kind === 'payment'
+                );
+                if (moneyMismatches.length === 0) return null;
+                return (
+                  <div className="mt-2.5 space-y-1.5 rounded-xl border-2 border-red-400 bg-red-50 p-2.5 text-xs dark:border-red-700 dark:bg-red-950/50">
+                    <div className="font-extrabold text-red-700 dark:text-red-300">
+                      ❌ Advance / Payment डेटा मिसमैच ({moneyMismatches.length})
+                    </div>
+                    {moneyMismatches.map((m) => (
+                      <div
+                        key={m.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px] dark:bg-slate-900/90"
+                      >
+                        <div>
+                          <div className="font-bold text-red-700 dark:text-red-300">
+                            {m.title}
+                          </div>
+                          <div className="text-slate-600 dark:text-slate-300">
+                            स्टाफ़: <strong>{m.staffDisplay}</strong> · मालिक:{' '}
+                            <strong className="text-red-700 dark:text-red-300">
+                              {m.ownerDisplay}
+                            </strong>
+                          </div>
+                        </div>
+                        {isStaffCloud && onSendMismatchReview && (
+                          <button
+                            type="button"
+                            disabled={Boolean(ledgerReviewSentIds[m.id])}
+                            onClick={async () => {
+                              await onSendMismatchReview(
+                                m,
+                                'कृपया Advance/Payment एंट्री जांच कर सुधारें'
+                              );
+                              setLedgerReviewSentIds((prev) => ({
+                                ...prev,
+                                [m.id]: true,
+                              }));
+                            }}
+                            className="inline-flex min-h-[28px] items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:bg-amber-600"
+                          >
+                            <Send className="h-3 w-3" />
+                            <span>
+                              {ledgerReviewSentIds[m.id]
+                                ? 'रिव्यू भेजा गया'
+                                : 'रिव्यू भेजें'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+
+              {!readOnlyFinance && !isStaffSystemLocked && (
                 <form
                   onSubmit={handleAddMoney}
                   className="mt-3 grid grid-cols-2 gap-2 border-b border-slate-100 pb-3 sm:mt-4 sm:gap-2.5 sm:pb-4 dark:border-slate-800"
@@ -1896,6 +2054,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         cloudRole={cloudRole}
         canMarkAttendance={!readOnlyAttendance}
         canManageMoney={!readOnlyFinance}
+        isDateLocked={Boolean(selectedDateKey && lockedDates?.has(selectedDateKey))}
+        isStaffSystemLocked={isStaffSystemLocked}
+        dateMismatches={
+          selectedDateKey
+            ? accountMismatches.filter((m) => m.dateKey === selectedDateKey)
+            : []
+        }
+        ownerPhone={ownerPhone}
+        onSendMismatchReview={isStaffCloud ? onSendMismatchReview : undefined}
         onClose={() => setSelectedDateKey(null)}
         onSaveStatus={(dk, st, nt, adv, pay) => {
           onSaveDayStatus(dk, st, nt, adv, pay);

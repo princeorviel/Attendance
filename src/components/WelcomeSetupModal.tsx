@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Phone, Store, UserCheck, UserPlus } from 'lucide-react';
-import { UserAccountType } from '../types';
-import { isValidMobileNumber, normalizeMobileNumber } from '../utils/hazri';
+import { CheckCircle2, Phone, SlidersHorizontal, Store, UserCheck, UserPlus } from 'lucide-react';
+import { SalaryRule, UserAccountType } from '../types';
+import {
+  buildFixedDaysSalaryRule,
+  isValidMobileNumber,
+  normalizeMobileNumber,
+} from '../utils/hazri';
+
+type WelcomeRuleChoice = 'working_days' | 'calendar_days' | 'fixed_30' | 'fixed_26' | 'custom';
 
 interface WelcomeSetupModalProps {
   isOpen: boolean;
@@ -11,6 +17,7 @@ interface WelcomeSetupModalProps {
     salary: number;
     workplace: string;
     phone: string;
+    defaultSalaryRule: SalaryRule;
   }) => void;
   onOpenShopLogin: () => void;
   onSkip: () => void;
@@ -27,11 +34,23 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   const [salary, setSalary] = useState('');
   const [workplace, setWorkplace] = useState('');
   const [phone, setPhone] = useState('');
+  const [ruleChoice, setRuleChoice] = useState<WelcomeRuleChoice>('working_days');
+  const [customDays, setCustomDays] = useState('30');
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!isOpen) return null;
 
   const isShopkeeper = userType === 'shopkeeper';
+
+  const resolveSelectedRule = (): SalaryRule | null => {
+    if (ruleChoice === 'working_days') return { basis: 'working_days' };
+    if (ruleChoice === 'calendar_days') return { basis: 'calendar_days' };
+    if (ruleChoice === 'fixed_30') return buildFixedDaysSalaryRule(30);
+    if (ruleChoice === 'fixed_26') return buildFixedDaysSalaryRule(26);
+    const n = Math.round(Number(customDays));
+    if (!Number.isFinite(n) || n < 1 || n > 31) return null;
+    return buildFixedDaysSalaryRule(n);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,6 +69,11 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
       setErrorMsg('मोबाइल नंबर डाल रहे हैं तो सही 10 अंकों का नंबर डालें');
       return;
     }
+    const selectedRule = resolveSelectedRule();
+    if (!selectedRule) {
+      setErrorMsg('कृपया सैलरी के लिए 1 से 31 के बीच सही दिन लिखें');
+      return;
+    }
 
     const parsedSalary = Math.max(0, parseFloat(salary) || 0);
     onComplete({
@@ -58,6 +82,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
       salary: isShopkeeper ? 0 : parsedSalary,
       workplace: workplace.trim(),
       phone: cleanPhone,
+      defaultSalaryRule: selectedRule,
     });
   };
 
@@ -248,6 +273,55 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               </div>
             </div>
           )}
+
+          {/* Default Salary Days Picker */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 dark:border-slate-700/80 dark:bg-slate-800/50">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>सैलरी के Default दिन चुनें</span>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'working_days', label: 'रविवार छोड़कर' },
+                  { id: 'calendar_days', label: 'पूरे दिन (28–31)' },
+                  { id: 'fixed_30', label: '30 दिन' },
+                  { id: 'fixed_26', label: '26 दिन' },
+                  { id: 'custom', label: 'अन्य दिन' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setRuleChoice(opt.id)}
+                  className={`min-h-[34px] rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    ruleChoice === opt.id
+                      ? 'border-indigo-600 bg-indigo-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {ruleChoice === 'custom' && (
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  inputMode="numeric"
+                  value={customDays}
+                  onChange={(e) => setCustomDays(e.target.value)}
+                  placeholder="1–31"
+                  className="min-h-[36px] w-24 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono-num text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  दिन महीने के लिए Default (बाद में कभी भी बदल सकते हैं)
+                </span>
+              </div>
+            )}
+          </div>
 
           <div>
             <label

@@ -96,6 +96,23 @@
           "type": "array",
           "description": "Bounded list of up to 10 manager UIDs authorized by the owner."
         },
+        "shopCloseTime": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "Daily automatic data-lock time (HH:MM 24h) when the shop closes."
+        },
+        "lockStartDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Start date from which daily auto-lock applies."
+        },
+        "lockedDates": {
+          "type": "object",
+          "description": "Map of YYYY-MM-DD date keys explicitly locked by owner or authorized manager."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -288,8 +305,16 @@
         "money": {
           "type": "array"
         },
+        "selfMoney": {
+          "type": "array",
+          "description": "Staff's own independent Advance/Payment entries for comparison at daily Data Lock."
+        },
         "sal": {
           "type": "object"
+        },
+        "selfSal": {
+          "type": "object",
+          "description": "Staff's own independent monthly salary record for comparison at daily Data Lock."
         },
         "createdAt": {
           "type": "string",
@@ -492,11 +517,11 @@
         },
         "type": {
           "type": "string",
-          "enum": ["punch", "leave"]
+          "enum": ["punch", "leave", "review"]
         },
         "requestedStatus": {
           "type": "string",
-          "enum": ["P", "H", "L"]
+          "enum": ["P", "A", "H", "L", "O", "ADV", "PAY", "SAL"]
         },
         "fromDate": {
           "type": "string",

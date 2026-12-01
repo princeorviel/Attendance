@@ -284,12 +284,18 @@ export function parseRootObject(parsed: unknown): RootState {
       }
     }
 
+    const parsedDefaultRule =
+      obj.defaultSalaryRule && typeof obj.defaultSalaryRule === 'object'
+        ? sanitizeSalaryRule(obj.defaultSalaryRule, NEW_INSTALL_DEFAULT_SALARY_RULE)
+        : undefined;
+
     return {
       cur: curExists ? String(obj.cur) : accts[0].id,
       accts,
       userType,
       activeShopId,
       shops,
+      defaultSalaryRule: parsedDefaultRule,
     };
   }
   if (obj.days && typeof obj.days === 'object') {
@@ -391,7 +397,171 @@ export const SAL_RULE_SUN_PAID_KEY = '__rule_sun_paid';
 export const SAL_RULE_HOL_PAID_KEY = '__rule_hol_paid';
 export const SAL_RULE_DEDUCT_MODE_KEY = '__rule_deduct_mode';
 
-export function getAccountSalaryRule(account: Account): SalaryRule {
+export const DEFAULT_SALARY_RULE_STORAGE_KEY =
+  'meri_hazri_default_salary_rule_v1';
+
+export const NEW_INSTALL_DEFAULT_SALARY_RULE: SalaryRule = {
+  basis: 'calendar_days',
+};
+
+export const LEGACY_DEFAULT_SALARY_RULE: SalaryRule = {
+  basis: 'working_days',
+};
+
+export function buildFixedDaysSalaryRule(rawDays: number): SalaryRule {
+  const days = Math.max(1, Math.min(31, Math.round(rawDays)));
+  const isFullMonthStyle = days >= 28;
+  return {
+    basis: 'custom_days',
+    customDays: days,
+    sundayPaid: isFullMonthStyle,
+    holidayPaid: true,
+    deductAbsentOnly: isFullMonthStyle,
+  };
+}
+
+export function sanitizeSalaryRule(
+  raw: unknown,
+  fallback: SalaryRule = NEW_INSTALL_DEFAULT_SALARY_RULE
+): SalaryRule {
+  if (!raw || typeof raw !== 'object') {
+    return { ...fallback };
+  }
+  const r = raw as Partial<SalaryRule>;
+  if (r.basis === 'working_days') {
+    return { basis: 'working_days' };
+  }
+  if (r.basis === 'calendar_days') {
+    return { basis: 'calendar_days' };
+  }
+  if (r.basis === 'custom_days') {
+    const validDays =
+      typeof r.customDays === 'number' &&
+      Number.isFinite(r.customDays) &&
+      r.customDays >= 1 &&
+      r.customDays <= 31
+        ? Math.round(r.customDays)
+        : undefined;
+    const validRate =
+      typeof r.customDailyRate === 'number' &&
+      Number.isFinite(r.customDailyRate) &&
+      r.customDailyRate > 0
+        ? r.customDailyRate
+        : undefined;
+    if (validDays || validRate) {
+      return {
+        basis: 'custom_days',
+        customDays: validRate ? undefined : validDays,
+        customDailyRate: validRate,
+        sundayPaid: Boolean(r.sundayPaid),
+        holidayPaid: r.holidayPaid !== false,
+        deductAbsentOnly: Boolean(r.deductAbsentOnly),
+      };
+    }
+  }
+  return { ...fallback };
+}
+
+function hasPriorInstalledAppData(): boolean {
+  try {
+    return Boolean(
+      localStorage.getItem(STORAGE_KEY) ||
+        localStorage.getItem(THEME_KEY) ||
+        localStorage.getItem('meri_hazri_staff_prefs_v1') ||
+        localStorage.getItem('meri_hazri_ui_mode')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function initOrLoadDefaultSalaryRule(
+  existingRootRule?: SalaryRule
+): SalaryRule {
+  try {
+    const raw = localStorage.getItem(DEFAULT_SALARY_RULE_STORAGE_KEY);
+    if (raw) {
+      return sanitizeSalaryRule(
+        JSON.parse(raw),
+        NEW_INSTALL_DEFAULT_SALARY_RULE
+      );
+    }
+    if (existingRootRule) {
+      return saveDefaultSalaryRule(existingRootRule);
+    }
+    // Preserve legacy working_days default for already-installed apps that
+    // have not explicitly picked a default yet; new installs default to 28-31 calendar days.
+    const initialRule = hasPriorInstalledAppData()
+      ? LEGACY_DEFAULT_SALARY_RULE
+      : NEW_INSTALL_DEFAULT_SALARY_RULE;
+    return saveDefaultSalaryRule(initialRule);
+  } catch {
+    return existingRootRule
+      ? sanitizeSalaryRule(existingRootRule, NEW_INSTALL_DEFAULT_SALARY_RULE)
+      : { ...NEW_INSTALL_DEFAULT_SALARY_RULE };
+  }
+}
+
+export function loadDefaultSalaryRule(): SalaryRule {
+  return initOrLoadDefaultSalaryRule();
+}
+
+export function saveDefaultSalaryRule(rule: SalaryRule): SalaryRule {
+  const clean = sanitizeSalaryRule(rule, NEW_INSTALL_DEFAULT_SALARY_RULE);
+  try {
+    localStorage.setItem(
+      DEFAULT_SALARY_RULE_STORAGE_KEY,
+      JSON.stringify(clean)
+    );
+  } catch {
+    // ignore storage quota / private mode
+  }
+  return clean;
+}
+
+export function areSalaryRulesEqual(a: SalaryRule, b: SalaryRule): boolean {
+  const ca = sanitizeSalaryRule(a);
+  const cb = sanitizeSalaryRule(b);
+  if (ca.basis !== cb.basis) return false;
+  if (ca.basis !== 'custom_days') return true;
+  return (
+    (ca.customDays ?? 0) === (cb.customDays ?? 0) &&
+    (ca.customDailyRate ?? 0) === (cb.customDailyRate ?? 0) &&
+    Boolean(ca.sundayPaid) === Boolean(cb.sundayPaid) &&
+    (ca.holidayPaid !== false) === (cb.holidayPaid !== false) &&
+    Boolean(ca.deductAbsentOnly) === Boolean(cb.deductAbsentOnly)
+  );
+}
+
+export function formatSalaryRuleLabel(
+  rule: SalaryRule,
+  totalWorkingDays?: number,
+  daysInMonth?: number
+): string {
+  const clean = sanitizeSalaryRule(rule);
+  if (clean.basis === 'working_days') {
+    return totalWorkingDays
+      ? `रविवार छोड़कर (÷${totalWorkingDays} दिन)`
+      : 'रविवार छोड़कर';
+  }
+  if (clean.basis === 'calendar_days') {
+    return daysInMonth
+      ? `महीने के पूरे दिन (÷${daysInMonth} दिन)`
+      : 'महीने के पूरे दिन (28–31)';
+  }
+  if (clean.customDailyRate && clean.customDailyRate > 0) {
+    return `सीधा रेट (${formatRs(clean.customDailyRate)}/दिन)`;
+  }
+  if (clean.customDays) {
+    return `फिक्स ${clean.customDays} दिन (÷${clean.customDays})`;
+  }
+  return 'महीने के पूरे दिन (28–31)';
+}
+
+export function getAccountSalaryRule(
+  account: Account,
+  fallbackRule?: SalaryRule
+): SalaryRule {
   const code = account.sal?.[SAL_RULE_BASIS_KEY];
   const rawDays = account.sal?.[SAL_RULE_DAYS_KEY];
   const rawRate = account.sal?.[SAL_RULE_RATE_KEY];
@@ -407,6 +577,7 @@ export function getAccountSalaryRule(account: Account): SalaryRule {
       ? rawRate
       : undefined;
 
+  if (code === 0) return { basis: 'working_days' };
   if (code === 1 || code === 2) return { basis: 'calendar_days' };
   if (code === 3 && (validCustomDays || validCustomRate)) {
     return {
@@ -418,7 +589,9 @@ export function getAccountSalaryRule(account: Account): SalaryRule {
       deductAbsentOnly: account.sal?.[SAL_RULE_DEDUCT_MODE_KEY] === 1,
     };
   }
-  return { basis: 'working_days' };
+  return fallbackRule
+    ? sanitizeSalaryRule(fallbackRule, NEW_INSTALL_DEFAULT_SALARY_RULE)
+    : loadDefaultSalaryRule();
 }
 
 export function applySalaryRuleToSalMap(
@@ -485,12 +658,13 @@ function calculateSingleMonthRaw(
   account: Account,
   year: number,
   monthIndex: number,
-  upToDate: string
+  upToDate: string,
+  defaultSalaryRule?: SalaryRule
 ) {
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const ymKey = makeYearMonthKey(year, monthIndex);
   const monthEndKey = makeDateKey(year, monthIndex, daysInMonth);
-  const rule = getAccountSalaryRule(account);
+  const rule = getAccountSalaryRule(account, defaultSalaryRule);
   const salaryBasis = rule.basis;
 
   const counts: Record<Exclude<AttendanceStatus, ''>, number> = {
@@ -646,7 +820,8 @@ export function calculateMonthSummary(
   year: number,
   monthIndex: number,
   upToDate: string,
-  todayKey?: string
+  todayKey?: string,
+  defaultSalaryRule?: SalaryRule
 ): MonthCalculation {
   const targetYM = makeYearMonthKey(year, monthIndex);
   const effectiveToday =
@@ -691,12 +866,24 @@ export function calculateMonthSummary(
           ? effectiveToday
           : prevEnd;
 
-    const rawPrev = calculateSingleMonthRaw(account, py, pm, prevUpTo);
+    const rawPrev = calculateSingleMonthRaw(
+      account,
+      py,
+      pm,
+      prevUpTo,
+      defaultSalaryRule
+    );
     openingBalance += rawPrev.monthNet;
     if (rawPrev.salary > 0) lastKnownSalary = rawPrev.salary;
   }
 
-  const current = calculateSingleMonthRaw(account, year, monthIndex, upToDate);
+  const current = calculateSingleMonthRaw(
+    account,
+    year,
+    monthIndex,
+    upToDate,
+    defaultSalaryRule
+  );
   const netBalance = openingBalance + current.monthNet;
 
   return {

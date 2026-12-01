@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Crown,
+  Eye,
   ExternalLink,
   LogIn,
   LogOut,
@@ -97,6 +98,7 @@ interface ShopTeamModalProps {
     permissions: ManagerPermissions
   ) => Promise<void>;
   onOpenStoryViewer: (accountId: string) => void;
+  onOpenDemoPreview?: () => void;
 }
 
 export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
@@ -138,6 +140,7 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   onToggleManagerRole,
   onUpdateManagerPermissions,
   onOpenStoryViewer,
+  onOpenDemoPreview,
 }) => {
   const [tab, setTab] = useState<'team' | 'share'>(initialTab);
   const [showCreateJoin, setShowCreateJoin] = useState(false);
@@ -465,6 +468,20 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
                   : 'Google से साइन इन करें'}
               </span>
             </button>
+
+            {onOpenDemoPreview && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenDemoPreview();
+                }}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+              >
+                <Eye className="h-4 w-4" />
+                <span>लाइव डेमो Preview देखें (दुकानदार ↔ स्टाफ़ कैसे जुड़ते हैं)</span>
+              </button>
+            )}
 
             {errorMsg && (
               <p className="text-center text-xs font-medium text-red-600 dark:text-red-400">

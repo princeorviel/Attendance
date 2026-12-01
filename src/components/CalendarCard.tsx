@@ -18,6 +18,9 @@ interface CalendarCardProps {
   todayKey: string;
   cloudRole?: ShopRole | null;
   readOnlyAttendance?: boolean;
+  mismatchedDates?: Set<string>;
+  lockedDates?: Set<string>;
+  isStaffSystemLocked?: boolean;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onSelectDate: (dateKey: string) => void;
@@ -47,6 +50,9 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
   todayKey,
   cloudRole,
   readOnlyAttendance,
+  mismatchedDates,
+  lockedDates,
+  isStaffSystemLocked,
   onPrevMonth,
   onNextMonth,
   onSelectDate,
@@ -140,12 +146,16 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
           const hasNote = Boolean(
             account.days[cell.key]?.n || account.selfDays?.[cell.key]?.n
           );
+          const isMismatched = Boolean(mismatchedDates?.has(cell.key));
+          const isLockedDay = Boolean(lockedDates?.has(cell.key));
 
-          const tileStyle = isSelfPending && status
-            ? SELF_PENDING_STYLES[status]
-            : status
-              ? STATUS_TILE_STYLES[status]
-              : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800';
+          const tileStyle = isMismatched
+            ? 'bg-red-50 border-2 border-red-600 text-red-900 hover:bg-red-100 dark:bg-red-950/60 dark:border-red-500 dark:text-red-100'
+            : isSelfPending && status
+              ? SELF_PENDING_STYLES[status]
+              : status
+                ? STATUS_TILE_STYLES[status]
+                : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800';
 
           return (
             <button
@@ -153,9 +163,13 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
               type="button"
               onClick={() => onSelectDate(cell.key)}
               title={
-                isSelfPending
-                  ? 'Staff द्वारा स्वयं लगाई गई हाज़िरी (Owner की पुष्टि बाकी)'
-                  : holiday || undefined
+                isMismatched
+                  ? '❌ डेटा मिसमैच — मालिक से सुधार रिव्यू कराएं'
+                  : isLockedDay
+                    ? '🔒 यह दिन लॉक हो चुका है'
+                    : isSelfPending
+                      ? 'Staff द्वारा स्वयं लगाई गई हाज़िरी'
+                      : holiday || undefined
               }
               className={`relative flex aspect-square min-h-[44px] flex-col items-center justify-center rounded-xl border p-1 transition-all duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-indigo-600 ${tileStyle} ${
                 isToday
@@ -163,7 +177,15 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
                   : ''
               }`}
             >
-              {hasMoney && (
+              {isMismatched && (
+                <span
+                  aria-label="डेटा मिसमैच"
+                  className="absolute -top-1.5 -right-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[10px] font-black text-white shadow-sm ring-2 ring-white dark:ring-slate-900"
+                >
+                  ❌
+                </span>
+              )}
+              {!isMismatched && hasMoney && (
                 <span
                   aria-label="लेन-देन दर्ज है"
                   className={`absolute top-1 right-1.5 font-mono-num text-[10px] font-bold ${
@@ -179,7 +201,9 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
                 <span
                   aria-hidden="true"
                   className={`absolute top-1.5 left-1.5 h-1.5 w-1.5 rounded-full ${
-                    status && !isSelfPending ? 'bg-white/80' : 'bg-indigo-500'
+                    status && !isSelfPending && !isMismatched
+                      ? 'bg-white/80'
+                      : 'bg-indigo-500'
                   }`}
                 />
               )}
@@ -187,8 +211,8 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
                 {cell.day}
               </span>
               <span className="mt-1 text-[11px] font-bold leading-none">
-                {status === 'O' ? 'छु' : status || '·'}
-                {isSelfPending ? '·स्व' : ''}
+                {isMismatched ? '❌' : status === 'O' ? 'छु' : status || '·'}
+                {!isMismatched && isSelfPending ? '·स्व' : ''}
               </span>
             </button>
           );
@@ -227,20 +251,25 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
 
       <p className="mt-2.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
         {isStaffMode
-          ? 'आप अपनी खुद की हाज़िरी (Self) लगा सकते हैं। सैलरी हिसाब Owner की पक्की हाज़िरी से जुड़ता है।'
+          ? 'डेटा लॉक से पहले आप खुद की हाज़िरी व Advance दर्ज करें। डेटा लॉक के बाद ❌ दिखने पर मालिक को रिव्यू भेजें।'
           : 'रविवार और सरकारी छुट्टी अपने आप \'छुट्टी\' दिखती है। उस दिन काम किया हो तो तारीख पर टैप करके Present लगा दें।'}
       </p>
 
       {/* Primary Quick Action */}
-      {readOnlyAttendance && !isStaffMode ? (
+      {isStaffSystemLocked ? (
+        <div className="mt-4 rounded-xl border-2 border-red-400 bg-red-50 px-4 py-3 text-center text-xs font-bold text-red-700 dark:border-red-700 dark:bg-red-950/50 dark:text-red-300">
+          🔒 सिस्टम लॉक है — पहले ऊपर दिए ❌ डेटा मिसमैच को मालिक से मैच कराएं।
+        </div>
+      ) : readOnlyAttendance && !isStaffMode ? (
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-center text-xs font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
           हाज़िरी बदलने का अधिकार सीमित है — Owner से Manager अनुमतियाँ अपडेट कराएं।
         </div>
       ) : (
         <button
           type="button"
+          disabled={Boolean(isStaffMode && lockedDates?.has(todayKey))}
           onClick={onMarkTodayPresent}
-          className={`mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white transition-all active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-emerald-600 ${
+          className={`mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-white transition-all active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50 ${
             isTodayPresent
               ? 'bg-emerald-700 hover:bg-emerald-800'
               : 'bg-emerald-600 hover:bg-emerald-700'
@@ -248,13 +277,15 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
         >
           <CheckCircle2 className="h-5 w-5" />
           <span>
-            {isStaffMode
-              ? isTodayPresent
-                ? 'आज मेरी हाज़िरी लग चुकी है (Self)'
-                : 'आज मेरी हाज़िरी लगाओ (Self)'
-              : isTodayPresent
-                ? 'आज Present लग चुकी है'
-                : 'आज Present लगाओ'}
+            {isStaffMode && lockedDates?.has(todayKey)
+              ? '🔒 आज का डेटा लॉक हो चुका है'
+              : isStaffMode
+                ? isTodayPresent
+                  ? 'आज मेरी हाज़िरी लग चुकी है'
+                  : 'आज मेरी हाज़िरी लगाओ'
+                : isTodayPresent
+                  ? 'आज Present लग चुकी है'
+                  : 'आज Present लगाओ'}
           </span>
         </button>
       )}

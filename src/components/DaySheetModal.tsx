@@ -4,7 +4,10 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Lock,
   MapPin,
+  Phone,
+  Send,
   Sun,
   X,
   XCircle,
@@ -13,6 +16,7 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   Account,
   AttendanceStatus,
+  DataMismatchItem,
   ShopRequestDoc,
   ShopRole,
 } from '../types';
@@ -31,6 +35,14 @@ interface DaySheetModalProps {
   canMarkAttendance?: boolean;
   canManageMoney?: boolean;
   daySelfRequest?: ShopRequestDoc;
+  isDateLocked?: boolean;
+  isStaffSystemLocked?: boolean;
+  dateMismatches?: DataMismatchItem[];
+  ownerPhone?: string;
+  onSendMismatchReview?: (
+    mismatch: DataMismatchItem,
+    note: string
+  ) => Promise<void>;
   onClose: () => void;
   onSaveStatus: (
     dateKey: string,
@@ -130,6 +142,11 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   canMarkAttendance,
   canManageMoney,
   daySelfRequest,
+  isDateLocked = false,
+  isStaffSystemLocked = false,
+  dateMismatches = [],
+  ownerPhone,
+  onSendMismatchReview,
   onClose,
   onSaveStatus,
   onSaveNoteAndMoneyOnly,
@@ -140,13 +157,19 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   const [advance, setAdvance] = useState('');
   const [payment, setPayment] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<AttendanceStatus>('');
+  const [reviewSentIds, setReviewSentIds] = useState<Record<string, boolean>>({});
   const saveTimerRef = useRef<number | null>(null);
   const onSaveStatusRef = useRef(onSaveStatus);
   onSaveStatusRef.current = onSaveStatus;
 
   const isStaffMode = cloudRole === 'staff';
-  const allowAttendance = isStaffMode || (canMarkAttendance ?? true);
-  const allowMoney = !isStaffMode && (canManageMoney ?? true);
+  const staffBlocked = isStaffMode && (isDateLocked || isStaffSystemLocked);
+  const allowAttendance = isStaffMode
+    ? !staffBlocked
+    : (canMarkAttendance ?? true);
+  const allowMoney = isStaffMode
+    ? !staffBlocked
+    : (canManageMoney ?? true);
 
   const clearPendingTimer = () => {
     if (saveTimerRef.current !== null) {
@@ -312,11 +335,14 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                   {(selfEntry?.s || daySelfRequest) && (
                     <div>
                       <strong>स्टाफ़ स्वयं हाज़िरी (Self):</strong>{' '}
-                      {STATUS_META[
-                        selfEntry?.s || daySelfRequest?.requestedStatus || 'P'
-                      ]?.label ||
-                        selfEntry?.s ||
-                        daySelfRequest?.requestedStatus}
+                      {(() => {
+                        const code =
+                          selfEntry?.s || daySelfRequest?.requestedStatus || 'P';
+                        if (code === 'ADV') return 'Advance';
+                        if (code === 'PAY') return 'Payment';
+                        if (code === 'SAL') return 'सैलरी';
+                        return STATUS_META[code]?.label || code;
+                      })()}
                       {selfEntry?.n || daySelfRequest?.reason
                         ? ` — ${selfEntry?.n || daySelfRequest?.reason}`
                         : ''}
@@ -344,13 +370,90 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               </div>
             )}
 
-            {isStaffMode && (
-              <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11px] text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
-                आप <strong>अपनी खुद की हाज़िरी (Self Attendance)</strong> लगा रहे हैं। Advance/Payment और Official हाज़िरी Owner/Manager जोड़ते हैं।
+            {/* Mismatch Alert inside DaySheet (Staff & Owner) */}
+            {dateMismatches.length > 0 && (
+              <div className="mt-3 space-y-2 rounded-xl border-2 border-red-400 bg-red-50/90 p-3 text-xs dark:border-red-700 dark:bg-red-950/50">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-red-700 dark:text-red-300">
+                    ❌ इस दिन के डेटा में मिसमैच है
+                  </span>
+                  {isStaffMode && ownerPhone && (
+                    <a
+                      href={`tel:${ownerPhone}`}
+                      className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700"
+                    >
+                      <Phone className="h-3 w-3" />
+                      कॉल करें
+                    </a>
+                  )}
+                </div>
+                {dateMismatches.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 dark:bg-slate-900/90"
+                  >
+                    <div className="text-[11px]">
+                      <div className="font-bold text-red-700 dark:text-red-300">
+                        {m.title}
+                      </div>
+                      <div className="text-slate-600 dark:text-slate-300">
+                        स्टाफ़: <strong>{m.staffDisplay}</strong> · मालिक:{' '}
+                        <strong className="text-red-700 dark:text-red-300">
+                          {m.ownerDisplay}
+                        </strong>
+                      </div>
+                    </div>
+                    {isStaffMode && onSendMismatchReview && (
+                      <button
+                        type="button"
+                        disabled={Boolean(reviewSentIds[m.id])}
+                        onClick={async () => {
+                          await onSendMismatchReview(
+                            m,
+                            note.trim() || 'कृपया इस तारीख का डेटा जांच कर सुधारें'
+                          );
+                          setReviewSentIds((prev) => ({ ...prev, [m.id]: true }));
+                        }}
+                        className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:bg-amber-600"
+                      >
+                        <Send className="h-3 w-3" />
+                        <span>
+                          {reviewSentIds[m.id] ? 'रिव्यू भेजा गया' : 'सुधार रिव्यू भेजें'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
 
-            {!allowAttendance && (
+            {isStaffMode && staffBlocked && (
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-[11px] font-medium text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {isStaffSystemLocked
+                    ? 'आपका सिस्टम डेटा मिसमैच के कारण लॉक है। मालिक द्वारा सुधार होने के बाद ही नई एंट्री खुलेगी।'
+                    : 'यह दिन Data Lock हो चुका है। लॉक होने के बाद केवल मालिक या अधिकृत व्यक्ति ही सुधार सकते हैं।'}
+                </span>
+              </div>
+            )}
+
+            {isStaffMode && !staffBlocked && (
+              <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11px] text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
+                यह दिन अभी खुला है — आप अपनी <strong>हाज़िरी, Advance व Payment</strong> खुद सेव कर सकते हैं। रात को शॉप बंद होने या Data Lock पर यह मालिक के डेटा से मैच होगा।
+              </div>
+            )}
+
+            {!isStaffMode && isDateLocked && (
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  यह दिन Data Locked है। यदि आप यहाँ कोई बदलाव करेंगे तो स्टाफ़ की स्क्रीन पर तुरंत ❌ अलर्ट दिखेगा (यदि उसके डेटा से अलग हुआ)।
+                </span>
+              </div>
+            )}
+
+            {!isStaffMode && !allowAttendance && (
               <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
                 आपकी Manager अनुमतियों में हाज़िरी बदलना बंद है — केवल Owner या अधिकृत Manager बदलाव कर सकते हैं।
               </div>
@@ -484,7 +587,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               </div>
             )}
 
-            {!isStaffMode && (allowMoney || allowAttendance) && (
+            {(allowMoney || allowAttendance) && (
               <button
                 type="button"
                 onClick={() => {

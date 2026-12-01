@@ -1,0 +1,468 @@
+import {
+  Account,
+  AttendanceStatus,
+  DataMismatchItem,
+  DayEntry,
+  MoneyEntry,
+  ShopDoc,
+  ShopRequestedStatusCode,
+} from '../types';
+import {
+  MONTH_NAMES_HI,
+  STATUS_META,
+  formatDisplayDate,
+  formatRs,
+  getHolidayName,
+} from './hazri';
+
+export const DEFAULT_SHOP_CLOSE_TIME = '21:00';
+
+export function getNowHHMM(date = new Date()): string {
+  const h = String(date.getHours()).padStart(2, '0');
+  const m = String(date.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+export function formatTime12Hr(hhmm: string | undefined): string {
+  const clean = hhmm && /^\d{2}:\d{2}$/.test(hhmm) ? hhmm : DEFAULT_SHOP_CLOSE_TIME;
+  const [hStr, mStr] = clean.split(':');
+  const h = Number(hStr);
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${mStr} ${ampm}`;
+}
+
+export function isValidHHMM(val: string): boolean {
+  return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(val);
+}
+
+/**
+ * Returns whether a given dateKey (YYYY-MM-DD) is locked for a shop.
+ * A date is locked ONLY when:
+ * 1) Owner or an authorized Manager explicitly locks it in `shop.lockedDates[dateKey]`, OR
+ * 2) Owner/Manager forgets to lock and Shop Close time arrives (`nowHHMM >= shop.shopCloseTime`
+ *    for today, or past dates >= `lockStartDate`).
+ * Until then, NO mismatch alert or staff system lock is triggered.
+ */
+export function isDateLockedForShop(
+  shop: ShopDoc | null | undefined,
+  dateKey: string,
+  todayKey: string,
+  nowHHMM: string
+): boolean {
+  if (!shop || !dateKey) return false;
+  if (shop.lockedDates && shop.lockedDates[dateKey]) {
+    return true;
+  }
+  const closeTime = isValidHHMM(shop.shopCloseTime || '')
+    ? (shop.shopCloseTime as string)
+    : DEFAULT_SHOP_CLOSE_TIME;
+
+  if (dateKey === todayKey) {
+    return nowHHMM >= closeTime;
+  }
+  if (dateKey < todayKey) {
+    const epoch = getShopLockEpochDate(shop, todayKey);
+    return dateKey >= epoch;
+  }
+  return false;
+}
+
+export function getShopLockEpochDate(shop: ShopDoc, todayKey: string): string {
+  if (shop.lockStartDate && /^\d{4}-\d{2}-\d{2}$/.test(shop.lockStartDate)) {
+    return shop.lockStartDate;
+  }
+  const explicitDates = Object.keys(shop.lockedDates || {})
+    .filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k))
+    .sort();
+  if (explicitDates.length > 0) {
+    return explicitDates[0];
+  }
+  return todayKey;
+}
+
+export function isDateExplicitlyLocked(
+  shop: ShopDoc | null | undefined,
+  dateKey: string
+): boolean {
+  return Boolean(shop?.lockedDates && shop.lockedDates[dateKey]);
+}
+
+function isImplicitOff(dateKey: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
+  const dw = new Date(`${dateKey}T00:00:00`).getDay();
+  return dw === 0 || Boolean(getHolidayName(dateKey));
+}
+
+function normalizeStatusForCompare(
+  raw: AttendanceStatus | undefined,
+  dateKey: string
+): AttendanceStatus {
+  if (raw) return raw;
+  return isImplicitOff(dateKey) ? 'O' : '';
+}
+
+function sumMoneyOnDate(
+  list: MoneyEntry[] | undefined,
+  dateKey: string,
+  type: 'adv' | 'pay'
+): number {
+  if (!Array.isArray(list)) return 0;
+  let sum = 0;
+  for (const m of list) {
+    if (m.d === dateKey && m.t === type) {
+      sum += Number(m.a) || 0;
+    }
+  }
+  return Math.round(sum * 100) / 100;
+}
+
+function formatMonthLabel(ymKey: string): string {
+  const [y, m] = ymKey.split('-');
+  const idx = Number(m) - 1;
+  if (idx >= 0 && idx < 12) {
+    return `${MONTH_NAMES_HI[idx]} ${y}`;
+  }
+  return ymKey;
+}
+
+function statusLabel(s: AttendanceStatus): string {
+  if (!s) return 'खाली (दर्ज नहीं)';
+  return STATUS_META[s]?.label || s;
+}
+
+/**
+ * Computes all per-day (Attendance, Advance, Payment) and monthly (Salary) mismatches
+ * between Owner's authoritative record (`days`, `money`, `sal`) and Staff's record
+ * (`selfDays`, `selfMoney`, `selfSal`) across all locked dates.
+ */
+export function computeAccountMismatches(
+  account: Account | null | undefined,
+  shop: ShopDoc | null | undefined,
+  todayKey: string,
+  nowHHMM: string
+): DataMismatchItem[] {
+  if (!account || !shop) return [];
+  // Owner's own personal card never has a mismatch against itself
+  if (account.roleLabel === 'owner' || account.linkedUid === shop.ownerUid) {
+    return [];
+  }
+
+  const mismatches: DataMismatchItem[] = [];
+
+  // Collect all candidate dates across owner & staff records + explicit locked dates
+  const candidateDates = new Set<string>();
+  Object.keys(account.days || {}).forEach((d) => candidateDates.add(d));
+  Object.keys(account.selfDays || {}).forEach((d) => candidateDates.add(d));
+  (account.money || []).forEach((m) => {
+    if (m.d) candidateDates.add(m.d);
+  });
+  (account.selfMoney || []).forEach((m) => {
+    if (m.d) candidateDates.add(m.d);
+  });
+  Object.keys(shop.lockedDates || {}).forEach((d) => candidateDates.add(d));
+
+  const sortedDates = Array.from(candidateDates)
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    .sort((a, b) => b.localeCompare(a));
+
+  const lockedMonths = new Set<string>();
+
+  for (const dateKey of sortedDates) {
+    const locked = isDateLockedForShop(shop, dateKey, todayKey, nowHHMM);
+    if (!locked) continue;
+    lockedMonths.add(dateKey.slice(0, 7));
+
+    // 1. Attendance comparison
+    const rawOwner = account.days?.[dateKey]?.s || '';
+    const rawStaff = account.selfDays?.[dateKey]?.s || '';
+    const normOwner = normalizeStatusForCompare(rawOwner, dateKey);
+    const normStaff = normalizeStatusForCompare(rawStaff, dateKey);
+
+    if (normOwner !== normStaff) {
+      const explicit = isDateExplicitlyLocked(shop, dateKey);
+      // Trigger mismatch if:
+      // - Staff marked something different from Owner (e.g. Staff=P, Owner=A or '')
+      // - OR Owner marked A/L/H (deduction/leave) while Staff left empty
+      // - OR date was explicitly locked and either side has an explicit mark
+      const shouldFlag =
+        rawStaff !== '' ||
+        rawOwner === 'A' ||
+        rawOwner === 'L' ||
+        rawOwner === 'H' ||
+        (explicit && rawOwner !== '' && rawOwner !== 'O');
+
+      if (shouldFlag) {
+        mismatches.push({
+          id: `att_${dateKey}`,
+          kind: 'attendance',
+          dateKey,
+          title: `हाज़िरी · ${formatDisplayDate(dateKey)}`,
+          ownerDisplay: statusLabel(normOwner),
+          staffDisplay: statusLabel(normStaff),
+          ownerStatus: rawOwner,
+          staffStatus: rawStaff,
+        });
+      }
+    }
+
+    // 2. Advance comparison
+    const ownerAdv = sumMoneyOnDate(account.money, dateKey, 'adv');
+    const staffAdv = sumMoneyOnDate(account.selfMoney, dateKey, 'adv');
+    if (ownerAdv !== staffAdv && (ownerAdv > 0 || staffAdv > 0)) {
+      mismatches.push({
+        id: `adv_${dateKey}`,
+        kind: 'advance',
+        dateKey,
+        title: `Advance · ${formatDisplayDate(dateKey)}`,
+        ownerDisplay: formatRs(ownerAdv),
+        staffDisplay: formatRs(staffAdv),
+        ownerAmount: ownerAdv,
+        staffAmount: staffAdv,
+      });
+    }
+
+    // 3. Payment comparison
+    const ownerPay = sumMoneyOnDate(account.money, dateKey, 'pay');
+    const staffPay = sumMoneyOnDate(account.selfMoney, dateKey, 'pay');
+    if (ownerPay !== staffPay && (ownerPay > 0 || staffPay > 0)) {
+      mismatches.push({
+        id: `pay_${dateKey}`,
+        kind: 'payment',
+        dateKey,
+        title: `Payment · ${formatDisplayDate(dateKey)}`,
+        ownerDisplay: formatRs(ownerPay),
+        staffDisplay: formatRs(staffPay),
+        ownerAmount: ownerPay,
+        staffAmount: staffPay,
+      });
+    }
+  }
+
+  // 4. Monthly Salary comparison (for any month that has at least one locked date)
+  const salaryMonths = new Set<string>();
+  Object.keys(account.sal || {}).forEach((k) => {
+    if (/^\d{4}-\d{2}$/.test(k)) salaryMonths.add(k);
+  });
+  Object.keys(account.selfSal || {}).forEach((k) => {
+    if (/^\d{4}-\d{2}$/.test(k)) salaryMonths.add(k);
+  });
+
+  const sortedSalaryMonths = Array.from(salaryMonths).sort((a, b) =>
+    b.localeCompare(a)
+  );
+  for (const ymKey of sortedSalaryMonths) {
+    if (!lockedMonths.has(ymKey)) continue;
+    const ownerSal = Number(account.sal?.[ymKey] || 0);
+    const hasStaffSalEntry =
+      account.selfSal !== undefined && ymKey in account.selfSal;
+    if (!hasStaffSalEntry) continue;
+    const staffSal = Number(account.selfSal?.[ymKey] || 0);
+    if (ownerSal !== staffSal && (ownerSal > 0 || staffSal > 0)) {
+      mismatches.push({
+        id: `sal_${ymKey}`,
+        kind: 'salary',
+        ymKey,
+        title: `महीने की सैलरी · ${formatMonthLabel(ymKey)}`,
+        ownerDisplay: ownerSal > 0 ? formatRs(ownerSal) : 'सेट नहीं',
+        staffDisplay: staffSal > 0 ? formatRs(staffSal) : 'सेट नहीं',
+        ownerAmount: ownerSal,
+        staffAmount: staffSal,
+      });
+    }
+  }
+
+  return mismatches;
+}
+
+/**
+ * Builds the effective Account object shown on Staff's screen:
+ * - For UNLOCKED dates: Staff sees their own self-marked attendance (`selfDays`) & advance/payment (`selfMoney`)
+ * - For LOCKED dates: Owner's data (`days`, `money`, `sal`) is authoritative
+ *   (while mismatches are overlaid with red ❌ indicators via `computeAccountMismatches`).
+ */
+export function buildStaffEffectiveAccount(
+  account: Account,
+  shop: ShopDoc | null | undefined,
+  todayKey: string,
+  nowHHMM: string
+): Account {
+  if (!shop) return account;
+
+  const mergedDays: Record<string, DayEntry> = {};
+  const allDates = new Set<string>([
+    ...Object.keys(account.days || {}),
+    ...Object.keys(account.selfDays || {}),
+  ]);
+
+  allDates.forEach((d) => {
+    const locked = isDateLockedForShop(shop, d, todayKey, nowHHMM);
+    if (locked) {
+      if (account.days?.[d]) {
+        mergedDays[d] = account.days[d];
+      }
+    } else {
+      const staffEntry = account.selfDays?.[d];
+      if (staffEntry) {
+        mergedDays[d] = staffEntry;
+      }
+    }
+  });
+
+  // Merge money: locked dates come from Owner (`money`), unlocked dates come from Staff (`selfMoney`)
+  const mergedMoney: MoneyEntry[] = [];
+  (account.money || []).forEach((m) => {
+    if (isDateLockedForShop(shop, m.d, todayKey, nowHHMM)) {
+      mergedMoney.push(m);
+    }
+  });
+  (account.selfMoney || []).forEach((m) => {
+    if (!isDateLockedForShop(shop, m.d, todayKey, nowHHMM)) {
+      mergedMoney.push(m);
+    }
+  });
+
+  // Merge salary: if month has any locked date and owner set salary, use owner's; else staff's selfSal fallback to owner's
+  const mergedSal: Record<string, number> = { ...(account.sal || {}) };
+  const allSalKeys = new Set<string>([
+    ...Object.keys(account.sal || {}),
+    ...Object.keys(account.selfSal || {}),
+  ]);
+  const lockedMonths = new Set<string>();
+  Object.keys(shop.lockedDates || {}).forEach((d) => {
+    if (d.length >= 7) lockedMonths.add(d.slice(0, 7));
+  });
+  if (isDateLockedForShop(shop, todayKey, todayKey, nowHHMM)) {
+    lockedMonths.add(todayKey.slice(0, 7));
+  }
+
+  allSalKeys.forEach((k) => {
+    if (!/^\d{4}-\d{2}$/.test(k)) return;
+    const isMonthLocked =
+      lockedMonths.has(k) ||
+      (k < todayKey.slice(0, 7) &&
+        k >= getShopLockEpochDate(shop, todayKey).slice(0, 7));
+    if (isMonthLocked) {
+      if (account.sal?.[k] !== undefined) {
+        mergedSal[k] = account.sal[k];
+      }
+    } else if (account.selfSal && k in account.selfSal) {
+      mergedSal[k] = account.selfSal[k];
+    }
+  });
+
+  return {
+    ...account,
+    days: mergedDays,
+    money: mergedMoney,
+    sal: mergedSal,
+  };
+}
+
+/**
+ * Helper to build the Firestore patch when Owner resolves a mismatch:
+ * - mode === 'accept_staff': Owner updates their official data to match Staff's value.
+ * - mode === 'keep_owner': Owner confirms their data is final and syncs Staff's self data to match Owner.
+ */
+export function buildMismatchResolutionPatch(
+  account: Account,
+  mismatch: DataMismatchItem,
+  mode: 'accept_staff' | 'keep_owner'
+): {
+  days?: Record<string, DayEntry>;
+  selfDays?: Record<string, DayEntry>;
+  money?: MoneyEntry[];
+  selfMoney?: MoneyEntry[];
+  sal?: Record<string, number>;
+  selfSal?: Record<string, number>;
+} {
+  if (mismatch.kind === 'attendance' && mismatch.dateKey) {
+    const dk = mismatch.dateKey;
+    if (mode === 'accept_staff') {
+      const nextDays = { ...(account.days || {}) };
+      const staffEntry = account.selfDays?.[dk];
+      if (staffEntry?.s) {
+        nextDays[dk] = {
+          ...(nextDays[dk] || {}),
+          ...staffEntry,
+        };
+      } else {
+        delete nextDays[dk];
+      }
+      return { days: nextDays };
+    } else {
+      const nextSelfDays = { ...(account.selfDays || {}) };
+      const ownerEntry = account.days?.[dk];
+      if (ownerEntry?.s) {
+        nextSelfDays[dk] = {
+          ...(nextSelfDays[dk] || {}),
+          ...ownerEntry,
+        };
+      } else {
+        delete nextSelfDays[dk];
+      }
+      return { selfDays: nextSelfDays };
+    }
+  }
+
+  if (
+    (mismatch.kind === 'advance' || mismatch.kind === 'payment') &&
+    mismatch.dateKey
+  ) {
+    const dk = mismatch.dateKey;
+    const t: 'adv' | 'pay' = mismatch.kind === 'advance' ? 'adv' : 'pay';
+    if (mode === 'accept_staff') {
+      const keptOwner = (account.money || []).filter(
+        (m) => !(m.d === dk && m.t === t)
+      );
+      const staffEntries = (account.selfMoney || []).filter(
+        (m) => m.d === dk && m.t === t
+      );
+      return { money: [...keptOwner, ...staffEntries] };
+    } else {
+      const keptStaff = (account.selfMoney || []).filter(
+        (m) => !(m.d === dk && m.t === t)
+      );
+      const ownerEntries = (account.money || []).filter(
+        (m) => m.d === dk && m.t === t
+      );
+      return { selfMoney: [...keptStaff, ...ownerEntries] };
+    }
+  }
+
+  if (mismatch.kind === 'salary' && mismatch.ymKey) {
+    const ym = mismatch.ymKey;
+    if (mode === 'accept_staff') {
+      const staffVal = Number(account.selfSal?.[ym] || 0);
+      return {
+        sal: {
+          ...(account.sal || {}),
+          [ym]: staffVal,
+        },
+      };
+    } else {
+      const ownerVal = Number(account.sal?.[ym] || 0);
+      return {
+        selfSal: {
+          ...(account.selfSal || {}),
+          [ym]: ownerVal,
+        },
+      };
+    }
+  }
+
+  return {};
+}
+
+export function mismatchToRequestStatus(
+  mismatch: DataMismatchItem
+): ShopRequestedStatusCode {
+  if (mismatch.kind === 'attendance') {
+    const s = mismatch.staffStatus;
+    if (s === 'P' || s === 'A' || s === 'H' || s === 'L' || s === 'O') return s;
+    return 'P';
+  }
+  if (mismatch.kind === 'advance') return 'ADV';
+  if (mismatch.kind === 'payment') return 'PAY';
+  return 'SAL';
+}

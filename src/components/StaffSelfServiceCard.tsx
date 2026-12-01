@@ -13,6 +13,7 @@ import {
   Account,
   ManagerPermissions,
   ShopRequestDoc,
+  ShopRequestedStatusCode,
   ShopRole,
 } from '../types';
 import {
@@ -24,6 +25,13 @@ import {
   resizePunchSelfie,
 } from '../utils/hazri';
 
+function getRequestedStatusLabel(code: ShopRequestedStatusCode): string {
+  if (code === 'ADV') return 'Advance';
+  if (code === 'PAY') return 'Payment';
+  if (code === 'SAL') return 'सैलरी';
+  return STATUS_META[code]?.label || code;
+}
+
 interface StaffSelfServiceCardProps {
   role: ShopRole;
   permissions: ManagerPermissions;
@@ -31,6 +39,8 @@ interface StaffSelfServiceCardProps {
   calculation: MonthCalculation;
   todayKey: string;
   requests: ShopRequestDoc[];
+  isSystemLocked?: boolean;
+  isTodayLocked?: boolean;
   onPunchIn: (payload: {
     requestedStatus: 'P' | 'H';
     inTime: string;
@@ -61,6 +71,8 @@ export const StaffSelfServiceCard: React.FC<StaffSelfServiceCardProps> = ({
   calculation,
   todayKey,
   requests,
+  isSystemLocked = false,
+  isTodayLocked = false,
   onPunchIn,
   onPunchOut,
   onSubmitLeave,
@@ -69,6 +81,7 @@ export const StaffSelfServiceCard: React.FC<StaffSelfServiceCardProps> = ({
   onShareLedger,
 }) => {
   const isStaff = role === 'staff';
+  const staffBlocked = isStaff && (isSystemLocked || isTodayLocked);
   const [punchStatus, setPunchStatus] = useState<'P' | 'H'>('P');
   const [punchNote, setPunchNote] = useState('');
   const [selfie, setSelfie] = useState('');
@@ -270,8 +283,10 @@ export const StaffSelfServiceCard: React.FC<StaffSelfServiceCardProps> = ({
                         <span className="text-slate-400">·</span>
                         <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">
                           {req.type === 'punch'
-                            ? `Self Punch (${STATUS_META[req.requestedStatus]?.label || req.requestedStatus})`
-                            : `Leave (${STATUS_META[req.requestedStatus]?.label || req.requestedStatus})`}
+                            ? `Self Punch (${getRequestedStatusLabel(req.requestedStatus)})`
+                            : req.type === 'review'
+                              ? `डेटा सुधार रिव्यू (${getRequestedStatusLabel(req.requestedStatus)})`
+                              : `Leave (${getRequestedStatusLabel(req.requestedStatus)})`}
                         </span>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
@@ -361,17 +376,18 @@ export const StaffSelfServiceCard: React.FC<StaffSelfServiceCardProps> = ({
             Staff Self-Service — {account.name}
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            अपनी हाज़िरी Punch करें, छुट्टी मांगें और सैलरी/पेमेंट हिसाब देखें
+            अपनी हाज़िरी खुद दर्ज करें — Data Lock पर मालिक के रिकॉर्ड से मिलान होगा
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={isSystemLocked}
             onClick={() => setShowLeaveForm((v) => !v)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             <CalendarPlus className="h-3.5 w-3.5" />
-            <span>{showLeaveForm ? 'फार्म बंद करें' : 'छुट्टी मांगें'}</span>
+            <span>{showLeaveForm ? 'फार्म बंद करें' : 'छुट्टी दर्ज करें'}</span>
           </button>
           <button
             type="button"
@@ -502,12 +518,20 @@ export const StaffSelfServiceCard: React.FC<StaffSelfServiceCardProps> = ({
 
               <button
                 type="button"
-                disabled={busyId === 'punch_in'}
+                disabled={busyId === 'punch_in' || staffBlocked}
                 onClick={() => void handlePunchInSubmit()}
-                className="inline-flex min-h-[40px] whitespace-nowrap shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                className="inline-flex min-h-[40px] whitespace-nowrap shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Check className="h-4 w-4" />
-                <span>{busyId === 'punch_in' ? 'दर्ज हो रहा…' : 'Punch In करें'}</span>
+                <span>
+                  {isSystemLocked
+                    ? 'सिस्टम लॉक'
+                    : isTodayLocked
+                      ? 'आज का डेटा लॉक'
+                      : busyId === 'punch_in'
+                        ? 'दर्ज हो रहा…'
+                        : 'हाज़िरी दर्ज करें'}
+                </span>
               </button>
             </div>
             {gpsStatus && (
@@ -530,9 +554,9 @@ export const StaffSelfServiceCard: React.FC<StaffSelfServiceCardProps> = ({
               <div>
                 <div className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
                   आज की हाज़िरी दर्ज है{' '}
-                  {todayOfficial?.s
-                    ? '(Owner द्वारा पक्की ✓)'
-                    : '(मंज़ूरी बाकी)'}
+                  {isTodayLocked
+                    ? '(Data Locked · मालिक का डेटा पक्का ✓)'
+                    : '(खुद सेव ✓ · Data Lock पर मिलान होगा)'}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono-num text-xs text-slate-500 dark:text-slate-400">
                   {effectiveInTime && <span>In: {effectiveInTime}</span>}
@@ -672,7 +696,11 @@ export const StaffSelfServiceCard: React.FC<StaffSelfServiceCardProps> = ({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
                       <span>
-                        {req.type === 'punch' ? 'Self Punch' : 'Leave Request'}
+                        {req.type === 'punch'
+                          ? 'Self Punch'
+                          : req.type === 'review'
+                            ? `सुधार रिव्यू (${getRequestedStatusLabel(req.requestedStatus)})`
+                            : 'Leave Request'}
                       </span>
                       <span className="text-slate-400">·</span>
                       <span className="font-mono-num">{dateLabel}</span>

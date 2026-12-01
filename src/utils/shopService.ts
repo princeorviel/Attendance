@@ -17,18 +17,25 @@ import { OperationType, db, handleFirestoreError } from '../firebase';
 import {
   Account,
   DayEntry,
+  DayLockInfo,
   ManagerPermissions,
+  MoneyEntry,
+  SalaryRule,
   ShopDoc,
   ShopMemberDoc,
   ShopRequestDoc,
+  ShopRequestType,
+  ShopRequestedStatusCode,
   ShopRole,
   ShopShareDoc,
   StaffDirectoryCard,
   Story,
   UserShopSummary,
 } from '../types';
+import { DEFAULT_SHOP_CLOSE_TIME, isValidHHMM } from './dataLock';
 import {
   DEFAULT_MANAGER_PERMISSIONS,
+  applySalaryRuleToSalMap,
   expandDateRange,
   isValidMobileNumber,
   normalizeMobileNumber,
@@ -161,6 +168,16 @@ export async function loadUserShops(
           managerUids: Array.isArray(sd.managerUids)
             ? sd.managerUids.map((x) => String(x))
             : [],
+          shopCloseTime:
+            typeof sd.shopCloseTime === 'string' && isValidHHMM(sd.shopCloseTime)
+              ? sd.shopCloseTime
+              : DEFAULT_SHOP_CLOSE_TIME,
+          lockStartDate:
+            typeof sd.lockStartDate === 'string' ? sd.lockStartDate : undefined,
+          lockedDates:
+            sd.lockedDates && typeof sd.lockedDates === 'object'
+              ? (sd.lockedDates as Record<string, DayLockInfo>)
+              : {},
         },
         role,
       });
@@ -259,6 +276,16 @@ export async function loadActiveShopContext(
         ownerPhone: sd.ownerPhone ? String(sd.ownerPhone) : '',
         joinCode: String(sd.joinCode),
         managerUids: Array.isArray(sd.managerUids) ? sd.managerUids : [],
+        shopCloseTime:
+          typeof sd.shopCloseTime === 'string' && isValidHHMM(sd.shopCloseTime)
+            ? sd.shopCloseTime
+            : DEFAULT_SHOP_CLOSE_TIME,
+        lockStartDate:
+          typeof sd.lockStartDate === 'string' ? sd.lockStartDate : undefined,
+        lockedDates:
+          sd.lockedDates && typeof sd.lockedDates === 'object'
+            ? (sd.lockedDates as Record<string, DayLockInfo>)
+            : {},
       },
       member: {
         uid: String(md.uid),
@@ -300,6 +327,7 @@ export async function createShopWorkspace(
   const ownerName = clampStr(user.displayName || 'Shop Owner', 100) || 'Shop Owner';
 
   try {
+    const todayIso = new Date().toISOString().slice(0, 10);
     // 1. Create Shop doc (ownerPhone stored strictly on member-scoped shops/{shopId}, NEVER on shopInvites)
     await setDoc(doc(db, 'shops', shopId), {
       shopId,
@@ -309,6 +337,9 @@ export async function createShopWorkspace(
       ownerPhone: cleanOwnerPhone,
       joinCode,
       managerUids: [],
+      shopCloseTime: DEFAULT_SHOP_CLOSE_TIME,
+      lockStartDate: todayIso,
+      lockedDates: {},
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -380,7 +411,9 @@ export async function createShopWorkspace(
         days: acct.days || {},
         selfDays: acct.selfDays || {},
         money: Array.isArray(acct.money) ? acct.money.slice(-1500) : [],
+        selfMoney: Array.isArray(acct.selfMoney) ? acct.selfMoney.slice(-1500) : [],
         sal: acct.sal || {},
+        selfSal: acct.selfSal || acct.sal || {},
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -407,6 +440,9 @@ export async function createShopWorkspace(
         ownerPhone: cleanOwnerPhone,
         joinCode,
         managerUids: [],
+        shopCloseTime: DEFAULT_SHOP_CLOSE_TIME,
+        lockStartDate: todayIso,
+        lockedDates: {},
       },
       member: {
         uid: user.uid,
@@ -782,6 +818,7 @@ export async function addShopStaff(
     em: string;
     photo: string;
     emo: string;
+    initialSalaryRule?: SalaryRule;
   }
 ): Promise<string> {
   if (!isValidMobileNumber(shop.ownerPhone)) {
@@ -828,7 +865,13 @@ export async function addShopStaff(
       days: {},
       selfDays: {},
       money: [],
-      sal: {},
+      selfMoney: [],
+      sal: payload.initialSalaryRule
+        ? applySalaryRuleToSalMap({}, payload.initialSalaryRule)
+        : {},
+      selfSal: payload.initialSalaryRule
+        ? applySalaryRuleToSalMap({}, payload.initialSalaryRule)
+        : {},
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -901,7 +944,9 @@ export async function saveOwnerStaffPatch(
     days: Record<string, DayEntry>;
     selfDays: Record<string, DayEntry>;
     money: Account['money'];
+    selfMoney: MoneyEntry[];
     sal: Account['sal'];
+    selfSal: Record<string, number>;
   }>,
   directoryPatch?: Partial<{
     name: string;
@@ -928,7 +973,11 @@ export async function saveOwnerStaffPatch(
         cleaned.selfDays = privatePatch.selfDays;
       if (privatePatch.money !== undefined)
         cleaned.money = privatePatch.money.slice(-1500);
+      if (privatePatch.selfMoney !== undefined)
+        cleaned.selfMoney = privatePatch.selfMoney.slice(-1500);
       if (privatePatch.sal !== undefined) cleaned.sal = privatePatch.sal;
+      if (privatePatch.selfSal !== undefined)
+        cleaned.selfSal = privatePatch.selfSal;
 
       await updateDoc(
         doc(db, 'shops', shopId, 'staffPrivate', staffId),
@@ -979,6 +1028,86 @@ export async function saveStaffSelfAttendance(
       OperationType.UPDATE,
       `shops/${shopId}/staffPrivate/${staffId}`
     );
+  }
+}
+
+export async function saveStaffSelfData(
+  shopId: string,
+  staffId: string,
+  patch: Partial<{
+    selfDays: Record<string, DayEntry>;
+    selfMoney: MoneyEntry[];
+    selfSal: Record<string, number>;
+  }>
+): Promise<void> {
+  try {
+    const cleaned: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.selfDays !== undefined) cleaned.selfDays = patch.selfDays;
+    if (patch.selfMoney !== undefined)
+      cleaned.selfMoney = patch.selfMoney.slice(-1500);
+    if (patch.selfSal !== undefined) cleaned.selfSal = patch.selfSal;
+    await updateDoc(
+      doc(db, 'shops', shopId, 'staffPrivate', staffId),
+      cleaned
+    );
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `shops/${shopId}/staffPrivate/${staffId}`
+    );
+  }
+}
+
+export async function lockShopDate(
+  shop: ShopDoc,
+  dateKey: string,
+  lockerUid: string,
+  lockerName: string,
+  auto = false
+): Promise<Record<string, DayLockInfo>> {
+  const nextLocked: Record<string, DayLockInfo> = {
+    ...(shop.lockedDates || {}),
+    [dateKey]: {
+      lockedAt: Date.now(),
+      lockedByUid: lockerUid,
+      lockedByName: clampStr(lockerName, 80) || 'Owner',
+      auto,
+    },
+  };
+  try {
+    const patch: Record<string, unknown> = {
+      lockedDates: nextLocked,
+      updatedAt: serverTimestamp(),
+    };
+    if (!shop.lockStartDate) {
+      patch.lockStartDate = dateKey;
+    }
+    await updateDoc(doc(db, 'shops', shop.shopId), patch);
+    return nextLocked;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `shops/${shop.shopId}`);
+  }
+}
+
+export async function updateShopCloseTime(
+  shopId: string,
+  closeTime: string,
+  ensureLockStartDate?: string
+): Promise<string> {
+  const clean = isValidHHMM(closeTime) ? closeTime : DEFAULT_SHOP_CLOSE_TIME;
+  try {
+    const patch: Record<string, unknown> = {
+      shopCloseTime: clean,
+      updatedAt: serverTimestamp(),
+    };
+    if (ensureLockStartDate && /^\d{4}-\d{2}-\d{2}$/.test(ensureLockStartDate)) {
+      patch.lockStartDate = ensureLockStartDate;
+    }
+    await updateDoc(doc(db, 'shops', shopId), patch);
+    return clean;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `shops/${shopId}`);
   }
 }
 
@@ -1266,8 +1395,8 @@ export async function submitShopRequest(
     staffId: string;
     staffUid: string;
     staffName: string;
-    type: 'punch' | 'leave';
-    requestedStatus: 'P' | 'H' | 'L';
+    type: ShopRequestType;
+    requestedStatus: ShopRequestedStatusCode;
     fromDate: string;
     toDate: string;
     reason?: string;
@@ -1352,13 +1481,20 @@ export async function reviewShopRequest(
       updatedAt: serverTimestamp(),
     });
 
-    if (decision === 'approved') {
+    if (
+      decision === 'approved' &&
+      (req.requestedStatus === 'P' ||
+        req.requestedStatus === 'A' ||
+        req.requestedStatus === 'H' ||
+        req.requestedStatus === 'L' ||
+        req.requestedStatus === 'O')
+    ) {
       const dates = expandDateRange(req.fromDate, req.toDate);
       const nextDays: Record<string, DayEntry> = { ...existingStaffDays };
       dates.forEach((dk) => {
         const prev = nextDays[dk];
         nextDays[dk] = {
-          s: req.requestedStatus,
+          s: req.requestedStatus as DayEntry['s'],
           n: req.reason || prev?.n || '',
           ...(req.inTime ? { inTime: req.inTime } : prev?.inTime ? { inTime: prev.inTime } : {}),
           ...(req.outTime ? { outTime: req.outTime } : prev?.outTime ? { outTime: prev.outTime } : {}),
@@ -1454,6 +1590,7 @@ export function subscribeShopWorkspace(
   user: User,
   role: ShopRole,
   callbacks: {
+    onShopChange?: (updatedShop: ShopDoc) => void;
     onDirectory: (cards: StaffDirectoryCard[]) => void;
     onPrivateAccounts: (accounts: Account[]) => void;
     onFollows: (targetStaffIds: Set<string>) => void;
@@ -1467,6 +1604,44 @@ export function subscribeShopWorkspace(
   const unsubs: Array<() => void> = [];
   let latestDirMap: Record<string, StaffDirectoryCard> = {};
   let latestPrivDocs: Array<Record<string, unknown>> = [];
+
+  // 0. Live Shop document listener (syncs lockedDates, shopCloseTime, joinCode, name instantly across all devices)
+  if (callbacks.onShopChange) {
+    const shopPath = `shops/${shop.shopId}`;
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'shops', shop.shopId),
+        (snap) => {
+          if (!snap.exists()) return;
+          const sd = snap.data();
+          callbacks.onShopChange?.({
+            shopId: String(sd.shopId || shop.shopId),
+            name: String(sd.name || shop.name),
+            ownerUid: String(sd.ownerUid || shop.ownerUid),
+            ownerEmail: String(sd.ownerEmail || shop.ownerEmail),
+            ownerPhone: sd.ownerPhone ? String(sd.ownerPhone) : '',
+            joinCode: String(sd.joinCode || shop.joinCode),
+            managerUids: Array.isArray(sd.managerUids)
+              ? sd.managerUids.map((x) => String(x))
+              : [],
+            shopCloseTime:
+              typeof sd.shopCloseTime === 'string' && isValidHHMM(sd.shopCloseTime)
+                ? sd.shopCloseTime
+                : DEFAULT_SHOP_CLOSE_TIME,
+            lockStartDate:
+              typeof sd.lockStartDate === 'string'
+                ? sd.lockStartDate
+                : undefined,
+            lockedDates:
+              sd.lockedDates && typeof sd.lockedDates === 'object'
+                ? (sd.lockedDates as Record<string, DayLockInfo>)
+                : {},
+          });
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, shopPath)
+      )
+    );
+  }
 
   const mergeAccounts = () => {
     const merged: Account[] = latestPrivDocs.map((p) => {
@@ -1482,7 +1657,11 @@ export function subscribeShopWorkspace(
         days: (p.days as Record<string, DayEntry>) || {},
         selfDays: (p.selfDays as Record<string, DayEntry>) || {},
         money: Array.isArray(p.money) ? (p.money as Account['money']) : [],
+        selfMoney: Array.isArray(p.selfMoney)
+          ? (p.selfMoney as MoneyEntry[])
+          : [],
         sal: (p.sal as Record<string, number>) || {},
+        selfSal: (p.selfSal as Record<string, number>) || {},
         stories: dir?.stories || [],
         linkedUid: String(p.linkedUid || ''),
         linkedEmail: String(p.linkedEmail || ''),

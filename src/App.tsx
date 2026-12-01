@@ -46,6 +46,8 @@ import {
 } from './components/PWAComponents';
 import { PinLockScreen } from './components/PinLockScreen';
 import { SecurityModal } from './components/SecurityModal';
+import { CloudShopDemoModal } from './components/CloudShopDemoModal';
+import { DataLockStatusCard } from './components/DataLockStatusCard';
 import { ShopTeamModal } from './components/ShopTeamModal';
 import { StaffBasedPreview } from './components/StaffBasedPreview';
 import { StaffSelfServiceCard } from './components/StaffSelfServiceCard';
@@ -54,6 +56,7 @@ import { StoryViewerModal } from './components/StoryViewerModal';
 import {
   Account,
   AttendanceStatus,
+  DataMismatchItem,
   LocalShop,
   MoneyEntry,
   RootState,
@@ -77,6 +80,7 @@ import {
 } from './utils/cryptoVault';
 import { WelcomeSetupModal } from './components/WelcomeSetupModal';
 import {
+  DEFAULT_SALARY_RULE_STORAGE_KEY,
   STORAGE_KEY,
   THEME_KEY,
   applySalaryRuleToSalMap,
@@ -85,11 +89,14 @@ import {
   formatTimeShort,
   getFallbackRoot,
   getLiveStories,
+  initOrLoadDefaultSalaryRule,
   isValidMobileNumber,
   loadRootAsync,
   makeDateKey,
   normalizeMobileNumber,
   resolveEffectivePermissions,
+  sanitizeSalaryRule,
+  saveDefaultSalaryRule,
   saveRootAsync,
 } from './utils/hazri';
 import { deleteMediaBlob } from './utils/mediaStore';
@@ -106,12 +113,14 @@ import {
   leaveShopWorkspace,
   loadActiveShopContext,
   loadUserShops,
+  lockShopDate,
   regenerateShopJoinCode,
   renameShopBranch,
   reviewShopRequest,
   saveOwnerStaffPatch,
   saveStaffDirectoryProfile,
   saveStaffSelfAttendance,
+  saveStaffSelfData,
   saveStaffSelfProfile,
   sendInAppShare,
   setMemberRole,
@@ -121,8 +130,17 @@ import {
   toggleFollowTeammate,
   updateManagerPermissions,
   updatePendingPunchOut,
+  updateShopCloseTime,
   updateShopOwnerPhone,
 } from './utils/shopService';
+import {
+  buildMismatchResolutionPatch,
+  buildStaffEffectiveAccount,
+  computeAccountMismatches,
+  getNowHHMM,
+  isDateLockedForShop,
+  mismatchToRequestStatus,
+} from './utils/dataLock';
 
 type MobileTab = 'calendar' | 'hisab' | 'backup';
 
@@ -143,6 +161,18 @@ function getInitialTheme(): ThemeMode {
 }
 
 export default function App() {
+  const hadDeviceDefaultOnBootRef = useRef<boolean>(
+    (() => {
+      try {
+        return Boolean(localStorage.getItem(DEFAULT_SALARY_RULE_STORAGE_KEY));
+      } catch {
+        return false;
+      }
+    })()
+  );
+  const [defaultSalaryRule, setDefaultSalaryRule] = useState<SalaryRule>(() =>
+    initOrLoadDefaultSalaryRule()
+  );
   const [root, setRoot] = useState<RootState>(() => getFallbackRoot());
   const [hydrated, setHydrated] = useState(false);
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
@@ -276,6 +306,7 @@ export default function App() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [ledgerShareOpen, setLedgerShareOpen] = useState(false);
   const [shopTeamOpen, setShopTeamOpen] = useState(false);
+  const [cloudDemoOpen, setCloudDemoOpen] = useState(false);
   const [shopTeamInitialTab, setShopTeamInitialTab] = useState<
     'team' | 'share'
   >('team');
@@ -300,6 +331,7 @@ export default function App() {
   const [shopMembers, setShopMembers] = useState<ShopMemberDoc[]>([]);
   const [shopRequests, setShopRequests] = useState<ShopRequestDoc[]>([]);
   const [selectedCloudStaffId, setSelectedCloudStaffId] = useState<string>('');
+  const [nowHHMM, setNowHHMM] = useState<string>(() => getNowHHMM());
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
   const [staffPreviewMode, setStaffPreviewMode] = useState<boolean>(() => {
     try {
@@ -386,12 +418,21 @@ export default function App() {
     let active = true;
     void loadRootAsync().then((loaded) => {
       if (!active) return;
-      setRoot(loaded);
+      let resolvedDefault = defaultSalaryRule;
+      if (!hadDeviceDefaultOnBootRef.current && loaded.defaultSalaryRule) {
+        resolvedDefault = saveDefaultSalaryRule(loaded.defaultSalaryRule);
+        setDefaultSalaryRule(resolvedDefault);
+      }
+      setRoot({
+        ...loaded,
+        defaultSalaryRule: resolvedDefault,
+      });
       setHydrated(true);
     });
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Persist encrypted root state to localStorage
@@ -485,6 +526,22 @@ export default function App() {
       return;
     }
     const unsub = subscribeShopWorkspace(shop, firebaseUser, member.role, {
+      onShopChange: (updatedShop) => {
+        setShop((prev) =>
+          prev &&
+          prev.name === updatedShop.name &&
+          prev.joinCode === updatedShop.joinCode &&
+          prev.ownerPhone === updatedShop.ownerPhone &&
+          prev.shopCloseTime === updatedShop.shopCloseTime &&
+          prev.lockStartDate === updatedShop.lockStartDate &&
+          JSON.stringify(prev.lockedDates || {}) ===
+            JSON.stringify(updatedShop.lockedDates || {}) &&
+          JSON.stringify(prev.managerUids) ===
+            JSON.stringify(updatedShop.managerUids)
+            ? prev
+            : updatedShop
+        );
+      },
       onDirectory: setShopDirectory,
       onPrivateAccounts: (accts) => {
         setShopAccounts(accts);
@@ -659,16 +716,74 @@ export default function App() {
         ? todayKey
         : monthEnd;
 
+  // Keep live HH:MM clock fresh every 30s so shop closing Auto-Lock activates right on time
+  useEffect(() => {
+    const tick = () => setNowHHMM(getNowHHMM());
+    const id = window.setInterval(tick, 30000);
+    window.addEventListener('focus', tick);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', tick);
+    };
+  }, []);
+
+  const currentAccountMismatches = useMemo<DataMismatchItem[]>(() => {
+    if (!isCloudActive || !shop) return [];
+    return computeAccountMismatches(currentAccount, shop, todayKey, nowHHMM);
+  }, [isCloudActive, shop, currentAccount, todayKey, nowHHMM]);
+
+  const isStaffSystemLocked = isCloudStaff && currentAccountMismatches.length > 0;
+  const isTodayLockedForStaff =
+    isCloudStaff && isDateLockedForShop(shop, todayKey, todayKey, nowHHMM);
+
+  const mismatchedDateSet = useMemo(() => {
+    const set = new Set<string>();
+    currentAccountMismatches.forEach((m) => {
+      if (m.dateKey) set.add(m.dateKey);
+    });
+    return set;
+  }, [currentAccountMismatches]);
+
+  const lockedDateSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!isCloudActive || !shop) return set;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dk = makeDateKey(year, monthIndex, d);
+      if (isDateLockedForShop(shop, dk, todayKey, nowHHMM)) {
+        set.add(dk);
+      }
+    }
+    if (isDateLockedForShop(shop, todayKey, todayKey, nowHHMM)) {
+      set.add(todayKey);
+    }
+    return set;
+  }, [isCloudActive, shop, year, monthIndex, daysInMonth, todayKey, nowHHMM]);
+
+  const displayAccount = useMemo<Account>(() => {
+    if (isCloudActive && isCloudStaff && shop) {
+      return buildStaffEffectiveAccount(currentAccount, shop, todayKey, nowHHMM);
+    }
+    return currentAccount;
+  }, [isCloudActive, isCloudStaff, shop, currentAccount, todayKey, nowHHMM]);
+
   const calculation = useMemo(
     () =>
       calculateMonthSummary(
-        currentAccount,
+        displayAccount,
         year,
         monthIndex,
         effectiveUpToDate,
-        todayKey
+        todayKey,
+        defaultSalaryRule
       ),
-    [currentAccount, year, monthIndex, effectiveUpToDate, todayKey]
+    [
+      displayAccount,
+      year,
+      monthIndex,
+      effectiveUpToDate,
+      todayKey,
+      defaultSalaryRule,
+    ]
   );
 
   const isLocked =
@@ -713,6 +828,13 @@ export default function App() {
   ) => {
     if (isCloudActive && shop) {
       if (isCloudStaff) {
+        if (
+          isStaffSystemLocked ||
+          isDateLockedForShop(shop, dateKey, todayKey, nowHHMM)
+        ) {
+          setSelectedDateKey(null);
+          return;
+        }
         const prevSelf = currentAccount.selfDays?.[dateKey];
         const nextSelfDays = {
           ...(currentAccount.selfDays || {}),
@@ -722,11 +844,16 @@ export default function App() {
             n: note,
           },
         };
-        void saveStaffSelfAttendance(
-          shop.shopId,
-          currentAccount.id,
-          nextSelfDays
+        const nextSelfMoney = applyMoneyForDate(
+          currentAccount.selfMoney || [],
+          dateKey,
+          advance,
+          payment
         );
+        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+          selfDays: nextSelfDays,
+          selfMoney: nextSelfMoney,
+        });
       } else {
         if (!effectivePermissions.canMarkAttendance) return;
         const prevDay = currentAccount.days[dateKey];
@@ -774,7 +901,36 @@ export default function App() {
     payment: number
   ) => {
     if (isCloudActive && shop) {
-      if (isCloudStaff) return;
+      if (isCloudStaff) {
+        if (
+          isStaffSystemLocked ||
+          isDateLockedForShop(shop, dateKey, todayKey, nowHHMM)
+        ) {
+          setSelectedDateKey(null);
+          return;
+        }
+        const existing = currentAccount.selfDays?.[dateKey];
+        const nextSelfDays = { ...(currentAccount.selfDays || {}) };
+        if (existing?.s || note) {
+          nextSelfDays[dateKey] = {
+            ...existing,
+            s: existing?.s || '',
+            n: note,
+          };
+        }
+        const nextSelfMoney = applyMoneyForDate(
+          currentAccount.selfMoney || [],
+          dateKey,
+          advance,
+          payment
+        );
+        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+          selfDays: nextSelfDays,
+          selfMoney: nextSelfMoney,
+        });
+        setSelectedDateKey(null);
+        return;
+      }
       if (
         !effectivePermissions.canManageMoney &&
         !effectivePermissions.canMarkAttendance
@@ -820,7 +976,24 @@ export default function App() {
 
   const handleClearDayMoney = (dateKey: string) => {
     if (isCloudActive && shop) {
-      if (isCloudStaff || !effectivePermissions.canManageMoney) return;
+      if (isCloudStaff) {
+        if (
+          isStaffSystemLocked ||
+          isDateLockedForShop(shop, dateKey, todayKey, nowHHMM)
+        ) {
+          setSelectedDateKey(null);
+          return;
+        }
+        const nextSelfMoney = (currentAccount.selfMoney || []).filter(
+          (m) => m.d !== dateKey
+        );
+        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+          selfMoney: nextSelfMoney,
+        });
+        setSelectedDateKey(null);
+        return;
+      }
+      if (!effectivePermissions.canManageMoney) return;
       const nextMoney = currentAccount.money.filter((m) => m.d !== dateKey);
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
         money: nextMoney,
@@ -839,6 +1012,13 @@ export default function App() {
   const handleClearDayStatus = (dateKey: string) => {
     if (isCloudActive && shop) {
       if (isCloudStaff) {
+        if (
+          isStaffSystemLocked ||
+          isDateLockedForShop(shop, dateKey, todayKey, nowHHMM)
+        ) {
+          setSelectedDateKey(null);
+          return;
+        }
         const nextSelf = { ...(currentAccount.selfDays || {}) };
         delete nextSelf[dateKey];
         void saveStaffSelfAttendance(shop.shopId, currentAccount.id, nextSelf);
@@ -868,6 +1048,12 @@ export default function App() {
   const handleMarkTodayPresent = () => {
     if (isCloudActive && shop) {
       if (isCloudStaff) {
+        if (
+          isStaffSystemLocked ||
+          isDateLockedForShop(shop, todayKey, todayKey, nowHHMM)
+        ) {
+          return;
+        }
         const nowTime = formatTimeShort();
         const prevSelf = currentAccount.selfDays?.[todayKey];
         const nextSelfDays = {
@@ -884,24 +1070,6 @@ export default function App() {
           currentAccount.id,
           nextSelfDays
         );
-        const hasTodayPunch = shopRequests.some(
-          (r) =>
-            r.type === 'punch' &&
-            r.fromDate === todayKey &&
-            r.staffId === currentAccount.id
-        );
-        if (!hasTodayPunch && firebaseUser) {
-          void submitShopRequest(shop, {
-            staffId: currentAccount.id,
-            staffUid: firebaseUser.uid,
-            staffName: currentAccount.name || firebaseUser.displayName || 'Staff',
-            type: 'punch',
-            requestedStatus: 'P',
-            fromDate: todayKey,
-            toDate: todayKey,
-            inTime: nowTime,
-          });
-        }
       } else {
         if (!effectivePermissions.canMarkAttendance) return;
         const nextDays = {
@@ -940,6 +1108,12 @@ export default function App() {
     const nowTime = formatTimeShort();
     if (isCloudActive && shop) {
       if (isCloudStaff) {
+        if (
+          isStaffSystemLocked ||
+          isDateLockedForShop(shop, todayKey, todayKey, nowHHMM)
+        ) {
+          return;
+        }
         const prevSelf = currentAccount.selfDays?.[todayKey];
         const nextSelfDays = {
           ...(currentAccount.selfDays || {}),
@@ -991,6 +1165,12 @@ export default function App() {
   const handleQuickTodayStatus = (status: 'H' | 'L' | 'A') => {
     if (isCloudActive && shop) {
       if (isCloudStaff) {
+        if (
+          isStaffSystemLocked ||
+          isDateLockedForShop(shop, todayKey, todayKey, nowHHMM)
+        ) {
+          return;
+        }
         const prevSelf = currentAccount.selfDays?.[todayKey];
         const nextSelfDays = {
           ...(currentAccount.selfDays || {}),
@@ -1103,14 +1283,38 @@ export default function App() {
   };
 
   const handleChangeSalary = (amount: number) => {
-    if (isCloudStaff || (isCloudActive && !effectivePermissions.canEditSalary)) {
-      return;
-    }
     const ymKey = `${year}-${monthIndex + 1 < 10 ? '0' : ''}${monthIndex + 1}`;
     if (isCloudActive && shop) {
+      if (isCloudStaff) {
+        if (isStaffSystemLocked) return;
+        const nextSelfSal = {
+          ...(currentAccount.selfSal || {}),
+          [ymKey]: amount,
+        };
+        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+          selfSal: nextSelfSal,
+        });
+        return;
+      }
+      if (!effectivePermissions.canEditSalary) return;
+      const prevOwnerSal = Number(currentAccount.sal?.[ymKey] || 0);
       const nextSal = { ...currentAccount.sal, [ymKey]: amount };
+      const shouldSnapshotStaffSal =
+        currentAccount.roleLabel !== 'owner' &&
+        currentAccount.linkedUid !== shop.ownerUid &&
+        prevOwnerSal > 0 &&
+        prevOwnerSal !== amount &&
+        !(ymKey in (currentAccount.selfSal || {}));
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
         sal: nextSal,
+        ...(shouldSnapshotStaffSal
+          ? {
+              selfSal: {
+                ...(currentAccount.selfSal || {}),
+                [ymKey]: prevOwnerSal,
+              },
+            }
+          : {}),
       });
       return;
     }
@@ -1123,28 +1327,63 @@ export default function App() {
     }));
   };
 
-  const handleChangeSalaryRule = (rule: SalaryRule) => {
+  const handleChangeSalaryRule = (
+    rule: SalaryRule,
+    options?: { setAsDefault?: boolean }
+  ) => {
     if (isCloudStaff || (isCloudActive && !effectivePermissions.canEditSalary)) {
       return;
     }
+    const cleanRule = sanitizeSalaryRule(rule, defaultSalaryRule);
+    const savedDefault = options?.setAsDefault
+      ? saveDefaultSalaryRule(cleanRule)
+      : null;
+    if (savedDefault) {
+      setDefaultSalaryRule(savedDefault);
+    }
     if (isCloudActive && shop) {
-      const nextSal = applySalaryRuleToSalMap(currentAccount.sal, rule);
+      if (savedDefault) {
+        setRoot((prev) => ({
+          ...prev,
+          defaultSalaryRule: savedDefault,
+        }));
+      }
+      const nextSal = applySalaryRuleToSalMap(currentAccount.sal, cleanRule);
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
         sal: nextSal,
       });
       return;
     }
-    updateCurrentAccount((acct) => ({
-      ...acct,
-      sal: applySalaryRuleToSalMap(acct.sal, rule),
+    setRoot((prev) => ({
+      ...prev,
+      ...(savedDefault ? { defaultSalaryRule: savedDefault } : {}),
+      accts: prev.accts.map((a) =>
+        a.id === currentAccount.id
+          ? { ...a, sal: applySalaryRuleToSalMap(a.sal, cleanRule) }
+          : a
+      ),
     }));
   };
 
   const handleAddLedgerEntry = (entry: Omit<MoneyEntry, 'id'>) => {
-    if (isCloudStaff || (isCloudActive && !effectivePermissions.canManageMoney)) {
-      return;
-    }
     if (isCloudActive && shop) {
+      if (isCloudStaff) {
+        if (
+          isStaffSystemLocked ||
+          isDateLockedForShop(shop, entry.d, todayKey, nowHHMM)
+        ) {
+          return;
+        }
+        const nextSelfMoney = [
+          ...(currentAccount.selfMoney || []),
+          { ...entry, id: Date.now() },
+        ];
+        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+          selfMoney: nextSelfMoney,
+        });
+        return;
+      }
+      if (!effectivePermissions.canManageMoney) return;
       const nextMoney = [...currentAccount.money, { ...entry, id: Date.now() }];
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
         money: nextMoney,
@@ -1158,10 +1397,27 @@ export default function App() {
   };
 
   const handleDeleteLedgerEntry = (id: number) => {
-    if (isCloudStaff || (isCloudActive && !effectivePermissions.canManageMoney)) {
-      return;
-    }
     if (isCloudActive && shop) {
+      if (isCloudStaff) {
+        if (isStaffSystemLocked) return;
+        const target = (currentAccount.selfMoney || []).find(
+          (m) => m.id === id
+        );
+        if (
+          !target ||
+          isDateLockedForShop(shop, target.d, todayKey, nowHHMM)
+        ) {
+          return;
+        }
+        const nextSelfMoney = (currentAccount.selfMoney || []).filter(
+          (m) => m.id !== id
+        );
+        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+          selfMoney: nextSelfMoney,
+        });
+        return;
+      }
+      if (!effectivePermissions.canManageMoney) return;
       const nextMoney = currentAccount.money.filter((m) => m.id !== id);
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
         money: nextMoney,
@@ -1172,6 +1428,109 @@ export default function App() {
       ...acct,
       money: acct.money.filter((m) => m.id !== id),
     }));
+  };
+
+  const canLockShopData =
+    isCloudActive &&
+    (cloudRole === 'owner' ||
+      (cloudRole === 'manager' &&
+        (effectivePermissions.canMarkAttendance ||
+          effectivePermissions.canApproveRequests)));
+
+  // Per-Day Data Lock & Mismatch Resolution Handlers
+  const handleLockShopDate = async (dateKey: string) => {
+    if (!canLockShopData || !shop || !firebaseUser || !member) {
+      return;
+    }
+    const nextLocked = await lockShopDate(
+      shop,
+      dateKey,
+      firebaseUser.uid,
+      member.displayName || firebaseUser.displayName || 'Owner',
+      false
+    );
+    setShop((prev) =>
+      prev
+        ? {
+            ...prev,
+            lockedDates: nextLocked,
+            lockStartDate: prev.lockStartDate || dateKey,
+          }
+        : prev
+    );
+  };
+
+  const handleUpdateShopCloseTime = async (closeTime: string) => {
+    if (!isCloudActive || !shop || cloudRole !== 'owner') return;
+    const saved = await updateShopCloseTime(
+      shop.shopId,
+      closeTime,
+      shop.lockStartDate || todayKey
+    );
+    setShop((prev) =>
+      prev
+        ? {
+            ...prev,
+            shopCloseTime: saved,
+            lockStartDate: prev.lockStartDate || todayKey,
+          }
+        : prev
+    );
+  };
+
+  const handleSendMismatchReview = async (
+    mismatch: DataMismatchItem,
+    note: string
+  ) => {
+    if (!isCloudActive || !shop || !firebaseUser || !isCloudStaff) return;
+    const targetDate = mismatch.dateKey || `${mismatch.ymKey}-01`;
+    await submitShopRequest(shop, {
+      staffId: currentAccount.id,
+      staffUid: firebaseUser.uid,
+      staffName: currentAccount.name || firebaseUser.displayName || 'Staff',
+      type: 'review',
+      requestedStatus: mismatchToRequestStatus(mismatch),
+      fromDate: targetDate,
+      toDate: targetDate,
+      reason:
+        note.trim() ||
+        `${mismatch.title}: मेरा=${mismatch.staffDisplay}, मालिक=${mismatch.ownerDisplay}`,
+    });
+  };
+
+  const handleResolveMismatch = async (
+    staffAccount: Account,
+    mismatch: DataMismatchItem,
+    mode: 'accept_staff' | 'keep_owner'
+  ) => {
+    if (!canLockShopData || !shop || !firebaseUser || !member) {
+      return;
+    }
+    const patch = buildMismatchResolutionPatch(staffAccount, mismatch, mode);
+    await saveOwnerStaffPatch(shop.shopId, staffAccount.id, patch);
+
+    // Mark any matching pending review request as resolved
+    const targetDate = mismatch.dateKey || `${mismatch.ymKey}-01`;
+    const relatedReqs = shopRequests.filter(
+      (r) =>
+        r.staffId === staffAccount.id &&
+        r.type === 'review' &&
+        r.status === 'pending' &&
+        r.fromDate === targetDate
+    );
+    for (const req of relatedReqs) {
+      await reviewShopRequest(
+        shop,
+        req,
+        patch.days || staffAccount.days || {},
+        mode === 'accept_staff' ? 'approved' : 'rejected',
+        firebaseUser.uid,
+        member.displayName || firebaseUser.displayName || 'Owner',
+        mode === 'accept_staff'
+          ? 'मालिक ने स्टाफ़ के हिसाब से सुधार दिया'
+          : 'मालिक ने अपना डेटा पक्का कर मैच किया'
+      );
+    }
   };
 
   const handleSelectAccount = (id: string) => {
@@ -1370,7 +1729,10 @@ export default function App() {
             )
           );
         }
-        const createdId = await addShopStaff(workingShop, payload);
+        const createdId = await addShopStaff(workingShop, {
+          ...payload,
+          initialSalaryRule: defaultSalaryRule,
+        });
         setSelectedCloudStaffId(createdId);
         setUpToDate(todayKey);
         return;
@@ -1934,11 +2296,72 @@ export default function App() {
     setShowWelcome(false);
   };
 
+  const dataLockBannerNode =
+    isCloudActive && shop && cloudRole ? (
+      <DataLockStatusCard
+        shop={shop}
+        role={cloudRole}
+        canLockData={canLockShopData}
+        todayKey={todayKey}
+        nowHHMM={nowHHMM}
+        staffAccounts={shopAccounts}
+        currentAccount={currentAccount}
+        requests={shopRequests}
+        onLockDate={handleLockShopDate}
+        onUpdateCloseTime={
+          cloudRole === 'owner' ? handleUpdateShopCloseTime : undefined
+        }
+        onSendMismatchReview={isCloudStaff ? handleSendMismatchReview : undefined}
+        onResolveMismatch={canLockShopData ? handleResolveMismatch : undefined}
+        onSelectStaff={(staffId) => setSelectedCloudStaffId(staffId)}
+      />
+    ) : (
+      <section className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/80 bg-indigo-50/75 px-3.5 py-2.5 dark:border-indigo-900/70 dark:bg-indigo-950/35">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+            <Lock className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-indigo-950 dark:text-indigo-100">
+              रोज़ाना Data Lock व ❌ मिलान अलर्ट (Cloud Shop)
+            </div>
+            <p className="truncate text-[11px] text-indigo-800/85 dark:text-indigo-300/85">
+              {effectiveUserType === 'shopkeeper'
+                ? 'Data Lock (या भूलने पर Shop Close Auto-Lock) के बाद ही मिलान व ❌ अलर्ट लागू होगा'
+                : 'अपनी दुकान से जुड़ें — Data Lock या Shop Close Auto-Lock पर लाइव मिलान होगा'}
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => openShopTeam('team')}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>
+              {effectiveUserType === 'shopkeeper'
+                ? 'Cloud Shop चालू करें'
+                : 'Shop से जुड़ें'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCloudDemoOpen(true)}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            <span>डेमो</span>
+          </button>
+        </div>
+      </section>
+    );
+
   return (
     <>
       {staffPreviewMode ? (
         <StaffBasedPreview
-          account={currentAccount}
+          account={displayAccount}
           year={year}
           monthIndex={monthIndex}
           todayKey={todayKey}
@@ -1946,15 +2369,19 @@ export default function App() {
           monthStart={monthStart}
           monthEnd={monthEnd}
           calculation={calculation}
+          defaultSalaryRule={defaultSalaryRule}
           cloudRole={cloudRole}
           readOnlyFinance={
-            isCloudStaff ||
-            (isCloudActive &&
-              (!effectivePermissions.canManageMoney ||
-                !effectivePermissions.canEditSalary))
+            isCloudStaff
+              ? isStaffSystemLocked
+              : isCloudActive &&
+                (!effectivePermissions.canManageMoney ||
+                  !effectivePermissions.canEditSalary)
           }
           readOnlyAttendance={
-            isCloudActive && !isCloudStaff && !effectivePermissions.canMarkAttendance
+            isCloudStaff
+              ? isStaffSystemLocked
+              : isCloudActive && !effectivePermissions.canMarkAttendance
           }
           theme={theme}
           onPrevMonth={() => {
@@ -1994,6 +2421,7 @@ export default function App() {
           }
           onExitPreview={() => setUiMode(false)}
           onOpenShopConnect={() => openShopTeam('team')}
+          onOpenCloudDemo={() => setCloudDemoOpen(true)}
           accountsCount={activeAccounts.length}
           firebaseUserEmail={firebaseUser?.email || ''}
           canCreateAccount={canCreateNewAccount}
@@ -2009,6 +2437,14 @@ export default function App() {
           accountIndex={currentAccountIndex}
           onOpenStoryComposer={(mode) => openStoryComposer(mode)}
           onOpenStoryViewer={() => setStoryViewerAccountId(currentAccount.id)}
+          dataLockBanner={dataLockBannerNode}
+          accountMismatches={currentAccountMismatches}
+          mismatchedDates={mismatchedDateSet}
+          lockedDates={lockedDateSet}
+          isStaffSystemLocked={isStaffSystemLocked}
+          isTodayLockedForStaff={isTodayLockedForStaff}
+          ownerPhone={activeOwnerPhone}
+          onSendMismatchReview={isCloudStaff ? handleSendMismatchReview : undefined}
         />
       ) : (
         <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -2409,15 +2845,20 @@ export default function App() {
           </div>
         )}
 
+        {/* Per-Day Data Lock & Red Mismatch Alert Card */}
+        {dataLockBannerNode}
+
         {/* Staff Self-Service Hub (for Staff) & Approval Queue (for Owner / Manager) */}
         {isCloudActive && shop && member && cloudRole && firebaseUser && (
           <StaffSelfServiceCard
             role={cloudRole}
             permissions={effectivePermissions}
-            account={currentAccount}
+            account={displayAccount}
             calculation={calculation}
             todayKey={todayKey}
             requests={shopRequests}
+            isSystemLocked={isStaffSystemLocked}
+            isTodayLocked={isTodayLockedForStaff}
             onPunchIn={async ({
               requestedStatus,
               inTime,
@@ -2425,20 +2866,13 @@ export default function App() {
               selfie,
               reason,
             }) => {
-              await submitShopRequest(shop, {
-                staffId: currentAccount.id,
-                staffUid: firebaseUser.uid,
-                staffName:
-                  currentAccount.name || firebaseUser.displayName || 'Staff',
-                type: 'punch',
-                requestedStatus,
-                fromDate: todayKey,
-                toDate: todayKey,
-                reason,
-                inTime,
-                gps,
-                selfie,
-              });
+              if (
+                isCloudStaff &&
+                (isStaffSystemLocked ||
+                  isDateLockedForShop(shop, todayKey, todayKey, nowHHMM))
+              ) {
+                return;
+              }
               const nextSelfDays = {
                 ...(currentAccount.selfDays || {}),
                 [todayKey]: {
@@ -2454,9 +2888,34 @@ export default function App() {
                 currentAccount.id,
                 nextSelfDays
               );
+              if (selfie) {
+                await submitShopRequest(shop, {
+                  staffId: currentAccount.id,
+                  staffUid: firebaseUser.uid,
+                  staffName:
+                    currentAccount.name || firebaseUser.displayName || 'Staff',
+                  type: 'punch',
+                  requestedStatus,
+                  fromDate: todayKey,
+                  toDate: todayKey,
+                  reason,
+                  inTime,
+                  gps,
+                  selfie,
+                });
+              }
             }}
             onPunchOut={async (requestId, outTime, gps) => {
-              await updatePendingPunchOut(shop.shopId, requestId, outTime, gps);
+              if (
+                isCloudStaff &&
+                (isStaffSystemLocked ||
+                  isDateLockedForShop(shop, todayKey, todayKey, nowHHMM))
+              ) {
+                return;
+              }
+              if (requestId) {
+                await updatePendingPunchOut(shop.shopId, requestId, outTime, gps);
+              }
               const prevSelf = currentAccount.selfDays?.[todayKey];
               const nextSelfDays = {
                 ...(currentAccount.selfDays || {}),
@@ -2484,6 +2943,7 @@ export default function App() {
               requestedStatus,
               reason,
             }) => {
+              if (isCloudStaff && isStaffSystemLocked) return;
               await submitShopRequest(shop, {
                 staffId: currentAccount.id,
                 staffUid: firebaseUser.uid,
@@ -2526,7 +2986,7 @@ export default function App() {
             }`}
           >
             <CalendarCard
-              account={currentAccount}
+              account={displayAccount}
               year={year}
               monthIndex={monthIndex}
               todayKey={todayKey}
@@ -2534,6 +2994,9 @@ export default function App() {
               readOnlyAttendance={
                 isCloudActive && !isCloudStaff && !effectivePermissions.canMarkAttendance
               }
+              mismatchedDates={mismatchedDateSet}
+              lockedDates={lockedDateSet}
+              isStaffSystemLocked={isStaffSystemLocked}
               onPrevMonth={() => {
                 if (monthIndex === 0) {
                   setMonthIndex(11);
@@ -2562,19 +3025,35 @@ export default function App() {
               className={mobileTab === 'hisab' ? 'block' : 'hidden lg:block'}
             >
               <HisabCard
-                account={currentAccount}
+                account={displayAccount}
                 upToDate={effectiveUpToDate}
                 monthStart={monthStart}
                 monthEnd={monthEnd}
                 calculation={calculation}
+                defaultSalaryRule={defaultSalaryRule}
                 readOnlyFinance={
-                  isCloudStaff ||
-                  (isCloudActive && !effectivePermissions.canEditSalary)
+                  isCloudStaff
+                    ? isStaffSystemLocked
+                    : isCloudActive && !effectivePermissions.canEditSalary
                 }
                 readOnlyHint={
-                  cloudRole === 'manager'
-                    ? 'Manager अधिकार सीमित — Owner से अनुमति लें'
-                    : undefined
+                  isStaffSystemLocked
+                    ? '🔒 डेटा मिसमैच के कारण सिस्टम लॉक है — पहले मालिक से मैच कराएं'
+                    : cloudRole === 'manager'
+                      ? 'Manager अधिकार सीमित — Owner से अनुमति लें'
+                      : undefined
+                }
+                salaryMismatch={
+                  currentAccountMismatches.find(
+                    (m) =>
+                      m.kind === 'salary' &&
+                      m.ymKey === `${year}-${String(monthIndex + 1).padStart(2, '0')}`
+                  ) ||
+                  currentAccountMismatches.find((m) => m.kind === 'salary') ||
+                  null
+                }
+                onSendMismatchReview={
+                  isCloudStaff ? handleSendMismatchReview : undefined
                 }
                 onChangeUpToDate={setUpToDate}
                 onChangeSalary={handleChangeSalary}
@@ -2591,13 +3070,22 @@ export default function App() {
                 entries={calculation.monthMoney}
                 defaultDate={effectiveUpToDate}
                 readOnlyFinance={
-                  isCloudStaff ||
-                  (isCloudActive && !effectivePermissions.canManageMoney)
+                  isCloudStaff
+                    ? isStaffSystemLocked
+                    : isCloudActive && !effectivePermissions.canManageMoney
                 }
                 readOnlyHint={
-                  cloudRole === 'manager'
-                    ? 'Advance व Payment का अधिकार इस Manager के लिए बंद है — Owner से अनुमति लें।'
-                    : undefined
+                  isStaffSystemLocked
+                    ? '🔒 डेटा मिसमैच के कारण Advance/Payment लॉक है — मालिक से मैच कराएं'
+                    : cloudRole === 'manager'
+                      ? 'Advance व Payment का अधिकार इस Manager के लिए बंद है — Owner से अनुमति लें।'
+                      : undefined
+                }
+                moneyMismatches={currentAccountMismatches.filter(
+                  (m) => m.kind === 'advance' || m.kind === 'payment'
+                )}
+                onSendMismatchReview={
+                  isCloudStaff ? handleSendMismatchReview : undefined
                 }
                 onAddEntry={handleAddLedgerEntry}
                 onDeleteEntry={handleDeleteLedgerEntry}
@@ -2613,7 +3101,14 @@ export default function App() {
                 rootState={root}
                 sessionMasterKeys={sessionMasterKeys}
                 onRestore={(restored) => {
-                  setRoot(restored);
+                  const nextDefault = restored.defaultSalaryRule
+                    ? saveDefaultSalaryRule(restored.defaultSalaryRule)
+                    : defaultSalaryRule;
+                  setDefaultSalaryRule(nextDefault);
+                  setRoot({
+                    ...restored,
+                    defaultSalaryRule: nextDefault,
+                  });
                   setUnlockedIds({});
                   setSessionMasterKeys({});
                   setUpToDate(todayKey);
@@ -2750,11 +3245,26 @@ export default function App() {
       />
       <DaySheetModal
         dateKey={selectedDateKey}
-        account={currentAccount}
+        account={displayAccount}
         cloudRole={cloudRole}
         canMarkAttendance={effectivePermissions.canMarkAttendance}
         canManageMoney={effectivePermissions.canManageMoney}
         daySelfRequest={selectedDaySelfRequest}
+        isDateLocked={Boolean(
+          selectedDateKey &&
+            isCloudActive &&
+            isDateLockedForShop(shop, selectedDateKey, todayKey, nowHHMM)
+        )}
+        isStaffSystemLocked={isStaffSystemLocked}
+        dateMismatches={
+          selectedDateKey
+            ? currentAccountMismatches.filter(
+                (m) => m.dateKey === selectedDateKey
+              )
+            : []
+        }
+        ownerPhone={activeOwnerPhone}
+        onSendMismatchReview={isCloudStaff ? handleSendMismatchReview : undefined}
         onClose={() => setSelectedDateKey(null)}
         onSaveStatus={handleSaveDayStatus}
         onSaveNoteAndMoneyOnly={handleSaveNoteAndMoneyOnly}
@@ -3106,6 +3616,13 @@ export default function App() {
           );
         }}
         onOpenStoryViewer={(accountId) => setStoryViewerAccountId(accountId)}
+        onOpenDemoPreview={() => setCloudDemoOpen(true)}
+      />
+
+      <CloudShopDemoModal
+        isOpen={cloudDemoOpen}
+        onClose={() => setCloudDemoOpen(false)}
+        onStartRealGoogleLogin={() => openShopTeam('team')}
       />
 
       <SecurityModal

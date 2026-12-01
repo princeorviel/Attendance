@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Share2, Trash2 } from 'lucide-react';
-import { MoneyEntry } from '../types';
+import { Plus, Send, Share2, Trash2 } from 'lucide-react';
+import { DataMismatchItem, MoneyEntry } from '../types';
 import { formatDisplayDate, formatRs } from '../utils/hazri';
 
 interface LedgerCardProps {
@@ -8,6 +8,11 @@ interface LedgerCardProps {
   defaultDate: string;
   readOnlyFinance?: boolean;
   readOnlyHint?: string;
+  moneyMismatches?: DataMismatchItem[];
+  onSendMismatchReview?: (
+    mismatch: DataMismatchItem,
+    note: string
+  ) => Promise<void>;
   onAddEntry: (entry: Omit<MoneyEntry, 'id'>) => void;
   onDeleteEntry: (id: number) => void;
   onShareLedger: () => void;
@@ -18,6 +23,8 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
   defaultDate,
   readOnlyFinance,
   readOnlyHint,
+  moneyMismatches = [],
+  onSendMismatchReview,
   onAddEntry,
   onDeleteEntry,
   onShareLedger,
@@ -28,6 +35,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
   const [date, setDate] = useState(defaultDate);
   const [note, setNote] = useState('');
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [sentIds, setSentIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setDate(defaultDate);
@@ -81,9 +89,52 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
         {readOnlyFinance
           ? readOnlyHint ||
-            'Advance व Payment केवल Owner / Manager जोड़ सकते हैं।'
+            'Advance व Payment लॉक हैं।'
           : 'तारीख पर टैप करके या यहाँ से Advance और Payment जोड़ें।'}
       </p>
+
+      {moneyMismatches.length > 0 && (
+        <div className="mt-2.5 space-y-1.5 rounded-xl border-2 border-red-400 bg-red-50 p-2.5 text-xs dark:border-red-700 dark:bg-red-950/50">
+          <div className="font-extrabold text-red-700 dark:text-red-300">
+            ❌ Advance / Payment डेटा मिसमैच ({moneyMismatches.length})
+          </div>
+          {moneyMismatches.map((m) => (
+            <div
+              key={m.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px] dark:bg-slate-900/90"
+            >
+              <div>
+                <div className="font-bold text-red-700 dark:text-red-300">
+                  {m.title}
+                </div>
+                <div className="text-slate-600 dark:text-slate-300">
+                  स्टाफ़: <strong>{m.staffDisplay}</strong> · मालिक:{' '}
+                  <strong className="text-red-700 dark:text-red-300">
+                    {m.ownerDisplay}
+                  </strong>
+                </div>
+              </div>
+              {onSendMismatchReview && (
+                <button
+                  type="button"
+                  disabled={Boolean(sentIds[m.id])}
+                  onClick={async () => {
+                    await onSendMismatchReview(
+                      m,
+                      'कृपया Advance/Payment एंट्री जांच कर सुधारें'
+                    );
+                    setSentIds((prev) => ({ ...prev, [m.id]: true }));
+                  }}
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:bg-amber-600"
+                >
+                  <Send className="h-3 w-3" />
+                  <span>{sentIds[m.id] ? 'रिव्यू भेजा गया' : 'रिव्यू भेजें'}</span>
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {!readOnlyFinance && showAdd && (
         <form

@@ -14,7 +14,7 @@ import {
   encryptBackupPayload,
   isEncryptedBackupString,
 } from '../utils/cryptoVault';
-import { normalizeAccount } from '../utils/hazri';
+import { normalizeAccount, sanitizeSalaryRule } from '../utils/hazri';
 
 interface BackupCardProps {
   rootState: RootState;
@@ -104,6 +104,12 @@ export const BackupCard: React.FC<BackupCardProps> = ({
     onRestore({
       cur: curExists ? parsed.cur : normalizedAccts[0].id,
       accts: normalizedAccts,
+      userType: parsed.userType,
+      activeShopId: parsed.activeShopId,
+      shops: parsed.shops,
+      defaultSalaryRule: parsed.defaultSalaryRule
+        ? sanitizeSalaryRule(parsed.defaultSalaryRule)
+        : undefined,
     });
     setText('');
     setPendingEncryptedRaw(null);

@@ -19,12 +19,21 @@ export interface DayEntry {
   gps?: string;
 }
 
+export type MoneyEntryType =
+  | 'adv'
+  | 'pay'
+  | 'loan_add'
+  | 'loan_emi'
+  | 'loan_repay';
+
 export interface MoneyEntry {
   id: number;
-  t: 'adv' | 'pay';
+  t: MoneyEntryType;
   a: number;
-  d: string; // YYYY-MM-DD
+  d: string; // YYYY-MM-DD (or '' when old loan has unknown date)
   n?: string;
+  ym?: string; // YYYY-MM for monthly EMI deduction (loan_emi)
+  noDate?: boolean; // True when old big advance has no remembered date
 }
 
 export type StoryMediaType = 'text' | 'photo' | 'video' | 'reel';

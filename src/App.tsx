@@ -48,6 +48,7 @@ import { PinLockScreen } from './components/PinLockScreen';
 import { SecurityModal } from './components/SecurityModal';
 import { CloudShopDemoModal } from './components/CloudShopDemoModal';
 import { DataLockStatusCard } from './components/DataLockStatusCard';
+import { LoanEmiModal, LoanEmiSection } from './components/LoanEmiSection';
 import { ShopTeamModal } from './components/ShopTeamModal';
 import { StaffBasedPreview } from './components/StaffBasedPreview';
 import { StaffSelfServiceCard } from './components/StaffSelfServiceCard';
@@ -81,6 +82,7 @@ import {
 import { WelcomeSetupModal } from './components/WelcomeSetupModal';
 import {
   DEFAULT_SALARY_RULE_STORAGE_KEY,
+  SAL_LOAN_DEFAULT_EMI_KEY,
   STORAGE_KEY,
   THEME_KEY,
   applySalaryRuleToSalMap,
@@ -90,6 +92,7 @@ import {
   getFallbackRoot,
   getLiveStories,
   initOrLoadDefaultSalaryRule,
+  isRegularMoneyEntry,
   isValidMobileNumber,
   loadRootAsync,
   makeDateKey,
@@ -307,6 +310,7 @@ export default function App() {
   const [ledgerShareOpen, setLedgerShareOpen] = useState(false);
   const [shopTeamOpen, setShopTeamOpen] = useState(false);
   const [cloudDemoOpen, setCloudDemoOpen] = useState(false);
+  const [loanModalOpen, setLoanModalOpen] = useState(false);
   const [shopTeamInitialTab, setShopTeamInitialTab] = useState<
     'team' | 'share'
   >('team');
@@ -808,7 +812,9 @@ export default function App() {
     advance: number,
     payment: number
   ): MoneyEntry[] => {
-    const filtered = money.filter((m) => m.d !== dateKey);
+    const filtered = money.filter(
+      (m) => !(m.d === dateKey && isRegularMoneyEntry(m))
+    );
     const nowTs = Date.now();
     if (advance > 0) {
       filtered.push({ id: nowTs + 1, t: 'adv', a: advance, d: dateKey, n: '' });
@@ -985,7 +991,7 @@ export default function App() {
           return;
         }
         const nextSelfMoney = (currentAccount.selfMoney || []).filter(
-          (m) => m.d !== dateKey
+          (m) => !(m.d === dateKey && isRegularMoneyEntry(m))
         );
         void saveStaffSelfData(shop.shopId, currentAccount.id, {
           selfMoney: nextSelfMoney,
@@ -994,7 +1000,9 @@ export default function App() {
         return;
       }
       if (!effectivePermissions.canManageMoney) return;
-      const nextMoney = currentAccount.money.filter((m) => m.d !== dateKey);
+      const nextMoney = currentAccount.money.filter(
+        (m) => !(m.d === dateKey && isRegularMoneyEntry(m))
+      );
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
         money: nextMoney,
       });
@@ -1004,7 +1012,9 @@ export default function App() {
 
     updateCurrentAccount((acct) => ({
       ...acct,
-      money: acct.money.filter((m) => m.d !== dateKey),
+      money: acct.money.filter(
+        (m) => !(m.d === dateKey && isRegularMoneyEntry(m))
+      ),
     }));
     setSelectedDateKey(null);
   };
@@ -1384,7 +1394,10 @@ export default function App() {
         return;
       }
       if (!effectivePermissions.canManageMoney) return;
-      const nextMoney = [...currentAccount.money, { ...entry, id: Date.now() }];
+      const nextMoney = [
+        ...(currentAccount.money || []),
+        { ...entry, id: Date.now() },
+      ];
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
         money: nextMoney,
       });
@@ -1392,7 +1405,7 @@ export default function App() {
     }
     updateCurrentAccount((acct) => ({
       ...acct,
-      money: [...acct.money, { ...entry, id: Date.now() }],
+      money: [...(acct.money || []), { ...entry, id: Date.now() }],
     }));
   };
 
@@ -1427,6 +1440,44 @@ export default function App() {
     updateCurrentAccount((acct) => ({
       ...acct,
       money: acct.money.filter((m) => m.id !== id),
+    }));
+  };
+
+  const handleSaveDefaultLoanEmi = (amount: number) => {
+    const cleanAmt = Math.max(0, Math.round(amount));
+    if (isCloudActive && shop) {
+      if (isCloudStaff) {
+        if (isStaffSystemLocked) return;
+        const nextSelfSal = {
+          ...(currentAccount.selfSal || {}),
+          [SAL_LOAN_DEFAULT_EMI_KEY]: cleanAmt,
+        };
+        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+          selfSal: nextSelfSal,
+        });
+        return;
+      }
+      if (
+        !effectivePermissions.canManageMoney &&
+        !effectivePermissions.canEditSalary
+      ) {
+        return;
+      }
+      const nextSal = {
+        ...currentAccount.sal,
+        [SAL_LOAN_DEFAULT_EMI_KEY]: cleanAmt,
+      };
+      void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
+        sal: nextSal,
+      });
+      return;
+    }
+    updateCurrentAccount((acct) => ({
+      ...acct,
+      sal: {
+        ...acct.sal,
+        [SAL_LOAN_DEFAULT_EMI_KEY]: cleanAmt,
+      },
     }));
   };
 
@@ -2401,6 +2452,8 @@ export default function App() {
           onExitPreview={() => setUiMode(false)}
           onOpenShopConnect={() => openShopTeam('team')}
           onOpenCloudDemo={() => setCloudDemoOpen(true)}
+          onOpenLoanAccount={() => setLoanModalOpen(true)}
+          onSaveDefaultLoanEmi={handleSaveDefaultLoanEmi}
           accountsCount={activeAccounts.length}
           firebaseUserEmail={firebaseUser?.email || ''}
           canCreateAccount={canCreateNewAccount}
@@ -3038,12 +3091,15 @@ export default function App() {
                 onChangeSalary={handleChangeSalary}
                 onChangeSalaryRule={handleChangeSalaryRule}
                 onShareLedger={() => setLedgerShareOpen(true)}
+                onOpenLoanAccount={() => setLoanModalOpen(true)}
               />
             </div>
 
             <div
               id="ledger-section"
-              className={mobileTab === 'hisab' ? 'block' : 'hidden lg:block'}
+              className={
+                mobileTab === 'hisab' ? 'space-y-4' : 'hidden space-y-4 lg:block'
+              }
             >
               <LedgerCard
                 entries={calculation.monthMoney}
@@ -3069,6 +3125,46 @@ export default function App() {
                 onAddEntry={handleAddLedgerEntry}
                 onDeleteEntry={handleDeleteLedgerEntry}
                 onShareLedger={() => setLedgerShareOpen(true)}
+              />
+
+              <LoanEmiSection
+                account={displayAccount}
+                year={year}
+                monthIndex={monthIndex}
+                todayKey={todayKey}
+                upToDate={effectiveUpToDate}
+                calculation={calculation}
+                readOnlyFinance={
+                  isCloudStaff
+                    ? isStaffSystemLocked
+                    : isCloudActive && !effectivePermissions.canManageMoney
+                }
+                readOnlyHint={
+                  isStaffSystemLocked
+                    ? '🔒 डेटा मिसमैच के कारण बड़ा Advance/Loan लॉक है — मालिक से मैच कराएं'
+                    : cloudRole === 'manager'
+                      ? 'Advance व Loan का अधिकार इस Manager के लिए बंद है — Owner से अनुमति लें।'
+                      : undefined
+                }
+                onAddEntry={handleAddLedgerEntry}
+                onDeleteEntry={handleDeleteLedgerEntry}
+                onSaveDefaultEmi={handleSaveDefaultLoanEmi}
+                onPrevMonth={() => {
+                  if (monthIndex === 0) {
+                    setMonthIndex(11);
+                    setYear((y) => y - 1);
+                  } else {
+                    setMonthIndex((m) => m - 1);
+                  }
+                }}
+                onNextMonth={() => {
+                  if (monthIndex === 11) {
+                    setMonthIndex(0);
+                    setYear((y) => y + 1);
+                  } else {
+                    setMonthIndex((m) => m + 1);
+                  }
+                }}
               />
             </div>
 
@@ -3602,6 +3698,48 @@ export default function App() {
         isOpen={cloudDemoOpen}
         onClose={() => setCloudDemoOpen(false)}
         onStartRealGoogleLogin={() => openShopTeam('team')}
+      />
+
+      <LoanEmiModal
+        isOpen={loanModalOpen}
+        onClose={() => setLoanModalOpen(false)}
+        account={displayAccount}
+        year={year}
+        monthIndex={monthIndex}
+        todayKey={todayKey}
+        upToDate={effectiveUpToDate}
+        calculation={calculation}
+        readOnlyFinance={
+          isCloudStaff
+            ? isStaffSystemLocked
+            : isCloudActive && !effectivePermissions.canManageMoney
+        }
+        readOnlyHint={
+          isStaffSystemLocked
+            ? '🔒 डेटा मिसमैच के कारण बड़ा Advance/Loan लॉक है — मालिक से मैच कराएं'
+            : cloudRole === 'manager'
+              ? 'Advance व Loan का अधिकार इस Manager के लिए बंद है — Owner से अनुमति लें।'
+              : undefined
+        }
+        onAddEntry={handleAddLedgerEntry}
+        onDeleteEntry={handleDeleteLedgerEntry}
+        onSaveDefaultEmi={handleSaveDefaultLoanEmi}
+        onPrevMonth={() => {
+          if (monthIndex === 0) {
+            setMonthIndex(11);
+            setYear((y) => y - 1);
+          } else {
+            setMonthIndex((m) => m - 1);
+          }
+        }}
+        onNextMonth={() => {
+          if (monthIndex === 11) {
+            setMonthIndex(0);
+            setYear((y) => y + 1);
+          } else {
+            setMonthIndex((m) => m + 1);
+          }
+        }}
       />
 
       <SecurityModal

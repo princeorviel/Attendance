@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Send, Share2, Trash2 } from 'lucide-react';
+import { Plus, Send, Share2, Trash2, Wallet } from 'lucide-react';
 import { DataMismatchItem, MoneyEntry } from '../types';
 import { formatDisplayDate, formatRs } from '../utils/hazri';
 
@@ -9,6 +9,9 @@ interface LedgerCardProps {
   readOnlyFinance?: boolean;
   readOnlyHint?: string;
   moneyMismatches?: DataMismatchItem[];
+  loanRemaining?: number;
+  loanTotalAdded?: number;
+  onOpenLoanAccount?: () => void;
   onSendMismatchReview?: (
     mismatch: DataMismatchItem,
     note: string
@@ -24,6 +27,9 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
   readOnlyFinance,
   readOnlyHint,
   moneyMismatches = [],
+  loanRemaining = 0,
+  loanTotalAdded = 0,
+  onOpenLoanAccount,
   onSendMismatchReview,
   onAddEntry,
   onDeleteEntry,
@@ -92,6 +98,26 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             'Advance व Payment लॉक हैं।'
           : 'तारीख पर टैप करके या यहाँ से Advance और Payment जोड़ें।'}
       </p>
+
+      {onOpenLoanAccount && (
+        <button
+          type="button"
+          onClick={onOpenLoanAccount}
+          className="mt-3 flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border border-amber-200/90 bg-amber-50/70 px-3 py-2 text-left text-xs transition-colors hover:bg-amber-100/80 active:scale-[0.99] dark:border-amber-900/70 dark:bg-amber-950/35 dark:hover:bg-amber-950/60"
+        >
+          <span className="flex min-w-0 items-center gap-2 font-bold text-amber-950 dark:text-amber-200">
+            <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+            <span className="truncate">
+              {loanTotalAdded > 0
+                ? `बड़ा Advance / Loan · बाकी ${formatRs(loanRemaining)}`
+                : 'बड़ा Advance / Loan (EMI खाता)'}
+            </span>
+          </span>
+          <span className="shrink-0 whitespace-nowrap font-bold text-amber-800 dark:text-amber-300">
+            {loanRemaining > 0 ? 'किश्त / खोलें →' : 'जोड़ें →'}
+          </span>
+        </button>
+      )}
 
       {moneyMismatches.length > 0 && (
         <div className="mt-2.5 space-y-1.5 rounded-xl border-2 border-red-400 bg-red-50 p-2.5 text-xs dark:border-red-700 dark:bg-red-950/50">

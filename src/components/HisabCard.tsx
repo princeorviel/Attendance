@@ -6,6 +6,7 @@ import {
   Send,
   Share2,
   SlidersHorizontal,
+  Wallet,
   X,
 } from 'lucide-react';
 import { Account, AttendanceStatus, DataMismatchItem, SalaryRule } from '../types';
@@ -48,6 +49,7 @@ interface HisabCardProps {
     options?: { setAsDefault?: boolean }
   ) => void;
   onShareLedger: () => void;
+  onOpenLoanAccount?: () => void;
 }
 
 const STAT_KEYS: Array<{
@@ -82,6 +84,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   onChangeSalary,
   onChangeSalaryRule,
   onShareLedger,
+  onOpenLoanAccount,
 }) => {
   const [salaryReviewSent, setSalaryReviewSent] = useState(false);
   const {
@@ -100,6 +103,9 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     grossEarned,
     totalAdvance,
     totalPayment,
+    totalLoanEmi,
+    loanRemaining,
+    loanTotalAdded,
     openingBalance,
     netBalance,
     lastKnownSalary,
@@ -162,6 +168,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     hasEarningsBasis ||
     hasCarryForward ||
     totalAdvance > 0 ||
+    totalLoanEmi > 0 ||
     totalPayment > 0;
 
   const parsedCustomRate = (() => {
@@ -518,6 +525,28 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           </span>
         </div>
 
+        {(totalLoanEmi > 0 || loanRemaining > 0) && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="font-medium text-amber-800 dark:text-amber-300">
+                बड़े Advance / Loan किश्त (EMI)
+              </span>
+              {onOpenLoanAccount && (
+                <button
+                  type="button"
+                  onClick={onOpenLoanAccount}
+                  className="text-[11px] font-semibold text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-700 dark:text-indigo-400"
+                >
+                  {totalLoanEmi > 0 ? '(बदलें / देखें)' : '(किश्त काटें)'}
+                </button>
+              )}
+            </div>
+            <span className="font-mono-num shrink-0 font-semibold text-amber-700 dark:text-amber-300">
+              − {formatRs(totalLoanEmi)}
+            </span>
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
           <span className="text-slate-600 dark:text-slate-300">Payment मिली</span>
           <span className="font-mono-num shrink-0 font-medium text-emerald-600 dark:text-emerald-400">
@@ -528,9 +557,11 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         {showTotalRow && (
           <div className="flex items-center justify-between gap-2 pt-2.5 pb-0.5 text-sm font-bold sm:pt-3 sm:text-base">
             <span className="text-slate-900 dark:text-white">
-              {hasCarryForward
-                ? 'कुल बाकी (पिछले हिसाब सहित)'
-                : 'बाकी (इस तारीख तक)'}
+              {totalLoanEmi > 0
+                ? 'हाथ में देय सैलरी (किश्त बाद)'
+                : hasCarryForward
+                  ? 'कुल बाकी (पिछले हिसाब सहित)'
+                  : 'बाकी (इस तारीख तक)'}
             </span>
             <span
               className={`font-mono-num shrink-0 text-base sm:text-lg ${
@@ -550,6 +581,27 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           </p>
         )}
       </div>
+
+      {/* Big Advance / Loan Balance Quick Strip */}
+      {onOpenLoanAccount && (
+        <button
+          type="button"
+          onClick={onOpenLoanAccount}
+          className="mt-3 flex min-h-[38px] w-full items-center justify-between gap-2 rounded-xl border border-amber-200/90 bg-amber-50/70 px-3 py-2 text-left text-xs transition-colors hover:bg-amber-100/80 dark:border-amber-900/70 dark:bg-amber-950/35 dark:hover:bg-amber-950/60"
+        >
+          <span className="flex min-w-0 items-center gap-1.5 font-bold text-amber-900 dark:text-amber-200">
+            <Wallet className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+            <span className="truncate">
+              {loanTotalAdded > 0
+                ? `बड़ा Advance / Loan बाकी: ${formatRs(loanRemaining)}`
+                : 'बड़ा Advance / Loan किश्त (EMI) खाता'}
+            </span>
+          </span>
+          <span className="shrink-0 font-semibold text-amber-800 dark:text-amber-300">
+            {loanRemaining > 0 ? 'किश्त / विवरण →' : 'जोड़ें →'}
+          </span>
+        </button>
+      )}
 
       {/* Salary Calculation Rule Picker Modal */}
       {ruleModalOpen && canEditRule && (

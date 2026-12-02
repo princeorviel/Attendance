@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDownRight,
+  ArrowUpRight,
   Bell,
   CalendarDays,
   Camera,
@@ -28,6 +30,7 @@ import {
   UserCircle2,
   UserPlus,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -147,6 +150,8 @@ interface StaffBasedPreviewProps {
   onExitPreview: () => void;
   onOpenShopConnect: () => void;
   onOpenCloudDemo?: () => void;
+  onOpenLoanAccount?: () => void;
+  onSaveDefaultLoanEmi?: (amount: number) => void;
   accountsCount: number;
   firebaseUserEmail?: string;
   canCreateAccount?: boolean;
@@ -216,7 +221,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onUpdateProfile,
   onToggleTheme,
   onOpenShopConnect,
-  onOpenCloudDemo,
+  onOpenLoanAccount,
   accountsCount,
   firebaseUserEmail,
   canCreateAccount = true,
@@ -474,13 +479,25 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
   const handleAddMoney = (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnlyFinance) return;
-    const amountNum = parseFloat(quickMoneyAmt);
-    if (!amountNum || amountNum <= 0) return;
+    if (readOnlyFinance || isStaffSystemLocked) {
+      showToast('🔒 अभी एंट्री लॉक है');
+      return;
+    }
+    const cleanAmt = quickMoneyAmt.trim();
+    const amountNum = parseFloat(cleanAmt);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      showToast('कृपया सही रकम (₹) दर्ज करें');
+      return;
+    }
+    const entryDate = quickMoneyDate || todayKey;
+    if (isStaffCloud && lockedDates?.has(entryDate)) {
+      showToast('🔒 यह तारीख़ लॉक है — मालिक से संपर्क करें');
+      return;
+    }
     onAddLedgerEntry({
       t: quickMoneyType,
       a: amountNum,
-      d: quickMoneyDate || todayKey,
+      d: entryDate,
       n: quickMoneyNote.trim(),
     });
     setQuickMoneyAmt('');
@@ -492,8 +509,19 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   };
 
   const statementText = useMemo(() => {
-    const { counts, salary, perDayRate, payableDays, grossEarned, totalAdvance, totalPayment, netBalance } =
-      calculation;
+    const {
+      counts,
+      salary,
+      perDayRate,
+      payableDays,
+      grossEarned,
+      totalAdvance,
+      totalLoanEmi,
+      totalPayment,
+      netBalance,
+      loanTotalAdded,
+      loanRemaining,
+    } = calculation;
     return [
       `📋 *मेरी हाज़िरी व सैलरी हिसाब — ${MONTH_NAMES[monthIndex]} ${year}*`,
       `नाम: ${account.name}`,
@@ -508,8 +536,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       salary > 0 ? `महीने की सैलरी: ${formatRs(salary)} (${formatRs(perDayRate)}/दिन)` : '',
       salary > 0 ? `कुल कमाई (${payableDays} दिन): ${formatRs(grossEarned)}` : '',
       `Advance लिया: − ${formatRs(totalAdvance)}`,
+      totalLoanEmi > 0 ? `बड़े Advance / Loan किश्त (EMI): − ${formatRs(totalLoanEmi)}` : '',
       totalPayment > 0 ? `Payment मिली: − ${formatRs(totalPayment)}` : '',
       `💰 *बकाया सैलरी: ${formatRs(netBalance)}*`,
+      loanTotalAdded > 0 ? `🏦 बड़ा Advance / Loan बकाया: ${formatRs(loanRemaining)}` : '',
     ]
       .filter(Boolean)
       .join('\n');
@@ -1419,21 +1449,23 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 );
               }}
               onShareLedger={() => setShareOpen(true)}
+              onOpenLoanAccount={onOpenLoanAccount}
             />
           </div>
         )}
 
-        {/* TAB 3: MY ADVANCE & PAYMENT LEDGER */}
+        {/* TAB 3: MY ADVANCE, PAYMENT & COMPACT BIG LOAN OPTION */}
         {activeTab === 'ledger' && (
-          <div className="mx-auto w-full max-w-2xl space-y-2.5 sm:space-y-4">
-            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-start justify-between gap-2">
+          <div className="mx-auto w-full max-w-2xl space-y-3">
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              {/* Clean Single-Row Header + Month Switcher */}
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h1 className="text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                    मेरा Advance व Payment खाता
+                  <h1 className="truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
+                    लेन-देन खाता
                   </h1>
-                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-                    पैसे लेने या सैलरी मिलने पर तुरंत यहाँ दर्ज करें
+                  <p className="mt-0.5 truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    पैसे लेने या सैलरी मिलने पर तुरंत दर्ज करें
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -1445,22 +1477,20 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
-                  <div className="flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() => openJumpPicker('month')}
-                      className="rounded-md bg-indigo-50/80 px-1.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 sm:text-xs dark:bg-indigo-950/60 dark:text-indigo-300"
-                    >
-                      {MONTH_NAMES_HI[monthIndex]}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openJumpPicker('year')}
-                      className="rounded-md bg-slate-100 px-1.5 py-1 font-mono-num text-[11px] font-semibold text-slate-700 hover:bg-slate-200 sm:text-xs dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      {year}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openJumpPicker('month')}
+                    className="whitespace-nowrap rounded-md bg-indigo-50/80 px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
+                  >
+                    {MONTH_NAMES_HI[monthIndex]}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openJumpPicker('year')}
+                    className="whitespace-nowrap rounded-md bg-slate-100 px-2 py-1 font-mono-num text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    {year}
+                  </button>
                   <button
                     type="button"
                     aria-label="अगला महीना"
@@ -1472,24 +1502,40 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
               </div>
 
-              {/* Compact Monthly Totals Strip */}
-              <div className="mt-2.5 grid grid-cols-2 gap-2">
-                <div className="rounded-xl border border-red-100 bg-red-50/60 px-3 py-2 dark:border-red-950/70 dark:bg-red-950/30">
+              {/* Monthly Advance & Payment Totals (tapping also switches form type) */}
+              <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setQuickMoneyType('adv')}
+                  className={`touch-manipulation rounded-xl border px-3 py-2.5 text-left transition-all ${
+                    quickMoneyType === 'adv'
+                      ? 'border-red-300 bg-red-50/90 ring-2 ring-red-400/40 dark:border-red-800 dark:bg-red-950/45 dark:ring-red-700/40'
+                      : 'border-red-100 bg-red-50/50 hover:bg-red-50/80 dark:border-red-950/70 dark:bg-red-950/25'
+                  }`}
+                >
                   <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
                     Advance लिया
                   </div>
-                  <div className="font-mono-num text-base font-bold text-red-600 sm:text-lg dark:text-red-400">
+                  <div className="mt-0.5 font-mono-num text-lg font-extrabold text-red-600 dark:text-red-400">
                     {formatRs(calculation.totalAdvance)}
                   </div>
-                </div>
-                <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2 dark:border-emerald-950/70 dark:bg-emerald-950/30">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickMoneyType('pay')}
+                  className={`touch-manipulation rounded-xl border px-3 py-2.5 text-left transition-all ${
+                    quickMoneyType === 'pay'
+                      ? 'border-emerald-300 bg-emerald-50/90 ring-2 ring-emerald-400/40 dark:border-emerald-800 dark:bg-emerald-950/45 dark:ring-emerald-700/40'
+                      : 'border-emerald-100 bg-emerald-50/50 hover:bg-emerald-50/80 dark:border-emerald-950/70 dark:bg-emerald-950/25'
+                  }`}
+                >
                   <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
                     Payment मिली
                   </div>
-                  <div className="font-mono-num text-base font-bold text-emerald-600 sm:text-lg dark:text-emerald-400">
+                  <div className="mt-0.5 font-mono-num text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
                     {formatRs(calculation.totalPayment)}
                   </div>
-                </div>
+                </button>
               </div>
 
               {/* Advance / Payment Mismatch Red Alert */}
@@ -1499,7 +1545,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 );
                 if (moneyMismatches.length === 0) return null;
                 return (
-                  <div className="mt-2.5 space-y-1.5 rounded-xl border-2 border-red-400 bg-red-50 p-2.5 text-xs dark:border-red-700 dark:bg-red-950/50">
+                  <div className="mt-3 space-y-1.5 rounded-xl border-2 border-red-400 bg-red-50 p-2.5 text-xs dark:border-red-700 dark:bg-red-950/50">
                     <div className="font-extrabold text-red-700 dark:text-red-300">
                       ❌ Advance / Payment डेटा मिसमैच ({moneyMismatches.length})
                     </div>
@@ -1549,104 +1595,212 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 );
               })()}
 
+              {/* Mobile-Friendly Quick Entry Form */}
               {!readOnlyFinance && !isStaffSystemLocked && (
                 <form
+                  noValidate
                   onSubmit={handleAddMoney}
-                  className="mt-3 grid grid-cols-2 gap-2 border-b border-slate-100 pb-3 sm:mt-4 sm:gap-2.5 sm:pb-4 dark:border-slate-800"
+                  className="mt-3.5 space-y-2.5 border-t border-slate-100 pt-3.5 dark:border-slate-800"
                 >
-                  <select
-                    value={quickMoneyType}
-                    onChange={(e) => setQuickMoneyType(e.target.value as 'adv' | 'pay')}
-                    className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-900 sm:min-h-[44px] sm:px-3 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  {/* 2-Option Segmented Toggle with clear active state */}
+                  <div
+                    role="group"
+                    aria-label="एंट्री प्रकार चुनें"
+                    className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
                   >
-                    <option value="adv">Advance लिया</option>
-                    <option value="pay">Payment मिली</option>
-                  </select>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    required
-                    value={quickMoneyAmt}
-                    onChange={(e) => setQuickMoneyAmt(e.target.value)}
-                    placeholder="रकम ₹"
-                    className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono-num text-sm text-slate-900 sm:min-h-[44px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                  <input
-                    type="date"
-                    value={quickMoneyDate}
-                    onChange={(e) => setQuickMoneyDate(e.target.value)}
-                    className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono-num text-xs text-slate-900 sm:min-h-[44px] sm:px-3 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
+                    <button
+                      type="button"
+                      aria-pressed={quickMoneyType === 'adv'}
+                      onClick={() => setQuickMoneyType('adv')}
+                      className={`touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold transition-colors ${
+                        quickMoneyType === 'adv'
+                          ? 'bg-red-600 text-white shadow-xs dark:bg-red-600'
+                          : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700/60'
+                      }`}
+                    >
+                      {quickMoneyType === 'adv' && (
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>Advance लिया</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={quickMoneyType === 'pay'}
+                      onClick={() => setQuickMoneyType('pay')}
+                      className={`touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold transition-colors ${
+                        quickMoneyType === 'pay'
+                          ? 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-600'
+                          : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700/60'
+                      }`}
+                    >
+                      {quickMoneyType === 'pay' && (
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>Payment मिली</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="any"
+                      min="0.01"
+                      value={quickMoneyAmt}
+                      onChange={(e) => setQuickMoneyAmt(e.target.value)}
+                      placeholder={
+                        quickMoneyType === 'adv'
+                          ? 'Advance रकम ₹'
+                          : 'Payment रकम ₹'
+                      }
+                      className="min-h-[44px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                    <input
+                      type="date"
+                      value={quickMoneyDate}
+                      onChange={(e) => setQuickMoneyDate(e.target.value)}
+                      className="min-h-[44px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+
                   <input
                     type="text"
                     value={quickMoneyNote}
                     onChange={(e) => setQuickMoneyNote(e.target.value)}
-                    placeholder="नोट (optional)"
-                    className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 sm:min-h-[44px] sm:px-3 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    placeholder={
+                      quickMoneyType === 'adv'
+                        ? 'नोट (optional — जैसे घर खर्च, चाय, नकद)'
+                        : 'नोट (optional — जैसे सैलरी मिली, UPI, नकद)'
+                    }
+                    className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
+
                   <button
                     type="submit"
-                    className="col-span-2 min-h-[42px] w-full rounded-xl bg-indigo-600 py-2 text-sm font-semibold text-white hover:bg-indigo-700 sm:min-h-[44px]"
+                    className={`touch-manipulation min-h-[46px] w-full rounded-xl py-2.5 text-sm font-bold text-white transition-all active:scale-[0.99] ${
+                      quickMoneyType === 'adv'
+                        ? 'bg-red-600 hover:bg-red-700'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
                   >
-                    एंट्री सेव करें
+                    {quickMoneyType === 'adv'
+                      ? 'Advance सेव करें'
+                      : 'Payment सेव करें'}
                   </button>
                 </form>
               )}
 
-              <div className="mt-1.5 divide-y divide-slate-100 dark:divide-slate-800">
-                {calculation.monthMoney.length === 0 ? (
-                  <p className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
-                    इस महीने कोई Advance या Payment दर्ज नहीं है
-                  </p>
-                ) : (
-                  calculation.monthMoney.map((entry) => {
-                    const isConfirm = confirmDeleteId === entry.id;
-                    return (
-                      <div
-                        key={entry.id}
-                        className="flex items-center justify-between gap-3 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <div
-                            className={`font-mono-num text-sm font-semibold ${
-                              entry.t === 'adv'
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-emerald-600 dark:text-emerald-400'
-                            }`}
-                          >
-                            {entry.t === 'adv' ? 'Advance लिया' : 'Payment मिली'}{' '}
-                            {formatRs(entry.a)}
+              {/* Compact 1-Line Big Advance / Loan (EMI) Option */}
+              {onOpenLoanAccount && (
+                <button
+                  type="button"
+                  onClick={onOpenLoanAccount}
+                  className="mt-2.5 flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-amber-200/90 bg-amber-50/70 px-3 py-2 text-left transition-colors hover:bg-amber-100/75 active:scale-[0.99] dark:border-amber-900/70 dark:bg-amber-950/35 dark:hover:bg-amber-950/60"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                    <span className="truncate text-xs font-bold text-amber-950 dark:text-amber-200">
+                      {calculation.loanTotalAdded > 0
+                        ? `बड़ा Advance / Loan · बाकी ${formatRs(calculation.loanRemaining)}`
+                        : 'बड़ा Advance / Loan (EMI खाता)'}
+                    </span>
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-xs font-bold text-amber-800 dark:text-amber-300">
+                    {calculation.loanRemaining > 0 ? 'किश्त / खोलें →' : 'जोड़ें →'}
+                  </span>
+                </button>
+              )}
+
+              {/* Clean Directional Passbook List */}
+              <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  <span>इस महीने का लेन-देन</span>
+                  <span className="font-mono-num">
+                    {calculation.monthMoney.length} एंट्री
+                  </span>
+                </div>
+
+                <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+                  {calculation.monthMoney.length === 0 ? (
+                    <p className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                      इस महीने कोई Advance या Payment दर्ज नहीं है
+                    </p>
+                  ) : (
+                    calculation.monthMoney.map((entry) => {
+                      const isConfirm = confirmDeleteId === entry.id;
+                      const isAdv = entry.t === 'adv';
+                      return (
+                        <div
+                          key={entry.id}
+                          className="flex items-center justify-between gap-3 py-2.5 last:pb-0"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <div
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                                isAdv
+                                  ? 'bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400'
+                                  : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                              }`}
+                            >
+                              {isAdv ? (
+                                <ArrowUpRight className="h-4 w-4" />
+                              ) : (
+                                <ArrowDownRight className="h-4 w-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                                {entry.n ||
+                                  (isAdv ? 'Advance लिया' : 'Payment मिली')}
+                              </div>
+                              <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                {formatDisplayDate(entry.d)} ·{' '}
+                                {isAdv ? 'Advance' : 'Payment'}
+                              </div>
+                            </div>
                           </div>
-                          <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                            {formatDisplayDate(entry.d)}
-                            {entry.n ? ` · ${entry.n}` : ''}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span
+                              className={`font-mono-num text-sm font-bold ${
+                                isAdv
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }`}
+                            >
+                              {isAdv ? '−' : '+'} {formatRs(entry.a)}
+                            </span>
+                            {!readOnlyFinance && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isConfirm) {
+                                    onDeleteLedgerEntry(entry.id);
+                                    setConfirmDeleteId(null);
+                                    showToast('एंट्री हटा दी गई');
+                                  } else {
+                                    setConfirmDeleteId(entry.id);
+                                  }
+                                }}
+                                aria-label="एंट्री हटाएं"
+                                className={`flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg px-2 text-xs font-semibold transition-colors ${
+                                  isConfirm
+                                    ? 'bg-red-600 text-white'
+                                    : 'text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                {isConfirm ? (
+                                  'हटाएं?'
+                                ) : (
+                                  <Trash2 className="h-4 w-4" />
+                                )}
+                              </button>
+                            )}
                           </div>
                         </div>
-                        {!readOnlyFinance && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isConfirm) {
-                                onDeleteLedgerEntry(entry.id);
-                                setConfirmDeleteId(null);
-                                showToast('एंट्री हटा दी गई');
-                              } else {
-                                setConfirmDeleteId(entry.id);
-                              }
-                            }}
-                            className={`min-h-[36px] shrink-0 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
-                              isConfirm
-                                ? 'bg-red-600 text-white'
-                                : 'text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            {isConfirm ? 'हटाएं?' : <Trash2 className="h-4 w-4" />}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </section>
           </div>

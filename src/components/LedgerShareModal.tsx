@@ -18,6 +18,7 @@ import {
   calculateMonthSummary,
   formatDisplayDate,
   formatRs,
+  getMoneyTypeLabel,
   makeDateKey,
   makeYearMonthKey,
 } from '../utils/hazri';
@@ -112,7 +113,8 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
       if (/^\d{4}-\d{2}$/.test(ym)) ymSet.add(ym);
     });
     account.money.forEach((m) => {
-      const ym = m.d.slice(0, 7);
+      if (m.t === 'loan_add' || m.t === 'loan_repay') return;
+      const ym = m.t === 'loan_emi' && m.ym ? m.ym : m.d.slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(ym)) ymSet.add(ym);
     });
     Object.entries(account.sal).forEach(([ym, val]) => {
@@ -142,7 +144,9 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
         running,
       };
     });
-    const entries = [...account.money].sort((a, b) => (a.d > b.d ? 1 : -1));
+    const entries = [...account.money].sort((a, b) =>
+      (a.d || '0000-00-00') > (b.d || '0000-00-00') ? 1 : -1
+    );
     return { months, total: running, entries };
   }, [isOpen, scope, account, year, monthIndex, todayKey]);
 
@@ -292,9 +296,10 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
   };
 
   const monthEntries = monthCalc
-    ? monthCalc.monthMoney
-        .filter((m) => m.d <= upToDate)
-        .sort((a, b) => (a.d > b.d ? 1 : -1))
+    ? [
+        ...monthCalc.monthMoney.filter((m) => m.d <= upToDate),
+        ...monthCalc.monthLoanEmiEntries,
+      ].sort((a, b) => (a.d > b.d ? 1 : -1))
     : [];
 
   return (
@@ -450,6 +455,14 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                       − {formatRs(monthCalc.totalAdvance)}
                     </span>
                   </div>
+                  {monthCalc.totalLoanEmi > 0 && (
+                    <div className="flex justify-between py-1.5">
+                      <span>बड़े Advance / Loan किश्त (EMI)</span>
+                      <span className="font-mono-num text-amber-700">
+                        − {formatRs(monthCalc.totalLoanEmi)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between py-1.5">
                     <span>Payment मिली</span>
                     <span className="font-mono-num text-emerald-700">
@@ -462,11 +475,19 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                       {formatRs(monthCalc.netBalance)}
                     </span>
                   </div>
+                  {monthCalc.loanTotalAdded > 0 && (
+                    <div className="flex justify-between bg-amber-50/70 px-1 py-1.5 font-semibold text-amber-900">
+                      <span>बड़ा Advance / Loan बकाया</span>
+                      <span className="font-mono-num">
+                        {formatRs(monthCalc.loanRemaining)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <div className="mb-1 font-bold text-slate-800">
-                    Advance / Payment एंट्री ({monthEntries.length})
+                    Advance / Payment / EMI एंट्री ({monthEntries.length})
                   </div>
                   {monthEntries.length === 0 ? (
                     <div className="text-[11px] text-slate-500">
@@ -486,16 +507,18 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                         {monthEntries.map((m) => (
                           <tr key={m.id}>
                             <td className="p-1.5 font-mono-num">
-                              {formatDisplayDate(m.d)}
+                              {m.d ? formatDisplayDate(m.d) : m.ym || '—'}
                             </td>
                             <td
                               className={`p-1.5 font-semibold ${
-                                m.t === 'adv'
+                                m.t === 'adv' || m.t === 'loan_add'
                                   ? 'text-red-600'
-                                  : 'text-emerald-700'
+                                  : m.t === 'loan_emi'
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
                               }`}
                             >
-                              {m.t === 'adv' ? 'Advance' : 'Payment'}
+                              {getMoneyTypeLabel(m.t)}
                             </td>
                             <td className="p-1.5 text-slate-500">
                               {m.n || '—'}

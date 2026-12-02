@@ -3,6 +3,8 @@ import {
   AttendanceStatus,
   LocalShop,
   ManagerPermissions,
+  MoneyEntry,
+  MoneyEntryType,
   RootState,
   SalaryBasis,
   SalaryRule,
@@ -376,6 +378,31 @@ export function getAccountColorHue(index: number): number {
   return (index * 70 + 245) % 360;
 }
 
+export function isRegularMoneyEntry(m: Pick<MoneyEntry, 't'>): boolean {
+  return m.t === 'adv' || m.t === 'pay';
+}
+
+export function isLoanEntry(m: Pick<MoneyEntry, 't'>): boolean {
+  return m.t === 'loan_add' || m.t === 'loan_emi' || m.t === 'loan_repay';
+}
+
+export function getMoneyTypeLabel(t: MoneyEntryType): string {
+  switch (t) {
+    case 'adv':
+      return 'Advance';
+    case 'pay':
+      return 'Payment';
+    case 'loan_add':
+      return 'बड़ा Advance / Loan';
+    case 'loan_emi':
+      return 'Loan किश्त (EMI)';
+    case 'loan_repay':
+      return 'Loan नकद वापसी';
+    default:
+      return 'लेन-देन';
+  }
+}
+
 export function getMoneySumForDate(
   account: Account,
   dateStr: string,
@@ -387,7 +414,7 @@ export function getMoneySumForDate(
 }
 
 export function hasMoneyOnDate(account: Account, dateStr: string): boolean {
-  return account.money.some((m) => m.d === dateStr);
+  return account.money.some((m) => m.d === dateStr && isRegularMoneyEntry(m));
 }
 
 export const SAL_RULE_BASIS_KEY = '__rule_basis';
@@ -396,6 +423,74 @@ export const SAL_RULE_RATE_KEY = '__rule_rate';
 export const SAL_RULE_SUN_PAID_KEY = '__rule_sun_paid';
 export const SAL_RULE_HOL_PAID_KEY = '__rule_hol_paid';
 export const SAL_RULE_DEDUCT_MODE_KEY = '__rule_deduct_mode';
+export const SAL_LOAN_DEFAULT_EMI_KEY = '__loan_default_emi';
+
+export interface LoanSummary {
+  entries: MoneyEntry[];
+  totalLoanAdded: number;
+  totalEmiPaid: number;
+  totalCashRepaid: number;
+  totalRepaid: number;
+  remaining: number;
+  pct: number;
+  monthEmiEntries: MoneyEntry[];
+  monthEmiTotal: number;
+}
+
+export function getAccountDefaultLoanEmi(account: Account): number {
+  const raw = account.sal?.[SAL_LOAN_DEFAULT_EMI_KEY];
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+    return Math.round(raw);
+  }
+  return 2000;
+}
+
+export function calculateLoanSummary(
+  account: Account,
+  ymKey?: string
+): LoanSummary {
+  const entries = (account.money || []).filter((m) => isLoanEntry(m));
+  let totalLoanAdded = 0;
+  let totalEmiPaid = 0;
+  let totalCashRepaid = 0;
+  const monthEmiEntries: MoneyEntry[] = [];
+  let monthEmiTotal = 0;
+
+  for (const m of entries) {
+    const amt = Number(m.a) || 0;
+    if (m.t === 'loan_add') {
+      totalLoanAdded += amt;
+    } else if (m.t === 'loan_emi') {
+      totalEmiPaid += amt;
+      const entryYm = m.ym || (m.d ? m.d.slice(0, 7) : '');
+      if (ymKey && entryYm === ymKey) {
+        monthEmiEntries.push(m);
+        monthEmiTotal += amt;
+      }
+    } else if (m.t === 'loan_repay') {
+      totalCashRepaid += amt;
+    }
+  }
+
+  const totalRepaid = totalEmiPaid + totalCashRepaid;
+  const remaining = Math.max(0, totalLoanAdded - totalRepaid);
+  const pct =
+    totalLoanAdded > 0
+      ? Math.min(100, Math.round((totalRepaid / totalLoanAdded) * 100))
+      : 0;
+
+  return {
+    entries,
+    totalLoanAdded,
+    totalEmiPaid,
+    totalCashRepaid,
+    totalRepaid,
+    remaining,
+    pct,
+    monthEmiEntries,
+    monthEmiTotal,
+  };
+}
 
 export const DEFAULT_SALARY_RULE_STORAGE_KEY =
   'meri_hazri_default_salary_rule_v1';
@@ -647,11 +742,16 @@ export interface MonthCalculation {
   grossEarned: number;
   totalAdvance: number;
   totalPayment: number;
+  totalLoanEmi: number;
+  loanRemaining: number;
+  loanTotalAdded: number;
+  loanTotalRepaid: number;
   openingBalance: number;
   monthNet: number;
   netBalance: number;
   lastKnownSalary: number;
   monthMoney: Account['money'];
+  monthLoanEmiEntries: Account['money'];
 }
 
 function calculateSingleMonthRaw(
@@ -706,7 +806,7 @@ function calculateSingleMonthRaw(
   }
 
   const monthMoney = account.money
-    .filter((x) => x.d.slice(0, 7) === ymKey)
+    .filter((x) => isRegularMoneyEntry(x) && x.d.slice(0, 7) === ymKey)
     .sort((a, b) => (a.d < b.d ? 1 : -1));
 
   let totalAdvance = 0;
@@ -714,8 +814,21 @@ function calculateSingleMonthRaw(
   for (const m of monthMoney) {
     if (m.d > upToDate) continue;
     if (m.t === 'adv') totalAdvance += m.a;
-    else totalPayment += m.a;
+    else if (m.t === 'pay') totalPayment += m.a;
   }
+
+  const monthLoanEmiEntries = account.money
+    .filter((x) => {
+      if (x.t !== 'loan_emi') return false;
+      if (x.ym) return x.ym === ymKey;
+      return x.d.slice(0, 7) === ymKey && x.d <= upToDate;
+    })
+    .sort((a, b) => (a.id < b.id ? 1 : -1));
+
+  const totalLoanEmi = monthLoanEmiEntries.reduce(
+    (sum, m) => sum + (Number(m.a) || 0),
+    0
+  );
 
   const salary = account.sal[ymKey] || 0;
 
@@ -792,7 +905,7 @@ function calculateSingleMonthRaw(
   }
 
   const grossEarned = perDayRate * payableDays;
-  const monthNet = grossEarned - totalAdvance - totalPayment;
+  const monthNet = grossEarned - totalAdvance - totalPayment - totalLoanEmi;
 
   return {
     counts,
@@ -810,8 +923,10 @@ function calculateSingleMonthRaw(
     grossEarned,
     totalAdvance,
     totalPayment,
+    totalLoanEmi,
     monthNet,
     monthMoney,
+    monthLoanEmiEntries,
   };
 }
 
@@ -837,7 +952,8 @@ export function calculateMonthSummary(
     if (/^\d{4}-\d{2}$/.test(ym) && ym < targetYM) activePriorYMSet.add(ym);
   }
   for (const m of account.money) {
-    const ym = m.d.slice(0, 7);
+    if (m.t === 'loan_add' || m.t === 'loan_repay') continue;
+    const ym = m.t === 'loan_emi' && m.ym ? m.ym : m.d.slice(0, 7);
     if (/^\d{4}-\d{2}$/.test(ym) && ym < targetYM) activePriorYMSet.add(ym);
   }
   for (const [ym, val] of Object.entries(account.sal)) {
@@ -885,9 +1001,13 @@ export function calculateMonthSummary(
     defaultSalaryRule
   );
   const netBalance = openingBalance + current.monthNet;
+  const loanSummary = calculateLoanSummary(account, targetYM);
 
   return {
     ...current,
+    loanRemaining: loanSummary.remaining,
+    loanTotalAdded: loanSummary.totalLoanAdded,
+    loanTotalRepaid: loanSummary.totalRepaid,
     openingBalance,
     netBalance,
     lastKnownSalary,
@@ -1038,22 +1158,32 @@ export function buildLedgerStatementText(
     }
 
     lines.push(`Advance लिया: − ${formatRs(calc.totalAdvance)}`);
+    if (calc.totalLoanEmi > 0) {
+      lines.push(`बड़े Advance / Loan की किश्त (EMI): − ${formatRs(calc.totalLoanEmi)}`);
+    }
     lines.push(`Payment मिली: − ${formatRs(calc.totalPayment)}`);
-    lines.push(`*कुल बाकी: ${formatRs(calc.netBalance)}*`);
+    lines.push(`*कुल बाकी (हाथ में देय): ${formatRs(calc.netBalance)}*`);
+    if (calc.loanTotalAdded > 0) {
+      lines.push(
+        `बड़ा Advance / Loan बकाया: ${formatRs(calc.loanRemaining)} (कुल लिया ${formatRs(calc.loanTotalAdded)} · चुकाया ${formatRs(calc.loanTotalRepaid)})`
+      );
+    }
 
-    const visibleMoney = calc.monthMoney
-      .filter((m) => m.d <= upToDate)
-      .sort((a, b) => (a.d > b.d ? 1 : -1));
+    const visibleMoney = [
+      ...calc.monthMoney.filter((m) => m.d <= upToDate),
+      ...calc.monthLoanEmiEntries,
+    ].sort((a, b) => (a.d > b.d ? 1 : -1));
 
     lines.push('');
-    lines.push('*Advance / Payment सूची:*');
+    lines.push('*Advance / Payment / EMI सूची:*');
     if (visibleMoney.length === 0) {
       lines.push('• इस महीने कोई लेन-देन एंट्री नहीं');
     } else {
       visibleMoney.forEach((m) => {
-        const label = m.t === 'adv' ? 'Advance' : 'Payment';
+        const label = getMoneyTypeLabel(m.t);
+        const dateStr = m.d ? formatDisplayDate(m.d) : m.ym || '—';
         lines.push(
-          `• ${formatDisplayDate(m.d)} — ${label} ${formatRs(m.a)}${
+          `• ${dateStr} — ${label} ${formatRs(m.a)}${
             m.n ? ` (${m.n})` : ''
           }`
         );
@@ -1069,7 +1199,8 @@ export function buildLedgerStatementText(
     if (/^\d{4}-\d{2}$/.test(ym)) ymSet.add(ym);
   });
   account.money.forEach((m) => {
-    const ym = m.d.slice(0, 7);
+    if (m.t === 'loan_add' || m.t === 'loan_repay') return;
+    const ym = m.t === 'loan_emi' && m.ym ? m.ym : m.d.slice(0, 7);
     if (/^\d{4}-\d{2}$/.test(ym)) ymSet.add(ym);
   });
   Object.entries(account.sal).forEach(([ym, val]) => {
@@ -1093,24 +1224,35 @@ export function buildLedgerStatementText(
       mEnd <= todayKey ? mEnd : mStart <= todayKey ? todayKey : mEnd;
     const raw = calculateSingleMonthRaw(account, y, m, mUpTo);
     running += raw.monthNet;
+    const emiPart =
+      raw.totalLoanEmi > 0 ? ` | EMI ${formatRs(raw.totalLoanEmi)}` : '';
     lines.push(
-      `• ${MONTH_NAMES[m]} ${y}: P:${raw.counts.P} A:${raw.counts.A} L:${raw.counts.L} H:${raw.counts.H} | कमाई ${formatRs(raw.grossEarned)} | Adv ${formatRs(raw.totalAdvance)} | Pay ${formatRs(raw.totalPayment)} | कुल ${formatRs(running)}`
+      `• ${MONTH_NAMES[m]} ${y}: P:${raw.counts.P} A:${raw.counts.A} L:${raw.counts.L} H:${raw.counts.H} | कमाई ${formatRs(raw.grossEarned)} | Adv ${formatRs(raw.totalAdvance)}${emiPart} | Pay ${formatRs(raw.totalPayment)} | कुल ${formatRs(running)}`
     );
   }
 
+  const allLoan = calculateLoanSummary(account);
   lines.push('------------------------');
   lines.push(`*मौजूदा कुल बाकी: ${formatRs(running)}*`);
+  if (allLoan.totalLoanAdded > 0) {
+    lines.push(
+      `*बड़ा Advance / Loan बाकी: ${formatRs(allLoan.remaining)}* (कुल ${formatRs(allLoan.totalLoanAdded)} · चुकाया ${formatRs(allLoan.totalRepaid)})`
+    );
+  }
 
-  const allMoney = [...account.money].sort((a, b) => (a.d > b.d ? 1 : -1));
+  const allMoney = [...account.money].sort((a, b) =>
+    (a.d || '0000-00-00') > (b.d || '0000-00-00') ? 1 : -1
+  );
   lines.push('');
-  lines.push('*सभी Advance / Payment एंट्री:*');
+  lines.push('*सभी Advance / Payment / Loan एंट्री:*');
   if (allMoney.length === 0) {
     lines.push('• कोई लेन-देन एंट्री नहीं');
   } else {
     allMoney.forEach((m) => {
-      const label = m.t === 'adv' ? 'Advance' : 'Payment';
+      const label = getMoneyTypeLabel(m.t);
+      const dateStr = m.noDate || !m.d ? 'पुराना बकाया' : formatDisplayDate(m.d);
       lines.push(
-        `• ${formatDisplayDate(m.d)} — ${label} ${formatRs(m.a)}${
+        `• ${dateStr} — ${label} ${formatRs(m.a)}${
           m.n ? ` (${m.n})` : ''
         }`
       );
@@ -1147,15 +1289,16 @@ export function buildAccountLedgerCsv(
       upToDate,
       todayKey
     );
-    const list = calc.monthMoney
-      .filter((m) => m.d <= upToDate)
-      .sort((a, b) => (a.d > b.d ? 1 : -1));
+    const list = [
+      ...calc.monthMoney.filter((m) => m.d <= upToDate),
+      ...calc.monthLoanEmiEntries,
+    ].sort((a, b) => (a.d > b.d ? 1 : -1));
     list.forEach((m) => {
       rows.push(
         [
           escapeCsvCell(account.name),
-          escapeCsvCell(formatDisplayDate(m.d)),
-          escapeCsvCell(m.t === 'adv' ? 'Advance' : 'Payment'),
+          escapeCsvCell(m.d ? formatDisplayDate(m.d) : m.ym || ''),
+          escapeCsvCell(getMoneyTypeLabel(m.t)),
           escapeCsvCell(m.a),
           escapeCsvCell(m.n || ''),
         ].join(',')
@@ -1173,22 +1316,34 @@ export function buildAccountLedgerCsv(
     rows.push(
       ['Total Advance', Math.round(calc.totalAdvance), '', '', ''].join(',')
     );
+    if (calc.totalLoanEmi > 0) {
+      rows.push(
+        ['Loan EMI Cut', Math.round(calc.totalLoanEmi), '', '', ''].join(',')
+      );
+    }
     rows.push(
       ['Total Payment', Math.round(calc.totalPayment), '', '', ''].join(',')
     );
     rows.push(
       ['Net Balance', Math.round(calc.netBalance), '', '', ''].join(',')
     );
+    if (calc.loanTotalAdded > 0) {
+      rows.push(
+        ['Big Advance / Loan Remaining', Math.round(calc.loanRemaining), '', '', ''].join(',')
+      );
+    }
     return `\uFEFF${rows.join('\n')}`;
   }
 
-  const allMoney = [...account.money].sort((a, b) => (a.d > b.d ? 1 : -1));
+  const allMoney = [...account.money].sort((a, b) =>
+    (a.d || '0000-00-00') > (b.d || '0000-00-00') ? 1 : -1
+  );
   allMoney.forEach((m) => {
     rows.push(
       [
         escapeCsvCell(account.name),
-        escapeCsvCell(formatDisplayDate(m.d)),
-        escapeCsvCell(m.t === 'adv' ? 'Advance' : 'Payment'),
+        escapeCsvCell(m.noDate || !m.d ? 'Old Loan' : formatDisplayDate(m.d)),
+        escapeCsvCell(getMoneyTypeLabel(m.t)),
         escapeCsvCell(m.a),
         escapeCsvCell(m.n || ''),
       ].join(',')

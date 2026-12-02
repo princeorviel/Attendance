@@ -1,10 +1,12 @@
 import { Account } from '../types';
 import {
   MONTH_NAMES,
+  calculateLoanSummary,
   calculateMonthSummary,
   formatDisplayDate,
   formatRs,
   getEffectiveStatus,
+  getMoneyTypeLabel,
   makeDateKey,
   makeYearMonthKey,
 } from './hazri';
@@ -443,6 +445,13 @@ export function generateLedgerPdfBlob(
       value: `− ${formatRs(calc.totalAdvance)}`,
       color: '#dc2626',
     });
+    if (calc.totalLoanEmi > 0) {
+      statementRows.push({
+        label: 'बड़े Advance / Loan की किश्त (EMI)',
+        value: `− ${formatRs(calc.totalLoanEmi)}`,
+        color: '#b45309',
+      });
+    }
     statementRows.push({
       label: 'Payment मिली',
       value: `− ${formatRs(calc.totalPayment)}`,
@@ -458,6 +467,14 @@ export function generateLedgerPdfBlob(
       bold: true,
       highlight: true,
     });
+    if (calc.loanTotalAdded > 0) {
+      statementRows.push({
+        label: 'बड़ा Advance / Loan शेष बकाया',
+        value: formatRs(calc.loanRemaining),
+        color: '#b45309',
+        bold: true,
+      });
+    }
 
     const rowH = 44;
     statementRows.forEach((row) => {
@@ -490,9 +507,10 @@ export function generateLedgerPdfBlob(
     y += 28;
 
     // Section 3: Month Ledger Table
-    const entries = calc.monthMoney
-      .filter((m) => m.d <= upToDate)
-      .sort((a, b) => (a.d > b.d ? 1 : -1));
+    const entries = [
+      ...calc.monthMoney.filter((m) => m.d <= upToDate),
+      ...calc.monthLoanEmiEntries,
+    ].sort((a, b) => (a.d > b.d ? 1 : -1));
 
     const drawMoneyTableHeader = () => {
       ctx.fillStyle = '#0f172a';
@@ -535,12 +553,17 @@ export function generateLedgerPdfBlob(
         ctx.fillText(String(idx + 1), MARGIN_X + 16, y + 28);
 
         ctx.fillStyle = '#0f172a';
-        ctx.fillText(formatDisplayDate(m.d), MARGIN_X + 74, y + 28);
+        ctx.fillText(
+          m.d ? formatDisplayDate(m.d) : m.ym || 'पुराना बकाया',
+          MARGIN_X + 74,
+          y + 28
+        );
 
-        const isAdv = m.t === 'adv';
-        ctx.fillStyle = isAdv ? '#dc2626' : '#16a34a';
+        const isDebit = m.t === 'adv' || m.t === 'loan_add';
+        const isEmi = m.t === 'loan_emi';
+        ctx.fillStyle = isDebit ? '#dc2626' : isEmi ? '#b45309' : '#16a34a';
         ctx.font = `700 18px ${fontStack}`;
-        ctx.fillText(isAdv ? 'Advance' : 'Payment', MARGIN_X + 240, y + 28);
+        ctx.fillText(getMoneyTypeLabel(m.t), MARGIN_X + 240, y + 28);
 
         ctx.fillStyle = '#475569';
         ctx.font = `500 18px ${fontStack}`;
@@ -551,7 +574,7 @@ export function generateLedgerPdfBlob(
         );
 
         ctx.textAlign = 'right';
-        ctx.fillStyle = isAdv ? '#dc2626' : '#16a34a';
+        ctx.fillStyle = isDebit ? '#dc2626' : isEmi ? '#b45309' : '#16a34a';
         ctx.font = `700 19px ${fontStack}`;
         ctx.fillText(formatRs(m.a), PAGE_W - MARGIN_X - 16, y + 28);
         ctx.textAlign = 'left';
@@ -573,7 +596,8 @@ export function generateLedgerPdfBlob(
       if (/^\d{4}-\d{2}$/.test(ym)) ymSet.add(ym);
     });
     account.money.forEach((m) => {
-      const ym = m.d.slice(0, 7);
+      if (m.t === 'loan_add' || m.t === 'loan_repay') return;
+      const ym = m.t === 'loan_emi' && m.ym ? m.ym : m.d.slice(0, 7);
       if (/^\d{4}-\d{2}$/.test(ym)) ymSet.add(ym);
     });
     Object.entries(account.sal).forEach(([ym, val]) => {
@@ -673,8 +697,25 @@ export function generateLedgerPdfBlob(
     ctx.textAlign = 'left';
     y += 78;
 
+    const allLoan = calculateLoanSummary(account);
+    if (allLoan.totalLoanAdded > 0) {
+      ensureSpace(58);
+      ctx.fillStyle = '#fffbeb';
+      drawRoundedRect(ctx, MARGIN_X, y, CONTENT_W, 46, 10);
+      ctx.fill();
+      ctx.fillStyle = '#92400e';
+      ctx.font = `700 20px ${fontStack}`;
+      ctx.fillText('बड़ा Advance / Loan शेष बकाया', MARGIN_X + 16, y + 30);
+      ctx.textAlign = 'right';
+      ctx.fillText(formatRs(allLoan.remaining), PAGE_W - MARGIN_X - 16, y + 30);
+      ctx.textAlign = 'left';
+      y += 62;
+    }
+
     // All transactions table
-    const allMoney = [...account.money].sort((a, b) => (a.d > b.d ? 1 : -1));
+    const allMoney = [...account.money].sort((a, b) =>
+      (a.d || '0000-00-00') > (b.d || '0000-00-00') ? 1 : -1
+    );
     const drawAllMoneyHeader = () => {
       ctx.fillStyle = '#0f172a';
       ctx.font = `700 23px ${fontStack}`;
@@ -716,12 +757,17 @@ export function generateLedgerPdfBlob(
         ctx.fillText(String(idx + 1), MARGIN_X + 16, y + 28);
 
         ctx.fillStyle = '#0f172a';
-        ctx.fillText(formatDisplayDate(m.d), MARGIN_X + 74, y + 28);
+        ctx.fillText(
+          m.noDate || !m.d ? 'पुराना बकाया' : formatDisplayDate(m.d),
+          MARGIN_X + 74,
+          y + 28
+        );
 
-        const isAdv = m.t === 'adv';
-        ctx.fillStyle = isAdv ? '#dc2626' : '#16a34a';
+        const isDebit = m.t === 'adv' || m.t === 'loan_add';
+        const isEmi = m.t === 'loan_emi';
+        ctx.fillStyle = isDebit ? '#dc2626' : isEmi ? '#b45309' : '#16a34a';
         ctx.font = `700 18px ${fontStack}`;
-        ctx.fillText(isAdv ? 'Advance' : 'Payment', MARGIN_X + 240, y + 28);
+        ctx.fillText(getMoneyTypeLabel(m.t), MARGIN_X + 240, y + 28);
 
         ctx.fillStyle = '#475569';
         ctx.font = `500 18px ${fontStack}`;
@@ -732,7 +778,7 @@ export function generateLedgerPdfBlob(
         );
 
         ctx.textAlign = 'right';
-        ctx.fillStyle = isAdv ? '#dc2626' : '#16a34a';
+        ctx.fillStyle = isDebit ? '#dc2626' : isEmi ? '#b45309' : '#16a34a';
         ctx.font = `700 19px ${fontStack}`;
         ctx.fillText(formatRs(m.a), PAGE_W - MARGIN_X - 16, y + 28);
         ctx.textAlign = 'left';

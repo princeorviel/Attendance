@@ -9,10 +9,12 @@ import {
 } from '../types';
 import {
   MONTH_NAMES_HI,
+  SAL_LOAN_DEFAULT_EMI_KEY,
   STATUS_META,
   formatDisplayDate,
   formatRs,
   getHolidayName,
+  isLoanEntry,
 } from './hazri';
 
 export const DEFAULT_SHOP_CLOSE_TIME = '21:00';
@@ -309,14 +311,31 @@ export function buildStaffEffectiveAccount(
     }
   });
 
-  // Merge money: locked dates come from Owner (`money`), unlocked dates come from Staff (`selfMoney`)
+  // Merge money: locked dates come from Owner (`money`), unlocked dates come from Staff (`selfMoney`).
+  // Big Advance / Loan entries (`loan_add`, `loan_emi`, `loan_repay`) from Owner are always preserved
+  // (including old loans without a date), plus any non-duplicate unlocked staff loan entries.
   const mergedMoney: MoneyEntry[] = [];
+  const seenLoanIds = new Set<number>();
   (account.money || []).forEach((m) => {
+    if (isLoanEntry(m)) {
+      mergedMoney.push(m);
+      seenLoanIds.add(m.id);
+      return;
+    }
     if (isDateLockedForShop(shop, m.d, todayKey, nowHHMM)) {
       mergedMoney.push(m);
     }
   });
   (account.selfMoney || []).forEach((m) => {
+    if (isLoanEntry(m)) {
+      if (
+        !seenLoanIds.has(m.id) &&
+        (!m.d || !isDateLockedForShop(shop, m.d, todayKey, nowHHMM))
+      ) {
+        mergedMoney.push(m);
+      }
+      return;
+    }
     if (!isDateLockedForShop(shop, m.d, todayKey, nowHHMM)) {
       mergedMoney.push(m);
     }
@@ -350,6 +369,16 @@ export function buildStaffEffectiveAccount(
       mergedSal[k] = account.selfSal[k];
     }
   });
+
+  if (
+    account.selfSal &&
+    SAL_LOAN_DEFAULT_EMI_KEY in account.selfSal &&
+    Number.isFinite(Number(account.selfSal[SAL_LOAN_DEFAULT_EMI_KEY]))
+  ) {
+    mergedSal[SAL_LOAN_DEFAULT_EMI_KEY] = Number(
+      account.selfSal[SAL_LOAN_DEFAULT_EMI_KEY]
+    );
+  }
 
   return {
     ...account,

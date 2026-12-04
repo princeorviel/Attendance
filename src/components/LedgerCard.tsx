@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Send, Share2, Trash2, Wallet } from 'lucide-react';
-import { DataMismatchItem, MoneyEntry } from '../types';
-import { formatDisplayDate, formatRs } from '../utils/hazri';
+import { Account, DataMismatchItem, MoneyEntry } from '../types';
+import { formatDisplayDate, formatRs, getMoneyEntryNote } from '../utils/hazri';
 
 interface LedgerCardProps {
+  account?: Account;
   entries: MoneyEntry[];
   defaultDate: string;
   readOnlyFinance?: boolean;
@@ -22,6 +23,7 @@ interface LedgerCardProps {
 }
 
 export const LedgerCard: React.FC<LedgerCardProps> = ({
+  account,
   entries,
   defaultDate,
   readOnlyFinance,
@@ -41,6 +43,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
   const [date, setDate] = useState(defaultDate);
   const [note, setNote] = useState('');
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
   const [sentIds, setSentIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -56,8 +59,12 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnlyFinance) return;
-    const num = parseFloat(amount);
-    if (!num || num <= 0 || !date) return;
+    const normalized = amount
+      .replace(/[\u0966-\u096F]/g, (ch) => String(ch.charCodeAt(0) - 0x0966))
+      .replace(/[₹,\s]/g, '')
+      .trim();
+    const num = Number(normalized);
+    if (!Number.isFinite(num) || num <= 0 || !date) return;
     onAddEntry({ t: type, a: num, d: date, n: note.trim() });
     setAmount('');
     setNote('');
@@ -177,8 +184,9 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
           </select>
 
           <input
-            type="number"
+            type="text"
             inputMode="decimal"
+            autoComplete="off"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="रकम ₹"
@@ -198,7 +206,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="नोट (optional)"
+            placeholder="क्यों लिया / नोट (जैसे rent, घर खर्च)"
             className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
 
@@ -219,52 +227,129 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
         ) : (
           entries.map((entry) => {
             const isConfirming = confirmId === entry.id;
+            const isExpanded = expandedId === entry.id;
+            const isAdv = entry.t === 'adv';
+            const reason = account
+              ? getMoneyEntryNote(account, entry)
+              : (entry.n || '').trim();
             return (
-              <div
-                key={entry.id}
-                className="flex items-center justify-between gap-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div
-                    className={`font-mono-num text-sm font-semibold ${
-                      entry.t === 'adv'
-                        ? 'text-red-600 dark:text-red-400'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  >
-                    {entry.t === 'adv' ? 'Advance' : 'Payment'}{' '}
-                    {formatRs(entry.a)}
-                  </div>
-                  <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                    {formatDisplayDate(entry.d)}
-                    {entry.n ? ` · ${entry.n}` : ''}
-                  </div>
-                </div>
-
-                {!readOnlyFinance && (
+              <div key={entry.id} className="py-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      if (isConfirming) {
-                        onDeleteEntry(entry.id);
-                        setConfirmId(null);
-                      } else {
-                        setConfirmId(entry.id);
-                      }
-                    }}
-                    aria-label="एंट्री हटाएं"
-                    className={`flex min-h-[38px] items-center justify-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
-                      isConfirming
-                        ? 'bg-red-600 text-white'
-                        : 'text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800 dark:hover:text-red-400'
+                    onClick={() =>
+                      setExpandedId((prev) =>
+                        prev === entry.id ? null : entry.id
+                      )
+                    }
+                    aria-expanded={isExpanded}
+                    className="min-w-0 flex-1 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60 dark:active:bg-slate-800"
+                  >
+                    <div
+                      className={`font-mono-num text-sm font-semibold ${
+                        isAdv
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {isAdv ? 'Advance लिया' : 'Payment मिली'}{' '}
+                      {formatRs(entry.a)}
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      {formatDisplayDate(entry.d)}
+                    </div>
+                  </button>
+
+                  {!readOnlyFinance && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isConfirming) {
+                          onDeleteEntry(entry.id);
+                          setConfirmId(null);
+                          if (expandedId === entry.id) {
+                            setExpandedId(null);
+                          }
+                        } else {
+                          setConfirmId(entry.id);
+                        }
+                      }}
+                      aria-label="एंट्री हटाएं"
+                      className={`flex min-h-[38px] shrink-0 items-center justify-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                        isConfirming
+                          ? 'bg-red-600 text-white'
+                          : 'text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-slate-800 dark:hover:text-red-400'
+                      }`}
+                    >
+                      {isConfirming ? (
+                        'पक्का हटाएं?'
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {isExpanded && (
+                  <div
+                    className={`mt-2 rounded-xl border px-3 py-2 text-xs ${
+                      isAdv
+                        ? 'border-rose-100 bg-rose-50/60 dark:border-rose-900/50 dark:bg-rose-950/25'
+                        : 'border-emerald-100 bg-emerald-50/60 dark:border-emerald-900/50 dark:bg-emerald-950/25'
                     }`}
                   >
-                    {isConfirming ? (
-                      'पक्का हटाएं?'
-                    ) : (
-                      <Trash2 className="h-4 w-4" />
-                    )}
-                  </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`font-semibold ${
+                          isAdv
+                            ? 'text-rose-700 dark:text-rose-300'
+                            : 'text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        {isAdv ? 'Advance विवरण' : 'Payment विवरण'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId(null)}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                      >
+                        छुपाएं
+                      </button>
+                    </div>
+                    <div className="mt-1.5 space-y-1 text-slate-700 dark:text-slate-200">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          किनसे / किसलिए:
+                        </span>
+                        <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
+                          {reason || 'कोई विवरण दर्ज नहीं है'}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          तारीख:
+                        </span>
+                        <span className="font-mono-num font-medium">
+                          {formatDisplayDate(entry.d)}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          रकम:
+                        </span>
+                        <span
+                          className={`font-mono-num font-bold ${
+                            isAdv
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {isAdv ? '−' : '+'} {formatRs(entry.a)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
             );

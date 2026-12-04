@@ -417,6 +417,38 @@ export function hasMoneyOnDate(account: Account, dateStr: string): boolean {
   return account.money.some((m) => m.d === dateStr && isRegularMoneyEntry(m));
 }
 
+export function getMoneyEntryNote(account: Account, entry: MoneyEntry): string {
+  const direct = (entry.n || '').trim();
+  if (direct) return direct;
+  if (entry.d && isRegularMoneyEntry(entry)) {
+    const dayNote = (
+      account.days?.[entry.d]?.n ||
+      account.selfDays?.[entry.d]?.n ||
+      ''
+    ).trim();
+    if (dayNote) return dayNote;
+  }
+  return '';
+}
+
+export function getMoneyNotesForDate(
+  account: Account,
+  dateStr: string
+): string {
+  const seen = new Set<string>();
+  const notes: string[] = [];
+  for (const m of account.money) {
+    if (m.d === dateStr && isRegularMoneyEntry(m)) {
+      const n = (m.n || '').trim();
+      if (n && !seen.has(n)) {
+        seen.add(n);
+        notes.push(n);
+      }
+    }
+  }
+  return notes.join(', ');
+}
+
 export const SAL_RULE_BASIS_KEY = '__rule_basis';
 export const SAL_RULE_DAYS_KEY = '__rule_days';
 export const SAL_RULE_RATE_KEY = '__rule_rate';
@@ -726,6 +758,21 @@ export function applySalaryRuleToSalMap(
   return next;
 }
 
+export interface CarryForwardMonthItem {
+  ymKey: string;
+  year: number;
+  monthIndex: number;
+  salary: number;
+  payableDays: number;
+  grossEarned: number;
+  totalAdvance: number;
+  totalLoanEmi: number;
+  totalPayment: number;
+  monthNet: number;
+  runningBalance: number;
+  counts: Record<Exclude<AttendanceStatus, ''>, number>;
+}
+
 export interface MonthCalculation {
   counts: Record<Exclude<AttendanceStatus, ''>, number>;
   daysInMonth: number;
@@ -747,6 +794,7 @@ export interface MonthCalculation {
   loanTotalAdded: number;
   loanTotalRepaid: number;
   openingBalance: number;
+  carryForwardBreakdown: CarryForwardMonthItem[];
   monthNet: number;
   netBalance: number;
   lastKnownSalary: number;
@@ -965,6 +1013,7 @@ export function calculateMonthSummary(
   const priorYMs = Array.from(activePriorYMSet).sort();
   let openingBalance = 0;
   let lastKnownSalary = 0;
+  const carryForwardBreakdown: CarryForwardMonthItem[] = [];
 
   for (const ym of priorYMs) {
     const [pyStr, pmStr] = ym.split('-');
@@ -991,6 +1040,30 @@ export function calculateMonthSummary(
     );
     openingBalance += rawPrev.monthNet;
     if (rawPrev.salary > 0) lastKnownSalary = rawPrev.salary;
+
+    const hasFinancialActivity =
+      Math.round(rawPrev.grossEarned) !== 0 ||
+      Math.round(rawPrev.totalAdvance) !== 0 ||
+      Math.round(rawPrev.totalLoanEmi) !== 0 ||
+      Math.round(rawPrev.totalPayment) !== 0 ||
+      Math.round(rawPrev.monthNet) !== 0;
+
+    if (hasFinancialActivity) {
+      carryForwardBreakdown.push({
+        ymKey: ym,
+        year: py,
+        monthIndex: pm,
+        salary: rawPrev.salary,
+        payableDays: rawPrev.payableDays,
+        grossEarned: rawPrev.grossEarned,
+        totalAdvance: rawPrev.totalAdvance,
+        totalLoanEmi: rawPrev.totalLoanEmi,
+        totalPayment: rawPrev.totalPayment,
+        monthNet: rawPrev.monthNet,
+        runningBalance: openingBalance,
+        counts: rawPrev.counts,
+      });
+    }
   }
 
   const current = calculateSingleMonthRaw(
@@ -1009,6 +1082,7 @@ export function calculateMonthSummary(
     loanTotalAdded: loanSummary.totalLoanAdded,
     loanTotalRepaid: loanSummary.totalRepaid,
     openingBalance,
+    carryForwardBreakdown,
     netBalance,
     lastKnownSalary,
   };
@@ -1182,9 +1256,10 @@ export function buildLedgerStatementText(
       visibleMoney.forEach((m) => {
         const label = getMoneyTypeLabel(m.t);
         const dateStr = m.d ? formatDisplayDate(m.d) : m.ym || '—';
+        const reason = getMoneyEntryNote(account, m);
         lines.push(
           `• ${dateStr} — ${label} ${formatRs(m.a)}${
-            m.n ? ` (${m.n})` : ''
+            reason ? ` (${reason})` : ''
           }`
         );
       });
@@ -1251,9 +1326,10 @@ export function buildLedgerStatementText(
     allMoney.forEach((m) => {
       const label = getMoneyTypeLabel(m.t);
       const dateStr = m.noDate || !m.d ? 'पुराना बकाया' : formatDisplayDate(m.d);
+      const reason = getMoneyEntryNote(account, m);
       lines.push(
         `• ${dateStr} — ${label} ${formatRs(m.a)}${
-          m.n ? ` (${m.n})` : ''
+          reason ? ` (${reason})` : ''
         }`
       );
     });
@@ -1300,7 +1376,7 @@ export function buildAccountLedgerCsv(
           escapeCsvCell(m.d ? formatDisplayDate(m.d) : m.ym || ''),
           escapeCsvCell(getMoneyTypeLabel(m.t)),
           escapeCsvCell(m.a),
-          escapeCsvCell(m.n || ''),
+          escapeCsvCell(getMoneyEntryNote(account, m)),
         ].join(',')
       );
     });
@@ -1345,7 +1421,7 @@ export function buildAccountLedgerCsv(
         escapeCsvCell(m.noDate || !m.d ? 'Old Loan' : formatDisplayDate(m.d)),
         escapeCsvCell(getMoneyTypeLabel(m.t)),
         escapeCsvCell(m.a),
-        escapeCsvCell(m.n || ''),
+        escapeCsvCell(getMoneyEntryNote(account, m)),
       ].join(',')
     );
   });

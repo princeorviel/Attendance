@@ -810,17 +810,58 @@ export default function App() {
     money: MoneyEntry[],
     dateKey: string,
     advance: number,
-    payment: number
+    payment: number,
+    note = ''
   ): MoneyEntry[] => {
+    const trimmedNote = note.trim();
+    const existingAdv = money.filter((m) => m.d === dateKey && m.t === 'adv');
+    const existingPay = money.filter((m) => m.d === dateKey && m.t === 'pay');
+    const existingAdvSum = existingAdv.reduce((sum, m) => sum + m.a, 0);
+    const existingPaySum = existingPay.reduce((sum, m) => sum + m.a, 0);
+    const existingAdvNotes = Array.from(
+      new Set(existingAdv.map((m) => (m.n || '').trim()).filter(Boolean))
+    ).join(', ');
+    const existingPayNotes = Array.from(
+      new Set(existingPay.map((m) => (m.n || '').trim()).filter(Boolean))
+    ).join(', ');
+
     const filtered = money.filter(
       (m) => !(m.d === dateKey && isRegularMoneyEntry(m))
     );
     const nowTs = Date.now();
     if (advance > 0) {
-      filtered.push({ id: nowTs + 1, t: 'adv', a: advance, d: dateKey, n: '' });
+      if (
+        existingAdv.length > 0 &&
+        Math.abs(existingAdvSum - advance) < 0.001 &&
+        (!trimmedNote || trimmedNote === existingAdvNotes)
+      ) {
+        filtered.push(...existingAdv);
+      } else {
+        filtered.push({
+          id: nowTs + 1,
+          t: 'adv',
+          a: advance,
+          d: dateKey,
+          n: trimmedNote || existingAdvNotes,
+        });
+      }
     }
     if (payment > 0) {
-      filtered.push({ id: nowTs + 2, t: 'pay', a: payment, d: dateKey, n: '' });
+      if (
+        existingPay.length > 0 &&
+        Math.abs(existingPaySum - payment) < 0.001 &&
+        (!trimmedNote || trimmedNote === existingPayNotes)
+      ) {
+        filtered.push(...existingPay);
+      } else {
+        filtered.push({
+          id: nowTs + 2,
+          t: 'pay',
+          a: payment,
+          d: dateKey,
+          n: trimmedNote || existingPayNotes,
+        });
+      }
     }
     return filtered;
   };
@@ -854,7 +895,8 @@ export default function App() {
           currentAccount.selfMoney || [],
           dateKey,
           advance,
-          payment
+          payment,
+          note
         );
         void saveStaffSelfData(shop.shopId, currentAccount.id, {
           selfDays: nextSelfDays,
@@ -880,7 +922,8 @@ export default function App() {
             currentAccount.money,
             dateKey,
             advance,
-            payment
+            payment,
+            note
           );
         }
         void saveOwnerStaffPatch(shop.shopId, currentAccount.id, patch);
@@ -895,7 +938,7 @@ export default function App() {
         ...acct.days,
         [dateKey]: { ...acct.days[dateKey], s: status, n: note },
       },
-      money: applyMoneyForDate(acct.money, dateKey, advance, payment),
+      money: applyMoneyForDate(acct.money, dateKey, advance, payment, note),
     }));
     setSelectedDateKey(null);
   };
@@ -928,7 +971,8 @@ export default function App() {
           currentAccount.selfMoney || [],
           dateKey,
           advance,
-          payment
+          payment,
+          note
         );
         void saveStaffSelfData(shop.shopId, currentAccount.id, {
           selfDays: nextSelfDays,
@@ -957,7 +1001,8 @@ export default function App() {
           currentAccount.money,
           dateKey,
           advance,
-          payment
+          payment,
+          note
         );
       }
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, patch);
@@ -974,7 +1019,7 @@ export default function App() {
       return {
         ...acct,
         days: nextDays,
-        money: applyMoneyForDate(acct.money, dateKey, advance, payment),
+        money: applyMoneyForDate(acct.money, dateKey, advance, payment, note),
       };
     });
     setSelectedDateKey(null);
@@ -1375,71 +1420,136 @@ export default function App() {
     }));
   };
 
-  const handleAddLedgerEntry = (entry: Omit<MoneyEntry, 'id'>) => {
+  const handleAddLedgerEntry = (
+    entry: Omit<MoneyEntry, 'id'>
+  ): { ok: boolean; error?: string } => {
+    const cleanEntry: MoneyEntry = {
+      ...entry,
+      a: Number(entry.a) || 0,
+      d: (entry.d || todayKey).trim(),
+      n: (entry.n || '').trim(),
+      id: Date.now() + Math.floor(Math.random() * 1000),
+    };
+    if (!Number.isFinite(cleanEntry.a) || cleanEntry.a <= 0) {
+      return { ok: false, error: 'कृपया सही रकम (₹) दर्ज करें' };
+    }
     if (isCloudActive && shop) {
-      if (isCloudStaff) {
-        if (
-          isStaffSystemLocked ||
-          isDateLockedForShop(shop, entry.d, todayKey, nowHHMM)
-        ) {
-          return;
-        }
-        const nextSelfMoney = [
-          ...(currentAccount.selfMoney || []),
-          { ...entry, id: Date.now() },
-        ];
-        void saveStaffSelfData(shop.shopId, currentAccount.id, {
-          selfMoney: nextSelfMoney,
-        });
-        return;
+      if (!currentAccount?.id || currentAccount.id === 'cloud_loading') {
+        return {
+          ok: false,
+          error: 'अकाउंट लोड हो रहा है, कृपया कुछ सेकंड बाद फिर कोशिश करें',
+        };
       }
-      if (!effectivePermissions.canManageMoney) return;
-      const nextMoney = [
-        ...(currentAccount.money || []),
-        { ...entry, id: Date.now() },
-      ];
-      void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
+      if (isCloudStaff) {
+        if (isStaffSystemLocked) {
+          return {
+            ok: false,
+            error: '🔒 डेटा मिसमैच के कारण अभी एंट्री लॉक है',
+          };
+        }
+        if (isDateLockedForShop(shop, cleanEntry.d, todayKey, nowHHMM)) {
+          return {
+            ok: false,
+            error: '🔒 यह तारीख़ लॉक है — मालिक से संपर्क करें',
+          };
+        }
+        const prevSelfMoney = currentAccount.selfMoney || [];
+        const nextSelfMoney = [...prevSelfMoney, cleanEntry];
+        const targetId = currentAccount.id;
+        setShopAccounts((prev) =>
+          prev.map((a) =>
+            a.id === targetId ? { ...a, selfMoney: nextSelfMoney } : a
+          )
+        );
+        void saveStaffSelfData(shop.shopId, targetId, {
+          selfMoney: nextSelfMoney,
+        }).catch((err) => {
+          console.error('Failed to save staff ledger entry:', err);
+          setShopAccounts((prev) =>
+            prev.map((a) =>
+              a.id === targetId ? { ...a, selfMoney: prevSelfMoney } : a
+            )
+          );
+        });
+        return { ok: true };
+      }
+      if (!effectivePermissions.canManageMoney) {
+        return { ok: false, error: '🔒 आपको लेन-देन जोड़ने की अनुमति नहीं है' };
+      }
+      const prevMoney = currentAccount.money || [];
+      const nextMoney = [...prevMoney, cleanEntry];
+      const targetId = currentAccount.id;
+      setShopAccounts((prev) =>
+        prev.map((a) => (a.id === targetId ? { ...a, money: nextMoney } : a))
+      );
+      void saveOwnerStaffPatch(shop.shopId, targetId, {
         money: nextMoney,
+      }).catch((err) => {
+        console.error('Failed to save owner ledger entry:', err);
+        setShopAccounts((prev) =>
+          prev.map((a) => (a.id === targetId ? { ...a, money: prevMoney } : a))
+        );
       });
-      return;
+      return { ok: true };
     }
     updateCurrentAccount((acct) => ({
       ...acct,
-      money: [...(acct.money || []), { ...entry, id: Date.now() }],
+      money: [...(acct.money || []), cleanEntry],
     }));
+    return { ok: true };
   };
 
   const handleDeleteLedgerEntry = (id: number) => {
     if (isCloudActive && shop) {
       if (isCloudStaff) {
         if (isStaffSystemLocked) return;
-        const target = (currentAccount.selfMoney || []).find(
-          (m) => m.id === id
-        );
+        const prevSelfMoney = currentAccount.selfMoney || [];
+        const target = prevSelfMoney.find((m) => m.id === id);
         if (
           !target ||
           isDateLockedForShop(shop, target.d, todayKey, nowHHMM)
         ) {
           return;
         }
-        const nextSelfMoney = (currentAccount.selfMoney || []).filter(
-          (m) => m.id !== id
+        const nextSelfMoney = prevSelfMoney.filter((m) => m.id !== id);
+        const targetId = currentAccount.id;
+        setShopAccounts((prev) =>
+          prev.map((a) =>
+            a.id === targetId ? { ...a, selfMoney: nextSelfMoney } : a
+          )
         );
-        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+        void saveStaffSelfData(shop.shopId, targetId, {
           selfMoney: nextSelfMoney,
+        }).catch((err) => {
+          console.error('Failed to delete staff ledger entry:', err);
+          setShopAccounts((prev) =>
+            prev.map((a) =>
+              a.id === targetId ? { ...a, selfMoney: prevSelfMoney } : a
+            )
+          );
         });
         return;
       }
       if (!effectivePermissions.canManageMoney) return;
-      const nextMoney = currentAccount.money.filter((m) => m.id !== id);
-      void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
+      const prevMoney = currentAccount.money || [];
+      const nextMoney = prevMoney.filter((m) => m.id !== id);
+      const targetId = currentAccount.id;
+      setShopAccounts((prev) =>
+        prev.map((a) => (a.id === targetId ? { ...a, money: nextMoney } : a))
+      );
+      void saveOwnerStaffPatch(shop.shopId, targetId, {
         money: nextMoney,
+      }).catch((err) => {
+        console.error('Failed to delete owner ledger entry:', err);
+        setShopAccounts((prev) =>
+          prev.map((a) => (a.id === targetId ? { ...a, money: prevMoney } : a))
+        );
       });
       return;
     }
     updateCurrentAccount((acct) => ({
       ...acct,
-      money: acct.money.filter((m) => m.id !== id),
+      money: (acct.money || []).filter((m) => m.id !== id),
     }));
   };
 
@@ -2481,7 +2591,7 @@ export default function App() {
       ) : (
         <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <div className="border-b border-indigo-200/80 bg-indigo-50/90 dark:border-indigo-900/80 dark:bg-indigo-950/60">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-1.5 text-xs sm:px-6">
+        <div className="mx-auto flex max-w-lg items-center justify-between gap-3 px-4 py-1.5 text-xs">
           <span className="truncate font-medium text-indigo-950 dark:text-indigo-200">
             पुराना Owner/Shop डिज़ाइन
           </span>
@@ -2494,41 +2604,13 @@ export default function App() {
           </button>
         </div>
       </div>
-      {/* Top Bar (3-zone contract on desktop, compact non-sticky on mobile to keep mobile sticky height well under 15%) */}
-      <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 md:sticky md:top-0 md:z-30">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6 md:gap-8">
+      {/* Mobile-Only Top Bar (Desktop mode off) */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-2 px-3">
           {/* Zone 1: Brand Wordmark */}
-          <span className="whitespace-nowrap shrink-0 text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-white">
+          <span className="whitespace-nowrap shrink-0 text-base font-bold tracking-tight text-slate-900 dark:text-white">
             Attendance
           </span>
-
-          {/* Zone 2: Clean Desktop Section Links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
-            <a
-              href="#calendar-section"
-              className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white"
-            >
-              हाज़िरी कैलेंडर
-            </a>
-            <a
-              href="#hisab-section"
-              className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white"
-            >
-              सैलरी हिसाब
-            </a>
-            <a
-              href="#ledger-section"
-              className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white"
-            >
-              लेन-देन
-            </a>
-            <a
-              href="#backup-section"
-              className="whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white"
-            >
-              Backup
-            </a>
-          </nav>
 
           {/* Zone 3: Top-Right Account Pill, Add Staff, Share/Download & Day/Night */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -2785,8 +2867,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-4 pt-4 pb-24 sm:px-6 md:py-6">
+      {/* Main Content (Mobile-only layout, Desktop mode off) */}
+      <main className="mx-auto max-w-lg px-4 pt-4 pb-24">
         <PWAInstallBanner />
         {!isCloudActive && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -3008,14 +3090,12 @@ export default function App() {
           />
         )}
 
-        {/* Desktop 2-Column Workspace / Mobile Tabbed Workspace */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-          {/* Left Column: Attendance Calendar */}
+        {/* Mobile-Only Tabbed Workspace (Desktop mode off) */}
+        <div className="grid grid-cols-1 gap-5">
+          {/* Attendance Calendar */}
           <div
             id="calendar-section"
-            className={`lg:col-span-7 ${
-              mobileTab === 'calendar' ? 'block' : 'hidden lg:block'
-            }`}
+            className={mobileTab === 'calendar' ? 'block' : 'hidden'}
           >
             <CalendarCard
               account={displayAccount}
@@ -3050,14 +3130,16 @@ export default function App() {
             />
           </div>
 
-          {/* Right Column: Hisab, Ledger, Backup */}
-          <div className="space-y-5 lg:col-span-5">
+          {/* Hisab, Ledger, Backup */}
+          <div className="space-y-5">
             <div
               id="hisab-section"
-              className={mobileTab === 'hisab' ? 'block' : 'hidden lg:block'}
+              className={mobileTab === 'hisab' ? 'block' : 'hidden'}
             >
               <HisabCard
                 account={displayAccount}
+                year={year}
+                monthIndex={monthIndex}
                 upToDate={effectiveUpToDate}
                 monthStart={monthStart}
                 monthEnd={monthEnd}
@@ -3092,16 +3174,16 @@ export default function App() {
                 onChangeSalaryRule={handleChangeSalaryRule}
                 onShareLedger={() => setLedgerShareOpen(true)}
                 onOpenLoanAccount={() => setLoanModalOpen(true)}
+                onJumpToMonthYear={handleJumpToMonthYear}
               />
             </div>
 
             <div
               id="ledger-section"
-              className={
-                mobileTab === 'hisab' ? 'space-y-4' : 'hidden space-y-4 lg:block'
-              }
+              className={mobileTab === 'hisab' ? 'space-y-4' : 'hidden space-y-4'}
             >
               <LedgerCard
+                account={displayAccount}
                 entries={calculation.monthMoney}
                 defaultDate={effectiveUpToDate}
                 readOnlyFinance={
@@ -3170,7 +3252,7 @@ export default function App() {
 
             <div
               id="backup-section"
-              className={mobileTab === 'backup' ? 'block' : 'hidden lg:block'}
+              className={mobileTab === 'backup' ? 'block' : 'hidden'}
             >
               <BackupCard
                 rootState={root}
@@ -3243,12 +3325,12 @@ export default function App() {
         </footer>
       </main>
 
-      {/* Mobile Bottom Navigation Bar (56px height, <15% viewport cap) */}
+      {/* Always-On Mobile Bottom Navigation Bar (Desktop mode off) */}
       <nav
         aria-label="मुख्य नेविगेशन"
-        className="fixed inset-x-0 bottom-0 z-30 select-none border-t border-slate-200 bg-white/95 backdrop-blur-md pb-safe lg:hidden dark:border-slate-800 dark:bg-slate-900/95"
+        className="fixed inset-x-0 bottom-0 z-30 select-none border-t border-slate-200 bg-white/95 backdrop-blur-md pb-safe dark:border-slate-800 dark:bg-slate-900/95"
       >
-        <div className="grid h-14 grid-cols-4">
+        <div className="mx-auto grid h-14 max-w-lg grid-cols-4">
           <button
             type="button"
             onClick={() => setMobileTab('calendar')}

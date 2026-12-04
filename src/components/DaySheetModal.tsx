@@ -25,6 +25,7 @@ import {
   formatDisplayDate,
   getEffectiveStatus,
   getHolidayName,
+  getMoneyNotesForDate,
   getMoneySumForDate,
 } from '../utils/hazri';
 
@@ -193,7 +194,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
     const entry = isStaffMode
       ? account.selfDays?.[dateKey] || account.days[dateKey]
       : account.days[dateKey];
-    setNote(entry?.n || '');
+    setNote(entry?.n || getMoneyNotesForDate(account, dateKey) || '');
     const adv = getMoneySumForDate(account, dateKey, 'adv');
     const pay = getMoneySumForDate(account, dateKey, 'pay');
     setAdvance(adv ? String(adv) : '');
@@ -581,7 +582,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="नोट (optional)"
+                  placeholder="क्यों लिया / नोट (जैसे rent, घर खर्च, चाय)"
                   className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>

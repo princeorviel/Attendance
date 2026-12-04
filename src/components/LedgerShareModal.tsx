@@ -18,6 +18,7 @@ import {
   calculateMonthSummary,
   formatDisplayDate,
   formatRs,
+  getMoneyEntryNote,
   getMoneyTypeLabel,
   makeDateKey,
   makeYearMonthKey,
@@ -520,8 +521,8 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                             >
                               {getMoneyTypeLabel(m.t)}
                             </td>
-                            <td className="p-1.5 text-slate-500">
-                              {m.n || '—'}
+                            <td className="p-1.5 text-slate-600">
+                              {getMoneyEntryNote(account, m) || '—'}
                             </td>
                             <td className="p-1.5 text-right font-mono-num font-semibold">
                               {formatRs(m.a)}

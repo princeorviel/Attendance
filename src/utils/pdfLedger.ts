@@ -6,6 +6,7 @@ import {
   formatDisplayDate,
   formatRs,
   getEffectiveStatus,
+  getMoneyEntryNote,
   getMoneyTypeLabel,
   makeDateKey,
   makeYearMonthKey,
@@ -568,7 +569,7 @@ export function generateLedgerPdfBlob(
         ctx.fillStyle = '#475569';
         ctx.font = `500 18px ${fontStack}`;
         ctx.fillText(
-          truncateText(ctx, m.n || '—', CONTENT_W - 600),
+          truncateText(ctx, getMoneyEntryNote(account, m) || '—', CONTENT_W - 600),
           MARGIN_X + 410,
           y + 28
         );
@@ -772,7 +773,7 @@ export function generateLedgerPdfBlob(
         ctx.fillStyle = '#475569';
         ctx.font = `500 18px ${fontStack}`;
         ctx.fillText(
-          truncateText(ctx, m.n || '—', CONTENT_W - 600),
+          truncateText(ctx, getMoneyEntryNote(account, m) || '—', CONTENT_W - 600),
           MARGIN_X + 410,
           y + 28
         );

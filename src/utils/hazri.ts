@@ -571,13 +571,8 @@ export function calculateLoanSummary(
 export const DEFAULT_SALARY_RULE_STORAGE_KEY =
   'meri_hazri_default_salary_rule_v1';
 
-export const NEW_INSTALL_DEFAULT_SALARY_RULE: SalaryRule = {
-  basis: 'calendar_days',
-};
-
-export const LEGACY_DEFAULT_SALARY_RULE: SalaryRule = {
-  basis: 'working_days',
-};
+export const SALARY_RULE_MIGRATION_26_KEY =
+  'meri_hazri_salary_rule_migrated_26_v2';
 
 export function buildFixedDaysSalaryRule(rawDays: number): SalaryRule {
   const days = Math.max(1, Math.min(31, Math.round(rawDays)));
@@ -587,8 +582,136 @@ export function buildFixedDaysSalaryRule(rawDays: number): SalaryRule {
     customDays: days,
     sundayPaid: isFullMonthStyle,
     holidayPaid: true,
-    deductAbsentOnly: isFullMonthStyle,
+    deductAbsentOnly: true,
   };
+}
+
+export const DEFAULT_26_SALARY_RULE: SalaryRule = buildFixedDaysSalaryRule(26);
+
+export const NEW_INSTALL_DEFAULT_SALARY_RULE: SalaryRule =
+  DEFAULT_26_SALARY_RULE;
+
+export const LEGACY_DEFAULT_SALARY_RULE: SalaryRule = DEFAULT_26_SALARY_RULE;
+
+export function isLegacyDefaultRuleFor26Migration(
+  rule?: SalaryRule | null
+): boolean {
+  if (!rule) return true;
+  const clean = sanitizeSalaryRule(rule, DEFAULT_26_SALARY_RULE);
+  if (clean.basis === 'working_days') return true;
+  if (clean.basis === 'custom_days' && !clean.customDailyRate) {
+    if (clean.customDays === 25) return true;
+    if (clean.customDays === 26 && !clean.deductAbsentOnly) return true;
+  }
+  return false;
+}
+
+export function isLegacySalMapFor26Migration(
+  sal?: Record<string, number>
+): boolean {
+  if (!sal) return false;
+  const code = sal[SAL_RULE_BASIS_KEY];
+  if (code === 0) return true;
+  if (code === 3 && !sal[SAL_RULE_RATE_KEY]) {
+    if (sal[SAL_RULE_DAYS_KEY] === 25) return true;
+    if (sal[SAL_RULE_DAYS_KEY] === 26 && sal[SAL_RULE_DEDUCT_MODE_KEY] !== 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export const FRESH_START_MIN_YM = '2026-11';
+export const FRESH_START_MIN_DATE = '2026-11-01';
+
+export function hasRecordsBeforeFreshStart(
+  account: Account,
+  minYm = FRESH_START_MIN_YM
+): boolean {
+  const minDate = `${minYm}-01`;
+  if (
+    Object.keys(account.days || {}).some(
+      (k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && k < minDate
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.keys(account.selfDays || {}).some(
+      (k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && k < minDate
+    )
+  ) {
+    return true;
+  }
+  if (
+    (account.money || []).some((m) => {
+      const ym = m.t === 'loan_emi' && m.ym ? m.ym : (m.d || '').slice(0, 7);
+      return /^\d{4}-\d{2}$/.test(ym) && ym < minYm;
+    })
+  ) {
+    return true;
+  }
+  if (
+    (account.selfMoney || []).some((m) => {
+      const ym = m.t === 'loan_emi' && m.ym ? m.ym : (m.d || '').slice(0, 7);
+      return /^\d{4}-\d{2}$/.test(ym) && ym < minYm;
+    })
+  ) {
+    return true;
+  }
+  if (
+    Object.keys(account.sal || {}).some(
+      (k) => /^\d{4}-\d{2}$/.test(k) && k < minYm
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.keys(account.selfSal || {}).some(
+      (k) => /^\d{4}-\d{2}$/.test(k) && k < minYm
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function pruneDaysBeforeDate(
+  days: Account['days'] | undefined,
+  minDate = FRESH_START_MIN_DATE
+): Account['days'] {
+  const next: Account['days'] = {};
+  if (!days) return next;
+  for (const [k, v] of Object.entries(days)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k < minDate) continue;
+    next[k] = v;
+  }
+  return next;
+}
+
+export function pruneMoneyBeforeYM(
+  money: MoneyEntry[] | undefined,
+  minYm = FRESH_START_MIN_YM
+): MoneyEntry[] {
+  if (!Array.isArray(money)) return [];
+  return money.filter((m) => {
+    const ym = m.t === 'loan_emi' && m.ym ? m.ym : (m.d || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym) && ym < minYm) return false;
+    return true;
+  });
+}
+
+export function pruneSalBeforeYM(
+  sal: Record<string, number> | undefined,
+  minYm = FRESH_START_MIN_YM
+): Record<string, number> {
+  const next: Record<string, number> = {};
+  if (!sal) return next;
+  for (const [k, v] of Object.entries(sal)) {
+    if (/^\d{4}-\d{2}$/.test(k) && k < minYm) continue;
+    next[k] = v;
+  }
+  return next;
 }
 
 export function sanitizeSalaryRule(
@@ -633,43 +756,44 @@ export function sanitizeSalaryRule(
   return { ...fallback };
 }
 
-function hasPriorInstalledAppData(): boolean {
-  try {
-    return Boolean(
-      localStorage.getItem(STORAGE_KEY) ||
-        localStorage.getItem(THEME_KEY) ||
-        localStorage.getItem('meri_hazri_staff_prefs_v1') ||
-        localStorage.getItem('meri_hazri_ui_mode')
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function initOrLoadDefaultSalaryRule(
   existingRootRule?: SalaryRule
 ): SalaryRule {
   try {
+    const alreadyMigrated =
+      localStorage.getItem(SALARY_RULE_MIGRATION_26_KEY) === '1';
     const raw = localStorage.getItem(DEFAULT_SALARY_RULE_STORAGE_KEY);
     if (raw) {
-      return sanitizeSalaryRule(
+      const parsed = sanitizeSalaryRule(
         JSON.parse(raw),
-        NEW_INSTALL_DEFAULT_SALARY_RULE
+        DEFAULT_26_SALARY_RULE
       );
+      if (!alreadyMigrated) {
+        localStorage.setItem(SALARY_RULE_MIGRATION_26_KEY, '1');
+        if (isLegacyDefaultRuleFor26Migration(parsed)) {
+          return saveDefaultSalaryRule(DEFAULT_26_SALARY_RULE);
+        }
+      }
+      return parsed;
     }
-    if (existingRootRule) {
+    if (!alreadyMigrated) {
+      localStorage.setItem(SALARY_RULE_MIGRATION_26_KEY, '1');
+    }
+    if (
+      existingRootRule &&
+      !isLegacyDefaultRuleFor26Migration(existingRootRule)
+    ) {
       return saveDefaultSalaryRule(existingRootRule);
     }
-    // Preserve legacy working_days default for already-installed apps that
-    // have not explicitly picked a default yet; new installs default to 28-31 calendar days.
-    const initialRule = hasPriorInstalledAppData()
-      ? LEGACY_DEFAULT_SALARY_RULE
-      : NEW_INSTALL_DEFAULT_SALARY_RULE;
-    return saveDefaultSalaryRule(initialRule);
+    return saveDefaultSalaryRule(DEFAULT_26_SALARY_RULE);
   } catch {
-    return existingRootRule
-      ? sanitizeSalaryRule(existingRootRule, NEW_INSTALL_DEFAULT_SALARY_RULE)
-      : { ...NEW_INSTALL_DEFAULT_SALARY_RULE };
+    if (
+      existingRootRule &&
+      !isLegacyDefaultRuleFor26Migration(existingRootRule)
+    ) {
+      return sanitizeSalaryRule(existingRootRule, DEFAULT_26_SALARY_RULE);
+    }
+    return { ...DEFAULT_26_SALARY_RULE };
   }
 }
 
@@ -726,7 +850,7 @@ export function formatSalaryRuleLabel(
   if (clean.customDays) {
     return `फिक्स ${clean.customDays} दिन (÷${clean.customDays})`;
   }
-  return 'महीने के पूरे दिन (28–31)';
+  return 'फिक्स 26 दिन (÷26)';
 }
 
 export function getAccountSalaryRule(
@@ -967,8 +1091,11 @@ function calculateSingleMonthRaw(
       const custom = Math.max(1, Math.min(31, Math.round(rule.customDays || daysInMonth)));
       divisorDays = custom;
       const rawBase = sundayPaid ? calendarDaysUpToDate : workingDaysUpToDate;
-      baseDaysUpToDate =
-        upToDate >= monthEndKey ? custom : Math.min(rawBase, custom);
+      baseDaysUpToDate = deductAbsentOnly
+        ? upToDate >= monthEndKey
+          ? custom
+          : Math.min(rawBase, custom)
+        : rawBase;
       perDayRate = salary && divisorDays ? salary / divisorDays : 0;
     }
 
@@ -1041,15 +1168,24 @@ export function calculateMonthSummary(
   const activePriorYMSet = new Set<string>();
   for (const k of Object.keys(account.days)) {
     const ym = k.slice(0, 7);
-    if (/^\d{4}-\d{2}$/.test(ym) && ym < targetYM) activePriorYMSet.add(ym);
+    if (/^\d{4}-\d{2}$/.test(ym) && ym >= FRESH_START_MIN_YM && ym < targetYM) {
+      activePriorYMSet.add(ym);
+    }
   }
   for (const m of account.money) {
     if (m.t === 'loan_add' || m.t === 'loan_repay') continue;
     const ym = m.t === 'loan_emi' && m.ym ? m.ym : m.d.slice(0, 7);
-    if (/^\d{4}-\d{2}$/.test(ym) && ym < targetYM) activePriorYMSet.add(ym);
+    if (/^\d{4}-\d{2}$/.test(ym) && ym >= FRESH_START_MIN_YM && ym < targetYM) {
+      activePriorYMSet.add(ym);
+    }
   }
   for (const [ym, val] of Object.entries(account.sal)) {
-    if (/^\d{4}-\d{2}$/.test(ym) && ym < targetYM && val > 0) {
+    if (
+      /^\d{4}-\d{2}$/.test(ym) &&
+      ym >= FRESH_START_MIN_YM &&
+      ym < targetYM &&
+      val > 0
+    ) {
       activePriorYMSet.add(ym);
     }
   }

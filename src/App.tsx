@@ -81,6 +81,7 @@ import {
 } from './utils/cryptoVault';
 import { WelcomeSetupModal } from './components/WelcomeSetupModal';
 import {
+  DEFAULT_26_SALARY_RULE,
   DEFAULT_SALARY_RULE_STORAGE_KEY,
   SAL_LOAN_DEFAULT_EMI_KEY,
   STORAGE_KEY,
@@ -91,12 +92,18 @@ import {
   formatTimeShort,
   getFallbackRoot,
   getLiveStories,
+  hasRecordsBeforeFreshStart,
   initOrLoadDefaultSalaryRule,
+  isLegacyDefaultRuleFor26Migration,
+  isLegacySalMapFor26Migration,
   isRegularMoneyEntry,
   isValidMobileNumber,
   loadRootAsync,
   makeDateKey,
   normalizeMobileNumber,
+  pruneDaysBeforeDate,
+  pruneMoneyBeforeYM,
+  pruneSalBeforeYM,
   resolveEffectivePermissions,
   sanitizeSalaryRule,
   saveDefaultSalaryRule,
@@ -417,18 +424,53 @@ export default function App() {
     }
   }, []);
 
-  // Initial E2EE storage unseal
+  // Initial E2EE storage unseal + one-time migration of legacy working_days / 25-day default to salary/26
   useEffect(() => {
     let active = true;
     void loadRootAsync().then((loaded) => {
       if (!active) return;
       let resolvedDefault = defaultSalaryRule;
-      if (!hadDeviceDefaultOnBootRef.current && loaded.defaultSalaryRule) {
+      if (
+        !hadDeviceDefaultOnBootRef.current &&
+        loaded.defaultSalaryRule &&
+        !isLegacyDefaultRuleFor26Migration(loaded.defaultSalaryRule)
+      ) {
         resolvedDefault = saveDefaultSalaryRule(loaded.defaultSalaryRule);
         setDefaultSalaryRule(resolvedDefault);
       }
+
+      let migratedAccts = loaded.accts;
+      try {
+        const acctsMigKey = 'meri_hazri_accts_migrated_26_v2';
+        if (localStorage.getItem(acctsMigKey) !== '1') {
+          localStorage.setItem(acctsMigKey, '1');
+          migratedAccts = migratedAccts.map((a) =>
+            isLegacySalMapFor26Migration(a.sal)
+              ? { ...a, sal: applySalaryRuleToSalMap(a.sal, DEFAULT_26_SALARY_RULE) }
+              : a
+          );
+        }
+        const freshNovKey = 'meri_hazri_fresh_start_2026_11_v1';
+        if (localStorage.getItem(freshNovKey) !== '1') {
+          localStorage.setItem(freshNovKey, '1');
+          migratedAccts = migratedAccts.map((a) =>
+            hasRecordsBeforeFreshStart(a)
+              ? {
+                  ...a,
+                  days: pruneDaysBeforeDate(a.days),
+                  money: pruneMoneyBeforeYM(a.money),
+                  sal: pruneSalBeforeYM(a.sal),
+                }
+              : a
+          );
+        }
+      } catch {
+        // ignore storage errors
+      }
+
       setRoot({
         ...loaded,
+        accts: migratedAccts,
         defaultSalaryRule: resolvedDefault,
       });
       setHydrated(true);
@@ -730,6 +772,128 @@ export default function App() {
       window.removeEventListener('focus', tick);
     };
   }, []);
+
+  // One-time cloud migration: upgrade existing Firestore accounts still on old working_days / 25-day default to salary/26
+  useEffect(() => {
+    if (!isCloudActive || !shop || shopAccounts.length === 0) return;
+
+    if (!isCloudStaff && effectivePermissions.canEditSalary) {
+      const migKey = `meri_hazri_cloud_migrated_26_v2_${shop.shopId}`;
+      try {
+        if (localStorage.getItem(migKey) === '1') return;
+        localStorage.setItem(migKey, '1');
+      } catch {
+        return;
+      }
+      shopAccounts.forEach((a) => {
+        const salNeeds = isLegacySalMapFor26Migration(a.sal);
+        const selfSalNeeds = isLegacySalMapFor26Migration(a.selfSal);
+        if (!salNeeds && !selfSalNeeds) return;
+        const patch: { sal?: Account['sal']; selfSal?: Record<string, number> } = {};
+        if (salNeeds) {
+          patch.sal = applySalaryRuleToSalMap(a.sal, DEFAULT_26_SALARY_RULE);
+        }
+        if (selfSalNeeds && a.selfSal) {
+          patch.selfSal = applySalaryRuleToSalMap(a.selfSal, DEFAULT_26_SALARY_RULE);
+        }
+        void saveOwnerStaffPatch(shop.shopId, a.id, patch);
+      });
+      return;
+    }
+
+    if (
+      isCloudStaff &&
+      currentAccount &&
+      currentAccount.id !== 'cloud_loading' &&
+      isLegacySalMapFor26Migration(currentAccount.selfSal)
+    ) {
+      const staffMigKey = `meri_hazri_cloud_staff_migrated_26_v2_${shop.shopId}_${currentAccount.id}`;
+      try {
+        if (localStorage.getItem(staffMigKey) === '1') return;
+        localStorage.setItem(staffMigKey, '1');
+      } catch {
+        return;
+      }
+      const nextSelfSal = applySalaryRuleToSalMap(
+        currentAccount.selfSal || {},
+        DEFAULT_26_SALARY_RULE
+      );
+      void saveStaffSelfData(shop.shopId, currentAccount.id, {
+        selfSal: nextSelfSal,
+      });
+    }
+  }, [
+    isCloudActive,
+    shop,
+    isCloudStaff,
+    effectivePermissions.canEditSalary,
+    shopAccounts,
+    currentAccount,
+  ]);
+
+  // One-time cloud fresh-start cleanup from November 2026 (removes stray pre-Nov 2026 April/May test entries)
+  useEffect(() => {
+    if (!isCloudActive || !shop || shopAccounts.length === 0) return;
+
+    if (!isCloudStaff && effectivePermissions.canEditSalary) {
+      const freshCloudKey = `meri_hazri_cloud_fresh_2026_11_v1_${shop.shopId}`;
+      try {
+        if (localStorage.getItem(freshCloudKey) === '1') return;
+        localStorage.setItem(freshCloudKey, '1');
+      } catch {
+        return;
+      }
+      shopAccounts.forEach((a) => {
+        if (!hasRecordsBeforeFreshStart(a)) return;
+        void saveOwnerStaffPatch(shop.shopId, a.id, {
+          days: pruneDaysBeforeDate(a.days),
+          selfDays: pruneDaysBeforeDate(a.selfDays),
+          money: pruneMoneyBeforeYM(a.money),
+          selfMoney: pruneMoneyBeforeYM(a.selfMoney),
+          sal: pruneSalBeforeYM(a.sal),
+          selfSal: pruneSalBeforeYM(a.selfSal),
+        });
+      });
+      return;
+    }
+
+    if (
+      isCloudStaff &&
+      currentAccount &&
+      currentAccount.id !== 'cloud_loading'
+    ) {
+      const staffFreshKey = `meri_hazri_cloud_staff_fresh_2026_11_v1_${shop.shopId}_${currentAccount.id}`;
+      try {
+        if (localStorage.getItem(staffFreshKey) === '1') return;
+        localStorage.setItem(staffFreshKey, '1');
+      } catch {
+        return;
+      }
+      const nextSelfDays = pruneDaysBeforeDate(currentAccount.selfDays);
+      const nextSelfMoney = pruneMoneyBeforeYM(currentAccount.selfMoney);
+      const nextSelfSal = pruneSalBeforeYM(currentAccount.selfSal);
+      const changed =
+        Object.keys(nextSelfDays).length !==
+          Object.keys(currentAccount.selfDays || {}).length ||
+        nextSelfMoney.length !== (currentAccount.selfMoney || []).length ||
+        Object.keys(nextSelfSal).length !==
+          Object.keys(currentAccount.selfSal || {}).length;
+      if (changed) {
+        void saveStaffSelfData(shop.shopId, currentAccount.id, {
+          selfDays: nextSelfDays,
+          selfMoney: nextSelfMoney,
+          selfSal: nextSelfSal,
+        });
+      }
+    }
+  }, [
+    isCloudActive,
+    shop,
+    isCloudStaff,
+    effectivePermissions.canEditSalary,
+    shopAccounts,
+    currentAccount,
+  ]);
 
   const currentAccountMismatches = useMemo<DataMismatchItem[]>(() => {
     if (!isCloudActive || !shop) return [];
@@ -2394,13 +2558,17 @@ export default function App() {
     salary,
     workplace,
     phone,
+    defaultSalaryRule: selectedRule,
   }: {
     userType: UserAccountType;
     name: string;
     salary: number;
     workplace: string;
     phone: string;
+    defaultSalaryRule: SalaryRule;
   }) => {
+    const savedRule = saveDefaultSalaryRule(selectedRule || DEFAULT_26_SALARY_RULE);
+    setDefaultSalaryRule(savedRule);
     const trimmedName = name.trim();
     const cleanPhone = normalizeMobileNumber(phone);
     if (trimmedName) {
@@ -2422,6 +2590,7 @@ export default function App() {
         return {
           ...prev,
           userType,
+          defaultSalaryRule: savedRule,
           activeShopId: isShopkeeper ? initialShopId : undefined,
           shops: nextShops,
           accts: prev.accts.map((a, idx) =>
@@ -2432,10 +2601,12 @@ export default function App() {
                   ph: cleanPhone || a.ph || '',
                   roleLabel: isShopkeeper ? 'owner' : 'staff',
                   shopId: isShopkeeper ? initialShopId : undefined,
-                  sal:
+                  sal: applySalaryRuleToSalMap(
                     !isShopkeeper && salary > 0
                       ? { ...a.sal, [mKey]: salary }
                       : a.sal,
+                    savedRule
+                  ),
                 }
               : a
           ),

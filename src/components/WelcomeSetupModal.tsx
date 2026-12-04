@@ -34,8 +34,8 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   const [salary, setSalary] = useState('');
   const [workplace, setWorkplace] = useState('');
   const [phone, setPhone] = useState('');
-  const [ruleChoice, setRuleChoice] = useState<WelcomeRuleChoice>('working_days');
-  const [customDays, setCustomDays] = useState('30');
+  const [ruleChoice, setRuleChoice] = useState<WelcomeRuleChoice>('fixed_26');
+  const [customDays, setCustomDays] = useState('26');
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!isOpen) return null;
@@ -283,10 +283,10 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
             <div className="mt-2 grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { id: 'working_days', label: 'रविवार छोड़कर' },
+                  { id: 'fixed_26', label: '26 दिन (Default)' },
                   { id: 'calendar_days', label: 'पूरे दिन (28–31)' },
+                  { id: 'working_days', label: 'रविवार छोड़कर' },
                   { id: 'fixed_30', label: '30 दिन' },
-                  { id: 'fixed_26', label: '26 दिन' },
                   { id: 'custom', label: 'अन्य दिन' },
                 ] as const
               ).map((opt) => (

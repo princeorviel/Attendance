@@ -665,7 +665,47 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                     </div>
                   </label>
 
-                  {/* Option 1 (Primary Default for new installs): Auto 28 / 29 / 30 / 31 calendar month days */}
+                  {/* Option 1 (Primary Default for all months): Fixed 26 Days (salary ÷ 26) */}
+                  <button
+                    type="button"
+                    onClick={() => applyRule(buildFixedDaysSalaryRule(26))}
+                    className={`flex w-full items-start justify-between gap-3 rounded-xl border p-3 text-left transition-colors ${
+                      salaryBasis === 'custom_days' &&
+                      salaryRule.customDays === 26 &&
+                      !salaryRule.customDailyRate
+                        ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-500 dark:bg-indigo-950/40'
+                        : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
+                        <span>फिक्स 26 दिन (सैलरी ÷ 26 · सभी महीने)</span>
+                        {areSalaryRulesEqual(
+                          effectiveDefaultRule,
+                          buildFixedDaysSalaryRule(26)
+                        ) && (
+                          <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                            आपका Default
+                          </span>
+                        )}
+                        {salaryBasis === 'custom_days' &&
+                          salaryRule.customDays === 26 &&
+                          !salaryRule.customDailyRate && (
+                            <Check className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        कुल 26 दिन (सैलरी ÷ 26) · सिर्फ़ Absent / Unpaid Leave / Half कटेंगे
+                      </p>
+                    </div>
+                    {salary > 0 && (
+                      <span className="font-mono-num shrink-0 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                        {formatRs(salary / 26)}/दिन
+                      </span>
+                    )}
+                  </button>
+
+                  {/* Option 2: Auto 28 / 29 / 30 / 31 calendar month days */}
                   <button
                     type="button"
                     onClick={() => applyRule({ basis: 'calendar_days' })}
@@ -700,7 +740,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                     )}
                   </button>
 
-                  {/* Option 2: Working days (Excluding Sundays) */}
+                  {/* Option 3: Working days (Excluding Sundays) */}
                   <button
                     type="button"
                     onClick={() => applyRule({ basis: 'working_days' })}

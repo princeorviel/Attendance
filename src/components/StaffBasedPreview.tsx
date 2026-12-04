@@ -56,6 +56,7 @@ import {
   MonthCalculation,
   STATUS_META,
   WEEKDAYS,
+  composeMoneyNote,
   formatDisplayDate,
   formatRs,
   getEffectiveStatus,
@@ -64,6 +65,7 @@ import {
   getMoneyEntryNote,
   hasMoneyOnDate,
   makeDateKey,
+  parseMoneyNote,
 } from '../utils/hazri';
 
 type StaffTab = 'duty' | 'salary' | 'ledger' | 'profile';
@@ -298,12 +300,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   // Inline quick drawers & feedback
   const [showLeaveQuick, setShowLeaveQuick] = useState(false);
   const [showAdvanceQuick, setShowAdvanceQuick] = useState(false);
-  const [customAdvInput, setCustomAdvInput] = useState('');
-  const [customAdvNote, setCustomAdvNote] = useState('');
-  const [showQuickMoneyForm, setShowQuickMoneyForm] = useState(false);
+  const [todayAdvAmt, setTodayAdvAmt] = useState('');
+  const [todayAdvFrom, setTodayAdvFrom] = useState('');
+  const [todayAdvReason, setTodayAdvReason] = useState('');
+
+  const [ledgerFormOpen, setLedgerFormOpen] = useState(false);
+  const [ledgerFilter, setLedgerFilter] = useState<'all' | 'adv' | 'pay'>('all');
   const [quickMoneyType, setQuickMoneyType] = useState<'adv' | 'pay'>('adv');
   const [quickMoneyAmt, setQuickMoneyAmt] = useState('');
   const [quickMoneyDate, setQuickMoneyDate] = useState(todayKey);
+  const [quickMoneyFrom, setQuickMoneyFrom] = useState('');
   const [quickMoneyNote, setQuickMoneyNote] = useState('');
   const [ledgerFeedback, setLedgerFeedback] = useState<{
     type: 'error' | 'success';
@@ -347,15 +353,29 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const [copiedSlip, setCopiedSlip] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Pull-to-refresh state (resets month, hisab date, and open panels back to current)
+  // Pull-to-refresh state (fast & reliable across all 4 tabs: Duty, Salary, Ledger, Profile)
   type PullPhase = 'idle' | 'pulling' | 'ready' | 'refreshing';
   const [pullPhase, setPullPhase] = useState<PullPhase>('idle');
+  const pullPhaseRef = useRef<PullPhase>('idle');
   const pullStartRef = useRef<{ x: number; y: number; active: boolean }>({
     x: 0,
     y: 0,
     active: false,
   });
   const pullTimerRef = useRef<number | null>(null);
+
+  const setPullPhaseSync = (next: PullPhase) => {
+    if (pullPhaseRef.current === next) return;
+    pullPhaseRef.current = next;
+    setPullPhase(next);
+  };
+
+  const getScrollTop = () =>
+    Math.max(
+      window.scrollY || 0,
+      document.documentElement?.scrollTop || 0,
+      document.body?.scrollTop || 0
+    );
 
   useEffect(() => {
     return () => {
@@ -366,41 +386,47 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   }, []);
 
   const triggerPullRefresh = () => {
-    setPullPhase('refreshing');
+    setPullPhaseSync('refreshing');
     onResetToCurrentMonth?.();
     setSelectedDateKey(null);
     setShowLeaveQuick(false);
-    setShowAdvanceQuick(false);
-    setShowQuickMoneyForm(false);
     setConfirmDeleteId(null);
+    setExpandedMoneyKey(null);
+    setLedgerFeedback(null);
     setQuickMoneyDate(todayKey);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (getScrollTop() > 4) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
 
     if (pullTimerRef.current !== null) {
       window.clearTimeout(pullTimerRef.current);
     }
     pullTimerRef.current = window.setTimeout(() => {
-      setPullPhase('idle');
-      showToast('मौजूदा महीना व आज का हिसाब अपडेट हो गया');
+      setPullPhaseSync('idle');
+      showToast('✓ पेज रिफ्रेश हो गया');
       pullTimerRef.current = null;
-    }, 420);
+    }, 140);
   };
 
   const handlePullTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (
-      pullPhase === 'refreshing' ||
+      pullPhaseRef.current === 'refreshing' ||
       selectedDateKey ||
       shareOpen ||
       installShareOpen ||
       jumpPicker.open ||
       e.touches.length !== 1 ||
-      window.scrollY > 2
+      getScrollTop() > 6
     ) {
       pullStartRef.current.active = false;
       return;
     }
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('input, textarea, select, button, a, form')) {
+    if (
+      target &&
+      (target.closest('textarea, select') ||
+        (target.tagName === 'INPUT' && document.activeElement === target))
+    ) {
       pullStartRef.current.active = false;
       return;
     }
@@ -412,10 +438,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   };
 
   const handlePullTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!pullStartRef.current.active || pullPhase === 'refreshing') return;
-    if (window.scrollY > 2) {
+    if (!pullStartRef.current.active || pullPhaseRef.current === 'refreshing') {
+      return;
+    }
+    if (getScrollTop() > 6) {
       pullStartRef.current.active = false;
-      setPullPhase('idle');
+      setPullPhaseSync('idle');
       return;
     }
     const dy = e.touches[0].clientY - pullStartRef.current.y;
@@ -424,26 +452,26 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     // Yield immediately to horizontal swipe gestures (Duty <-> Calendar)
     if (dx > 12 && dx > dy) {
       pullStartRef.current.active = false;
-      setPullPhase('idle');
+      setPullPhaseSync('idle');
       return;
     }
 
     if (dy <= 14) {
-      setPullPhase((prev) => (prev === 'idle' ? prev : 'idle'));
-    } else if (dy >= 64) {
-      setPullPhase((prev) => (prev === 'ready' ? prev : 'ready'));
+      setPullPhaseSync('idle');
+    } else if (dy >= 44) {
+      setPullPhaseSync('ready');
     } else {
-      setPullPhase((prev) => (prev === 'pulling' ? prev : 'pulling'));
+      setPullPhaseSync('pulling');
     }
   };
 
   const handlePullTouchEnd = () => {
     if (!pullStartRef.current.active) return;
     pullStartRef.current.active = false;
-    if (pullPhase === 'ready') {
+    if (pullPhaseRef.current === 'ready') {
       triggerPullRefresh();
     } else {
-      setPullPhase('idle');
+      setPullPhaseSync('idle');
     }
   };
 
@@ -466,29 +494,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const isTodayPresent = todayRecord?.s === 'P';
   const hasPunchedOut = Boolean(todayRecord?.outTime);
 
-  const todayAdvanceTotal = useMemo(
-    () =>
-      account.money
-        .filter((m) => m.d === todayKey && m.t === 'adv')
-        .reduce((acc, m) => acc + m.a, 0),
-    [account.money, todayKey]
-  );
-
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-
-  const handleAddTodayAdvance = (amountNum: number, noteText = '') => {
-    if (readOnlyFinance || !amountNum || amountNum <= 0) return;
-    onAddLedgerEntry({
-      t: 'adv',
-      a: amountNum,
-      d: todayKey,
-      n: noteText.trim(),
-    });
-    setCustomAdvInput('');
-    setCustomAdvNote('');
-    setShowAdvanceQuick(false);
-    showToast(`आज का Advance ${formatRs(amountNum)} सेव हो गया`);
-  };
 
   const parseAmountInput = (raw: string): number => {
     const normalized = raw
@@ -529,7 +535,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       t: quickMoneyType,
       a: amountNum,
       d: entryDate,
-      n: quickMoneyNote.trim(),
+      n: composeMoneyNote(quickMoneyFrom, quickMoneyNote),
     });
     if (res && !res.ok) {
       showLedgerFeedback('error', res.error || 'एंट्री सेव नहीं हो सकी');
@@ -548,12 +554,50 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     }
 
     setQuickMoneyAmt('');
+    setQuickMoneyFrom('');
     setQuickMoneyNote('');
-    setShowQuickMoneyForm(false);
+    setLedgerFormOpen(false);
     showLedgerFeedback(
       'success',
       `✓ ${quickMoneyType === 'adv' ? 'Advance' : 'Payment'} ${formatRs(amountNum)} सेव हो गया`
     );
+  };
+
+  const handleAddTodayAdvance = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (readOnlyFinance || isStaffSystemLocked) {
+      showToast('🔒 अभी एंट्री लॉक है');
+      return;
+    }
+    if (isStaffCloud && lockedDates?.has(todayKey)) {
+      showToast('🔒 आज की तारीख़ लॉक है — मालिक से संपर्क करें');
+      return;
+    }
+    const amountNum = parseAmountInput(todayAdvAmt);
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      showToast('कृपया Advance की रकम (₹) लिखें');
+      return;
+    }
+    const res = onAddLedgerEntry({
+      t: 'adv',
+      a: amountNum,
+      d: todayKey,
+      n: composeMoneyNote(todayAdvFrom, todayAdvReason),
+    });
+    if (res && !res.ok) {
+      showToast(res.error || 'Advance सेव नहीं हो सका');
+      return;
+    }
+    const viewYm = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+    const todayYm = todayKey.slice(0, 7);
+    if (todayYm === viewYm && todayKey > upToDate) {
+      onChangeUpToDate(todayKey);
+    }
+    setTodayAdvAmt('');
+    setTodayAdvFrom('');
+    setTodayAdvReason('');
+    setShowAdvanceQuick(false);
+    showToast(`✓ आज का Advance ${formatRs(amountNum)} सेव हो गया`);
   };
 
   const statementText = useMemo(() => {
@@ -866,7 +910,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       ? `आज: ${STATUS_META[todayRecord.s].label}`
                       : 'अभी हाज़िरी बाकी'}
                   {todayRecord?.outTime ? ` · Out: ${todayRecord.outTime}` : ''}
-                  {todayAdvanceTotal > 0 ? ` · Adv: ${formatRs(todayAdvanceTotal)}` : ''}
                 </div>
               </div>
 
@@ -931,7 +974,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     setShowLeaveQuick((v) => !v);
                     setShowAdvanceQuick(false);
                   }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[13.5px] font-semibold text-violet-800 transition-colors hover:bg-violet-100/80 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[48px] sm:text-sm dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60"
+                  className="flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[13.5px] font-semibold text-violet-800 transition-colors hover:bg-violet-100/80 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[50px] sm:text-sm dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60"
                 >
                   <Clock className="h-4 w-4 shrink-0" />
                   <span>Half Day / छुट्टी</span>
@@ -939,12 +982,20 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
                 <button
                   type="button"
-                  disabled={todayDisabledForStaff || Boolean(readOnlyFinance)}
+                  disabled={
+                    Boolean(readOnlyFinance) ||
+                    isStaffSystemLocked ||
+                    Boolean(isStaffCloud && lockedDates?.has(todayKey))
+                  }
                   onClick={() => {
                     setShowAdvanceQuick((v) => !v);
                     setShowLeaveQuick(false);
                   }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[13.5px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100/80 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[48px] sm:text-sm dark:border-indigo-900/70 dark:bg-indigo-950/35 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
+                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13.5px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[50px] sm:text-sm ${
+                    showAdvanceQuick
+                      ? 'border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200'
+                      : 'border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100/80 dark:border-rose-900/70 dark:bg-rose-950/35 dark:text-rose-300 dark:hover:bg-rose-950/60'
+                  }`}
                 >
                   <IndianRupee className="h-4 w-4 shrink-0" />
                   <span>Advance (₹)</span>
@@ -990,60 +1041,71 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
               )}
 
-              {/* Inline Quick Advance Adder */}
-              {showAdvanceQuick && !readOnlyFinance && (
-                <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 dark:border-slate-800">
-                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                    <span>आज लिया गया Advance जोड़ें</span>
-                    <span className="font-mono-num font-semibold text-red-600 dark:text-red-400">
-                      इस महीने कुल: {formatRs(calculation.totalAdvance)}
-                    </span>
+              {/* Inline Quick Today Advance Drawer */}
+              {showAdvanceQuick && (
+                <form
+                  noValidate
+                  onSubmit={handleAddTodayAdvance}
+                  className="mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {[200, 500, 1000].map((amt) => (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setTodayAdvAmt(String(amt))}
+                          className="rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1 font-mono-num text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
+                        >
+                          +₹{amt}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvanceQuick(false)}
+                      aria-label="बंद करें"
+                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[200, 500, 1000].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() =>
-                          handleAddTodayAdvance(amt, customAdvNote.trim())
-                        }
-                        className="min-h-[42px] rounded-xl border border-indigo-200 bg-indigo-50/70 px-2 py-2 font-mono-num text-xs font-semibold text-indigo-800 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200"
-                      >
-                        + {formatRs(amt)}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+
+                  <div className="grid grid-cols-2 gap-2">
                     <input
-                      type="number"
-                      min="1"
-                      inputMode="decimal"
-                      value={customAdvInput}
-                      onChange={(e) => setCustomAdvInput(e.target.value)}
-                      placeholder="अन्य रकम ₹ (जैसे 300)"
-                      className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none sm:col-span-5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      type="text"
+                      value={todayAdvFrom}
+                      onChange={(e) => setTodayAdvFrom(e.target.value)}
+                      placeholder="किनसे लिया (जैसे Shanker Bhaiya)"
+                      className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <input
                       type="text"
-                      value={customAdvNote}
-                      onChange={(e) => setCustomAdvNote(e.target.value)}
-                      placeholder="क्यों लिया (जैसे rent, घर खर्च)"
-                      className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none sm:col-span-4 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      value={todayAdvReason}
+                      onChange={(e) => setTodayAdvReason(e.target.value)}
+                      placeholder="क्यों लिया (जैसे rent, recharge)"
+                      className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={todayAdvAmt}
+                      onChange={(e) => setTodayAdvAmt(e.target.value)}
+                      placeholder="Advance रकम ₹"
+                      className="min-h-[42px] flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <button
-                      type="button"
-                      onClick={() =>
-                        handleAddTodayAdvance(
-                          parseFloat(customAdvInput) || 0,
-                          customAdvNote
-                        )
-                      }
-                      className="min-h-[42px] rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 sm:col-span-3"
+                      type="submit"
+                      className="touch-manipulation min-h-[42px] shrink-0 rounded-xl bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-700 active:scale-[0.98]"
                     >
-                      Advance जोड़ें
+                      सेव करें
                     </button>
                   </div>
-                </div>
+                </form>
               )}
             </section>
           );
@@ -1112,75 +1174,25 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="font-mono-num text-lg font-bold text-red-600 dark:text-red-400">
+                  <div className="font-mono-num text-lg font-bold text-rose-600 dark:text-rose-400">
                     {formatRs(calculation.totalAdvance)}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Advance लिया</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Advance
+                  </div>
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-2.5">
-                {!readOnlyFinance && (
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickMoneyForm((v) => !v)}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-[13px] font-semibold text-slate-800 hover:bg-slate-100 sm:min-h-[46px] sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  >
-                    <Plus className="h-4 w-4 shrink-0" />
-                    <span>Advance / Payment</span>
-                  </button>
-                )}
+              <div className="mt-3 sm:mt-4">
                 <button
                   type="button"
                   onClick={() => setShareOpen(true)}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-[13px] font-semibold text-emerald-800 hover:bg-emerald-100 sm:min-h-[46px] sm:px-3 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300 ${
-                    readOnlyFinance ? 'col-span-2' : ''
-                  }`}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[13px] font-semibold text-emerald-800 hover:bg-emerald-100 sm:min-h-[46px] dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
                 >
                   <Share2 className="h-4 w-4 shrink-0" />
                   <span>WhatsApp हिसाब</span>
                 </button>
               </div>
-
-              {showQuickMoneyForm && !readOnlyFinance && (
-                <form
-                  onSubmit={handleAddMoney}
-                  className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800"
-                >
-                  <select
-                    value={quickMoneyType}
-                    onChange={(e) => setQuickMoneyType(e.target.value as 'adv' | 'pay')}
-                    className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  >
-                    <option value="adv">Advance लिया</option>
-                    <option value="pay">Payment मिली</option>
-                  </select>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={quickMoneyAmt}
-                    onChange={(e) => {
-                      setQuickMoneyAmt(e.target.value);
-                      if (ledgerFeedback?.type === 'error') setLedgerFeedback(null);
-                    }}
-                    placeholder="रकम ₹"
-                    className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                  <input
-                    type="text"
-                    value={quickMoneyNote}
-                    onChange={(e) => setQuickMoneyNote(e.target.value)}
-                    placeholder="क्यों लिया / नोट (जैसे rent, घर खर्च, चाय)"
-                    className="col-span-2 min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                  <button
-                    type="submit"
-                    className="col-span-2 min-h-[44px] rounded-xl bg-indigo-600 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-                  >
-                    सेव करें
-                  </button>
-                </form>
-              )}
             </section>
           );
 
@@ -1475,20 +1487,20 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           </div>
         )}
 
-        {/* TAB 3: MY ADVANCE, PAYMENT & COMPACT BIG LOAN OPTION */}
-        {activeTab === 'ledger' && (
+        {/* TAB 3: CLEAN PASSBOOK-FIRST LEDGER (NO DUPLICATE TOGGLES, COLLAPSED ENTRY FORM) */}
+        {activeTab === 'ledger' && (() => {
+          const filteredMonthMoney =
+            ledgerFilter === 'all'
+              ? calculation.monthMoney
+              : calculation.monthMoney.filter((m) => m.t === ledgerFilter);
+          return (
           <div className="mx-auto w-full max-w-2xl space-y-3">
             <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
               {/* Clean Single-Row Header + Month Switcher */}
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <h1 className="truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                    लेन-देन खाता
-                  </h1>
-                  <p className="mt-0.5 truncate text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-                    पैसे लेने या सैलरी मिलने पर तुरंत दर्ज करें
-                  </p>
-                </div>
+                <h1 className="truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
+                  लेन-देन खाता
+                </h1>
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
@@ -1523,37 +1535,47 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
               </div>
 
-              {/* Monthly Advance & Payment Totals (tapping also switches form type) */}
-              <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+              {/* Quiet Summary Strip (tapping filters passbook cleanly — no duplicate form tabs) */}
+              <div className="mt-3 grid grid-cols-2 divide-x divide-slate-200 rounded-xl border border-slate-200/80 bg-slate-50/80 py-2 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-800/40">
                 <button
                   type="button"
-                  onClick={() => setQuickMoneyType('adv')}
-                  className={`touch-manipulation rounded-xl border px-3 py-2.5 text-left transition-all ${
-                    quickMoneyType === 'adv'
-                      ? 'border-rose-200 bg-rose-50/75 ring-1 ring-rose-200/80 dark:border-rose-800/70 dark:bg-rose-950/35 dark:ring-rose-800/50'
-                      : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100/70 dark:border-slate-800 dark:bg-slate-800/50'
+                  onClick={() =>
+                    setLedgerFilter((prev) => (prev === 'adv' ? 'all' : 'adv'))
+                  }
+                  className={`touch-manipulation px-3 py-0.5 text-left transition-opacity ${
+                    ledgerFilter === 'pay' ? 'opacity-50' : 'opacity-100'
                   }`}
                 >
-                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                    Advance लिया
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    <span>Advance लिया</span>
+                    {ledgerFilter === 'adv' && (
+                      <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                        फ़िल्टर
+                      </span>
+                    )}
                   </div>
-                  <div className="mt-0.5 font-mono-num text-lg font-extrabold text-rose-600 dark:text-rose-400">
+                  <div className="mt-0.5 font-mono-num text-base font-bold text-rose-600 dark:text-rose-400">
                     {formatRs(calculation.totalAdvance)}
                   </div>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setQuickMoneyType('pay')}
-                  className={`touch-manipulation rounded-xl border px-3 py-2.5 text-left transition-all ${
-                    quickMoneyType === 'pay'
-                      ? 'border-emerald-300 bg-emerald-50/60 ring-1 ring-emerald-300/60 dark:border-emerald-700 dark:bg-emerald-950/35 dark:ring-emerald-700/50'
-                      : 'border-slate-200/80 bg-slate-50/70 hover:bg-slate-100/70 dark:border-slate-800 dark:bg-slate-800/50'
+                  onClick={() =>
+                    setLedgerFilter((prev) => (prev === 'pay' ? 'all' : 'pay'))
+                  }
+                  className={`touch-manipulation px-3 py-0.5 text-left transition-opacity ${
+                    ledgerFilter === 'adv' ? 'opacity-50' : 'opacity-100'
                   }`}
                 >
-                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                    Payment मिली
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    <span>Payment मिली</span>
+                    {ledgerFilter === 'pay' && (
+                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                        फ़िल्टर
+                      </span>
+                    )}
                   </div>
-                  <div className="mt-0.5 font-mono-num text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
+                  <div className="mt-0.5 font-mono-num text-base font-bold text-emerald-600 dark:text-emerald-400">
                     {formatRs(calculation.totalPayment)}
                   </div>
                 </button>
@@ -1616,156 +1638,193 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 );
               })()}
 
-              {/* Mobile-Friendly Quick Entry Form */}
+              {/* 1-Tap Action Buttons (Form stays neatly collapsed until user taps!) */}
               {!readOnlyFinance && !isStaffSystemLocked && (
-                <form
-                  noValidate
-                  onSubmit={handleAddMoney}
-                  className="mt-3.5 space-y-2.5 border-t border-slate-100 pt-3.5 dark:border-slate-800"
-                >
-                  {/* 2-Option Segmented Toggle with calm, clean active state */}
-                  <div
-                    role="group"
-                    aria-label="एंट्री प्रकार चुनें"
-                    className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={quickMoneyType === 'adv'}
-                      onClick={() => setQuickMoneyType('adv')}
-                      className={`touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold transition-colors ${
-                        quickMoneyType === 'adv'
-                          ? 'bg-rose-50 text-rose-700 shadow-xs ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800/80'
-                          : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700/60'
-                      }`}
-                    >
-                      {quickMoneyType === 'adv' && (
-                        <Check className="h-3.5 w-3.5 shrink-0" />
-                      )}
-                      <span>Advance लिया</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={quickMoneyType === 'pay'}
-                      onClick={() => setQuickMoneyType('pay')}
-                      className={`touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-bold transition-colors ${
-                        quickMoneyType === 'pay'
-                          ? 'bg-white text-emerald-700 shadow-xs ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-emerald-300 dark:ring-slate-700'
-                          : 'text-slate-600 hover:bg-white/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700/60'
-                      }`}
-                    >
-                      {quickMoneyType === 'pay' && (
-                        <Check className="h-3.5 w-3.5 shrink-0" />
-                      )}
-                      <span>Payment मिली</span>
-                    </button>
-                  </div>
-
+                <div className="mt-3">
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      ref={ledgerAmtInputRef}
-                      type="text"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      value={quickMoneyAmt}
-                      onChange={(e) => {
-                        setQuickMoneyAmt(e.target.value);
-                        if (ledgerFeedback?.type === 'error') {
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (ledgerFormOpen && quickMoneyType === 'adv') {
+                          setLedgerFormOpen(false);
+                        } else {
+                          setQuickMoneyType('adv');
                           setLedgerFeedback(null);
+                          setLedgerFormOpen(true);
                         }
                       }}
-                      placeholder={
-                        quickMoneyType === 'adv'
-                          ? 'Advance रकम ₹'
-                          : 'Payment रकम ₹'
-                      }
-                      className="min-h-[44px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    />
-                    <input
-                      type="date"
-                      value={quickMoneyDate}
-                      onChange={(e) => setQuickMoneyDate(e.target.value)}
-                      className="min-h-[44px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    />
-                  </div>
-
-                  <input
-                    type="text"
-                    value={quickMoneyNote}
-                    onChange={(e) => setQuickMoneyNote(e.target.value)}
-                    placeholder={
-                      quickMoneyType === 'adv'
-                        ? 'क्यों लिया / नोट (जैसे rent, घर खर्च, चाय)'
-                        : 'नोट (optional — जैसे सैलरी मिली, UPI, नकद)'
-                    }
-                    className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-
-                  {ledgerFeedback && (
-                    <div
-                      role="status"
-                      className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-                        ledgerFeedback.type === 'error'
-                          ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300'
-                          : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      className={`touch-manipulation flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                        ledgerFormOpen && quickMoneyType === 'adv'
+                          ? 'border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200'
+                          : 'border-rose-200/90 bg-rose-50/70 text-rose-700 hover:bg-rose-100/80 dark:border-rose-900/70 dark:bg-rose-950/30 dark:text-rose-300'
                       }`}
                     >
-                      {ledgerFeedback.text}
-                    </div>
+                      <Plus className="h-3.5 w-3.5 shrink-0" />
+                      <span>Advance लिखें</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (ledgerFormOpen && quickMoneyType === 'pay') {
+                          setLedgerFormOpen(false);
+                        } else {
+                          setQuickMoneyType('pay');
+                          setLedgerFeedback(null);
+                          setLedgerFormOpen(true);
+                        }
+                      }}
+                      className={`touch-manipulation flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                        ledgerFormOpen && quickMoneyType === 'pay'
+                          ? 'border-emerald-400 bg-emerald-600 text-white dark:border-emerald-600 dark:bg-emerald-600'
+                          : 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100/80 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-300'
+                      }`}
+                    >
+                      <Plus className="h-3.5 w-3.5 shrink-0" />
+                      <span>Payment लिखें</span>
+                    </button>
+                  </div>
+
+                  {/* Sleek On-Demand Entry Form (Only visible when opened) */}
+                  {ledgerFormOpen && (
+                    <form
+                      noValidate
+                      onSubmit={handleAddMoney}
+                      className="mt-2.5 space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-700/80 dark:bg-slate-800/50"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`text-xs font-bold ${
+                            quickMoneyType === 'adv'
+                              ? 'text-rose-700 dark:text-rose-300'
+                              : 'text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {quickMoneyType === 'adv'
+                            ? 'नया Advance दर्ज करें'
+                            : 'मिली हुई Payment दर्ज करें'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setLedgerFormOpen(false)}
+                          aria-label="बंद करें"
+                          className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          ref={ledgerAmtInputRef}
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={quickMoneyAmt}
+                          onChange={(e) => {
+                            setQuickMoneyAmt(e.target.value);
+                            if (ledgerFeedback?.type === 'error') {
+                              setLedgerFeedback(null);
+                            }
+                          }}
+                          placeholder="रकम ₹"
+                          className="min-h-[42px] w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                        <input
+                          type="date"
+                          value={quickMoneyDate}
+                          onChange={(e) => setQuickMoneyDate(e.target.value)}
+                          className="min-h-[42px] w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 font-mono-num text-xs text-slate-900 focus:border-indigo-500 focus:outline-none sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={quickMoneyFrom}
+                          onChange={(e) => setQuickMoneyFrom(e.target.value)}
+                          placeholder={
+                            quickMoneyType === 'adv'
+                              ? 'किनसे लिया (optional)'
+                              : 'किनसे मिला (optional)'
+                          }
+                          className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                        <input
+                          type="text"
+                          value={quickMoneyNote}
+                          onChange={(e) => setQuickMoneyNote(e.target.value)}
+                          placeholder={
+                            quickMoneyType === 'adv'
+                              ? 'क्यों लिया (optional)'
+                              : 'कैसे मिला (UPI/नकद)'
+                          }
+                          className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+
+                      {ledgerFeedback && (
+                        <div
+                          role="status"
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                            ledgerFeedback.type === 'error'
+                              ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          }`}
+                        >
+                          {ledgerFeedback.text}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        className={`touch-manipulation min-h-[42px] w-full rounded-xl py-2 text-xs font-bold text-white transition-all active:scale-[0.99] ${
+                          quickMoneyType === 'adv'
+                            ? 'bg-rose-600 hover:bg-rose-700'
+                            : 'bg-emerald-600 hover:bg-emerald-700'
+                        }`}
+                      >
+                        {quickMoneyType === 'adv'
+                          ? 'Advance सेव करें'
+                          : 'Payment सेव करें'}
+                      </button>
+                    </form>
                   )}
-
-                  <button
-                    type="submit"
-                    className={`touch-manipulation min-h-[46px] w-full rounded-xl py-2.5 text-sm font-bold transition-all active:scale-[0.99] ${
-                      quickMoneyType === 'adv'
-                        ? 'border border-rose-300/90 bg-rose-100 text-rose-700 shadow-xs hover:bg-rose-200/80 dark:border-rose-800/80 dark:bg-rose-950/65 dark:text-rose-200 dark:hover:bg-rose-900/70'
-                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                    }`}
-                  >
-                    {quickMoneyType === 'adv'
-                      ? 'Advance सेव करें'
-                      : 'Payment सेव करें'}
-                  </button>
-                </form>
+                </div>
               )}
 
-              {/* Compact 1-Line Big Advance / Loan (EMI) Option */}
-              {onOpenLoanAccount && (
-                <button
-                  type="button"
-                  onClick={onOpenLoanAccount}
-                  className="mt-2.5 flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-amber-200/90 bg-amber-50/70 px-3 py-2 text-left transition-colors hover:bg-amber-100/75 active:scale-[0.99] dark:border-amber-900/70 dark:bg-amber-950/35 dark:hover:bg-amber-950/60"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
-                    <span className="truncate text-xs font-bold text-amber-950 dark:text-amber-200">
-                      {calculation.loanTotalAdded > 0
-                        ? `बड़ा Advance / Loan · बाकी ${formatRs(calculation.loanRemaining)}`
-                        : 'बड़ा Advance / Loan (EMI खाता)'}
-                    </span>
-                  </span>
-                  <span className="shrink-0 whitespace-nowrap text-xs font-bold text-amber-800 dark:text-amber-300">
-                    {calculation.loanRemaining > 0 ? 'किश्त / खोलें →' : 'जोड़ें →'}
-                  </span>
-                </button>
-              )}
-
-              {/* Clean Directional Passbook List */}
-              <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
+              {/* Clean Directional Passbook List (Immediately Visible Up Front) */}
+              <div className="mt-3.5 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <span>इस महीने का लेन-देन</span>
+                  <div className="flex items-center gap-2">
+                    <span>
+                      {ledgerFilter === 'adv'
+                        ? 'सिर्फ़ Advance एंट्री'
+                        : ledgerFilter === 'pay'
+                          ? 'सिर्फ़ Payment एंट्री'
+                          : 'इस महीने का लेन-देन'}
+                    </span>
+                    {ledgerFilter !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setLedgerFilter('all')}
+                        className="text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        सभी देखें
+                      </button>
+                    )}
+                  </div>
                   <span className="font-mono-num">
-                    {calculation.monthMoney.length} एंट्री
+                    {filteredMonthMoney.length} एंट्री
                   </span>
                 </div>
 
                 <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-                  {calculation.monthMoney.length === 0 ? (
+                  {filteredMonthMoney.length === 0 ? (
                     <p className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
-                      इस महीने कोई Advance या Payment दर्ज नहीं है
+                      इस महीने कोई एंट्री दर्ज नहीं है
                     </p>
                   ) : (
-                    calculation.monthMoney.map((entry, idx) => {
+                    filteredMonthMoney.map((entry, idx) => {
                       const entryKey = `${entry.id ?? idx}_${entry.d}_${entry.t}_${entry.a}`;
                       const isConfirm = confirmDeleteId === entry.id;
                       const isExpanded = expandedMoneyKey === entryKey;
@@ -1877,14 +1936,45 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                                 </button>
                               </div>
                               <div className="mt-1.5 space-y-1 text-slate-700 dark:text-slate-200">
-                                <div className="flex items-baseline justify-between gap-2">
-                                  <span className="text-slate-500 dark:text-slate-400">
-                                    किनसे / किसलिए:
-                                  </span>
-                                  <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
-                                    {reason || 'कोई विवरण दर्ज नहीं है'}
-                                  </span>
-                                </div>
+                                {(() => {
+                                  const parsed = parseMoneyNote(reason);
+                                  if (parsed.isStructured) {
+                                    return (
+                                      <>
+                                        {parsed.takenFrom && (
+                                          <div className="flex items-baseline justify-between gap-2">
+                                            <span className="text-slate-500 dark:text-slate-400">
+                                              {isAdv ? 'किनसे लिया:' : 'किनसे मिला:'}
+                                            </span>
+                                            <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
+                                              {parsed.takenFrom}
+                                            </span>
+                                          </div>
+                                        )}
+                                        {parsed.reason && (
+                                          <div className="flex items-baseline justify-between gap-2">
+                                            <span className="text-slate-500 dark:text-slate-400">
+                                              {isAdv ? 'क्यों लिया:' : 'कैसे / नोट:'}
+                                            </span>
+                                            <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
+                                              {parsed.reason}
+                                            </span>
+                                          </div>
+                                        )}
+                                      </>
+                                    );
+                                  }
+                                  return (
+                                    <div className="flex items-baseline justify-between gap-2">
+                                      <span className="text-slate-500 dark:text-slate-400">
+                                        किनसे / क्यों:
+                                      </span>
+                                      <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
+                                        {reason || 'कोई विवरण दर्ज नहीं है'}
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
                                 <div className="flex items-baseline justify-between gap-2">
                                   <span className="text-slate-500 dark:text-slate-400">
                                     तारीख:
@@ -1917,8 +2007,30 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
               </div>
             </section>
+
+            {/* Quiet Compact Big Advance / Loan (EMI) Row Below Passbook */}
+            {onOpenLoanAccount && (
+              <button
+                type="button"
+                onClick={onOpenLoanAccount}
+                className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border border-amber-200/90 bg-amber-50/75 px-4 py-2.5 text-left transition-colors hover:bg-amber-100/75 active:scale-[0.99] dark:border-amber-900/70 dark:bg-amber-950/35 dark:hover:bg-amber-950/60"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                  <span className="truncate text-xs font-bold text-amber-950 dark:text-amber-200">
+                    {calculation.loanTotalAdded > 0
+                      ? `बड़ा Advance / Loan · बाकी ${formatRs(calculation.loanRemaining)}`
+                      : 'बड़ा Advance / Loan (EMI खाता)'}
+                  </span>
+                </span>
+                <span className="shrink-0 whitespace-nowrap text-xs font-bold text-amber-800 dark:text-amber-300">
+                  {calculation.loanRemaining > 0 ? 'किश्त / खोलें →' : 'जोड़ें →'}
+                </span>
+              </button>
+            )}
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 4: MY STAFF PROFILE, ACCOUNTS & CLOUD SHOP */}
         {activeTab === 'profile' && (
@@ -2233,15 +2345,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           </div>
         )}
 
-        {/* In-flow Bottom Ad: Rich-Media/Video Display on Profile, Card Banner on Ledger, Slim Banner on Duty & Salary */}
+        {/* Single stable in-flow bottom ad so tab switches & refreshes never stall */}
         <div className="mx-auto mt-3 w-full max-w-lg">
-          {activeTab === 'profile' ? (
-            <AdBanner key="ad-profile-media" variant="media" format="auto" />
-          ) : activeTab === 'ledger' ? (
-            <AdBanner key="ad-ledger-card" variant="card" format="horizontal" />
-          ) : (
-            <AdBanner key="ad-main-banner" variant="banner" format="horizontal" />
-          )}
+          <AdBanner variant="banner" format="horizontal" />
         </div>
       </main>
 
@@ -2262,8 +2368,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             <button
               key={tabKey}
               type="button"
-              onClick={() => setActiveTab(tabKey)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+              onClick={() => {
+                if (activeTab === tabKey) {
+                  triggerPullRefresh();
+                } else {
+                  setActiveTab(tabKey);
+                  window.scrollTo({ top: 0, behavior: 'auto' });
+                }
+              }}
+              className={`touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
                 activeTab === tabKey
                   ? 'text-indigo-600 dark:text-indigo-400'
                   : 'text-slate-500 dark:text-slate-400'

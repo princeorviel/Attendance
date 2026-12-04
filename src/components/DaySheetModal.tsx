@@ -22,11 +22,13 @@ import {
 } from '../types';
 import {
   STATUS_META,
+  composeMoneyNote,
   formatDisplayDate,
   getEffectiveStatus,
   getHolidayName,
   getMoneyNotesForDate,
   getMoneySumForDate,
+  parseMoneyNote,
 } from '../utils/hazri';
 
 interface DaySheetModalProps {
@@ -154,7 +156,8 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   onClearMoney,
   onClearStatus,
 }) => {
-  const [note, setNote] = useState('');
+  const [takenFrom, setTakenFrom] = useState('');
+  const [reasonNote, setReasonNote] = useState('');
   const [advance, setAdvance] = useState('');
   const [payment, setPayment] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<AttendanceStatus>('');
@@ -194,7 +197,10 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
     const entry = isStaffMode
       ? account.selfDays?.[dateKey] || account.days[dateKey]
       : account.days[dateKey];
-    setNote(entry?.n || getMoneyNotesForDate(account, dateKey) || '');
+    const combinedRaw = entry?.n || getMoneyNotesForDate(account, dateKey) || '';
+    const parsed = parseMoneyNote(combinedRaw);
+    setTakenFrom(parsed.takenFrom);
+    setReasonNote(parsed.reason);
     const adv = getMoneySumForDate(account, dateKey, 'adv');
     const pay = getMoneySumForDate(account, dateKey, 'pay');
     setAdvance(adv ? String(adv) : '');
@@ -224,8 +230,18 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   const selfie = daySelfRequest?.selfie || '';
   const showSelfBanner = Boolean(selfEntry?.s || daySelfRequest || inTime || gps);
 
-  const advVal = parseFloat(advance) || 0;
-  const payVal = parseFloat(payment) || 0;
+  const parseAmt = (raw: string): number => {
+    const cleaned = raw
+      .replace(/[\u0966-\u096F]/g, (ch) => String(ch.charCodeAt(0) - 0x0966))
+      .replace(/[₹,\s]/g, '')
+      .trim();
+    const n = Number(cleaned);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
+  const advVal = parseAmt(advance);
+  const payVal = parseAmt(payment);
+  const composedNote = composeMoneyNote(takenFrom, reasonNote);
 
   const footerBtnCount =
     1 + (allowMoney ? 1 : 0) + (allowAttendance ? 1 : 0);
@@ -241,7 +257,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
     clearPendingTimer();
     setSelectedStatus(code);
 
-    const noteVal = note.trim();
+    const noteVal = composedNote;
     const nextAdv = allowMoney ? advVal : 0;
     const nextPay = allowMoney ? payVal : 0;
 
@@ -411,7 +427,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         onClick={async () => {
                           await onSendMismatchReview(
                             m,
-                            note.trim() || 'कृपया इस तारीख का डेटा जांच कर सुधारें'
+                            composedNote || 'कृपया इस तारीख का डेटा जांच कर सुधारें'
                           );
                           setReviewSentIds((prev) => ({ ...prev, [m.id]: true }));
                         }}
@@ -552,8 +568,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     Advance (₹)
                   </label>
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
+                    autoComplete="off"
                     value={advance}
                     onChange={(e) => setAdvance(e.target.value)}
                     placeholder="0"
@@ -565,8 +582,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     Payment (₹)
                   </label>
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
+                    autoComplete="off"
                     value={payment}
                     onChange={(e) => setPayment(e.target.value)}
                     placeholder="0"
@@ -577,14 +595,31 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
             )}
 
             {(allowAttendance || allowMoney) && (
-              <div className="mt-2.5">
-                <input
-                  type="text"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="क्यों लिया / नोट (जैसे rent, घर खर्च, चाय)"
-                  className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    किनसे लिया
+                  </label>
+                  <input
+                    type="text"
+                    value={takenFrom}
+                    onChange={(e) => setTakenFrom(e.target.value)}
+                    placeholder="जैसे Shanker Bhaiya"
+                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    क्यों लिया
+                  </label>
+                  <input
+                    type="text"
+                    value={reasonNote}
+                    onChange={(e) => setReasonNote(e.target.value)}
+                    placeholder="जैसे rent, recharge"
+                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
               </div>
             )}
 
@@ -595,7 +630,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                   clearPendingTimer();
                   onSaveNoteAndMoneyOnly(
                     dateKey,
-                    note.trim(),
+                    composedNote,
                     allowMoney ? advVal : 0,
                     allowMoney ? payVal : 0
                   );

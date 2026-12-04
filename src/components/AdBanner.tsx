@@ -69,16 +69,23 @@ export const AdBanner: React.FC<AdBannerProps> = ({
 
   useEffect(() => {
     if (!ADSENSE_CLIENT_ID || !ADSENSE_CLIENT_ID.startsWith('ca-pub-')) return;
-    initAdSense();
-
     if (!adSlotId || pushedRef.current) return;
-    try {
-      window.adsbygoogle = window.adsbygoogle || [];
-      window.adsbygoogle.push({});
-      pushedRef.current = true;
-    } catch {
-      // Ad blockers or pending script load should never interrupt the app
-    }
+
+    const timer = window.setTimeout(() => {
+      if (pushedRef.current) return;
+      initAdSense();
+      try {
+        window.adsbygoogle = window.adsbygoogle || [];
+        window.adsbygoogle.push({});
+        pushedRef.current = true;
+      } catch {
+        // Ad blockers or pending script load should never interrupt the app
+      }
+    }, 150);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [adSlotId]);
 
   if (!ADSENSE_CLIENT_ID || !ADSENSE_CLIENT_ID.startsWith('ca-pub-') || !adSlotId) {

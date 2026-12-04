@@ -449,6 +449,50 @@ export function getMoneyNotesForDate(
   return notes.join(', ');
 }
 
+export function composeMoneyNote(takenFrom: string, reason: string): string {
+  const from = takenFrom.trim();
+  const why = reason.trim();
+  if (from && why) return `किनसे: ${from} · क्यों: ${why}`;
+  if (from) return `किनसे: ${from}`;
+  if (why) return `क्यों: ${why}`;
+  return '';
+}
+
+export function parseMoneyNote(raw: string): {
+  takenFrom: string;
+  reason: string;
+  isStructured: boolean;
+} {
+  const text = (raw || '').trim();
+  if (!text) return { takenFrom: '', reason: '', isStructured: false };
+
+  const bothMatch = /^किनसे:\s*(.+?)\s*·\s*क्यों:\s*(.+)$/.exec(text);
+  if (bothMatch) {
+    return {
+      takenFrom: bothMatch[1].trim(),
+      reason: bothMatch[2].trim(),
+      isStructured: true,
+    };
+  }
+  const fromOnly = /^किनसे:\s*(.+)$/.exec(text);
+  if (fromOnly) {
+    return {
+      takenFrom: fromOnly[1].trim(),
+      reason: '',
+      isStructured: true,
+    };
+  }
+  const whyOnly = /^क्यों:\s*(.+)$/.exec(text);
+  if (whyOnly) {
+    return {
+      takenFrom: '',
+      reason: whyOnly[1].trim(),
+      isStructured: true,
+    };
+  }
+  return { takenFrom: '', reason: text, isStructured: false };
+}
+
 export const SAL_RULE_BASIS_KEY = '__rule_basis';
 export const SAL_RULE_DAYS_KEY = '__rule_days';
 export const SAL_RULE_RATE_KEY = '__rule_rate';

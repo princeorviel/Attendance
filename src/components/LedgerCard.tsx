@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Send, Share2, Trash2, Wallet } from 'lucide-react';
 import { Account, DataMismatchItem, MoneyEntry } from '../types';
-import { formatDisplayDate, formatRs, getMoneyEntryNote } from '../utils/hazri';
+import {
+  formatDisplayDate,
+  formatRs,
+  getMoneyEntryNote,
+  parseMoneyNote,
+} from '../utils/hazri';
 
 interface LedgerCardProps {
   account?: Account;
@@ -318,14 +323,45 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                       </button>
                     </div>
                     <div className="mt-1.5 space-y-1 text-slate-700 dark:text-slate-200">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-slate-500 dark:text-slate-400">
-                          किनसे / किसलिए:
-                        </span>
-                        <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
-                          {reason || 'कोई विवरण दर्ज नहीं है'}
-                        </span>
-                      </div>
+                      {(() => {
+                        const parsed = parseMoneyNote(reason);
+                        if (parsed.isStructured) {
+                          return (
+                            <>
+                              {parsed.takenFrom && (
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <span className="text-slate-500 dark:text-slate-400">
+                                    {isAdv ? 'किनसे लिया:' : 'किनसे मिला:'}
+                                  </span>
+                                  <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
+                                    {parsed.takenFrom}
+                                  </span>
+                                </div>
+                              )}
+                              {parsed.reason && (
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <span className="text-slate-500 dark:text-slate-400">
+                                    {isAdv ? 'क्यों लिया:' : 'कैसे / नोट:'}
+                                  </span>
+                                  <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
+                                    {parsed.reason}
+                                  </span>
+                                </div>
+                              )}
+                            </>
+                          );
+                        }
+                        return (
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="text-slate-500 dark:text-slate-400">
+                              किनसे / क्यों:
+                            </span>
+                            <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
+                              {reason || 'कोई विवरण दर्ज नहीं है'}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-slate-500 dark:text-slate-400">
                           तारीख:

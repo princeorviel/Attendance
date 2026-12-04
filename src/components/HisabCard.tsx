@@ -6,7 +6,6 @@ import {
   Send,
   Share2,
   SlidersHorizontal,
-  Wallet,
   X,
 } from 'lucide-react';
 import { Account, AttendanceStatus, DataMismatchItem, SalaryRule } from '../types';
@@ -605,27 +604,6 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           </p>
         )}
       </div>
-
-      {/* Big Advance / Loan Balance Quick Strip */}
-      {onOpenLoanAccount && (
-        <button
-          type="button"
-          onClick={onOpenLoanAccount}
-          className="mt-3 flex min-h-[38px] w-full items-center justify-between gap-2 rounded-xl border border-amber-200/90 bg-amber-50/70 px-3 py-2 text-left text-xs transition-colors hover:bg-amber-100/80 dark:border-amber-900/70 dark:bg-amber-950/35 dark:hover:bg-amber-950/60"
-        >
-          <span className="flex min-w-0 items-center gap-1.5 font-bold text-amber-900 dark:text-amber-200">
-            <Wallet className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
-            <span className="truncate">
-              {loanTotalAdded > 0
-                ? `बड़ा Advance / Loan बाकी: ${formatRs(loanRemaining)}`
-                : 'बड़ा Advance / Loan किश्त (EMI) खाता'}
-            </span>
-          </span>
-          <span className="shrink-0 font-semibold text-amber-800 dark:text-amber-300">
-            {loanRemaining > 0 ? 'किश्त / विवरण →' : 'जोड़ें →'}
-          </span>
-        </button>
-      )}
 
       {/* Salary Calculation Rule Picker Modal */}
       {ruleModalOpen && canEditRule && (

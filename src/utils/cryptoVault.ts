@@ -236,11 +236,11 @@ export async function sealAccountWithNewPasscode(
   recoveryKeyFormatted: string;
 }> {
   if (!isWebCryptoAvailable()) {
-    throw new Error('Web Crypto API उपलब्ध नहीं है');
+    throw new Error('Web Crypto API is not available in this browser.');
   }
   const normalized = normalizePasscode(passcode);
   if (normalized.length < 4) {
-    throw new Error('Passcode कम से कम 4 अक्षर/अंक का रखें');
+    throw new Error('Passcode must be at least 4 characters or digits.');
   }
 
   const masterBytes = crypto.getRandomValues(new Uint8Array(32));
@@ -320,7 +320,7 @@ export async function unlockAccountWithPasscode(
 }> {
   const vault = account.e2ee;
   if (!vault || !vault.enabled) {
-    throw new Error('Account encrypted नहीं है');
+    throw new Error('This account is not encrypted.');
   }
   const salt = base64ToBytes(vault.salt);
   const passKek = await deriveKeyFromPasscode(
@@ -367,11 +367,11 @@ export async function unlockAndResetPasscodeWithRecoveryKey(
 }> {
   const vault = account.e2ee;
   if (!vault || !vault.enabled) {
-    throw new Error('Account encrypted नहीं है');
+    throw new Error('This account is not encrypted.');
   }
   const normalizedNew = normalizePasscode(newPasscode);
   if (normalizedNew.length < 4) {
-    throw new Error('नया Passcode कम से कम 4 अक्षर/अंक का होना चाहिए');
+    throw new Error('New passcode must be at least 4 characters or digits.');
   }
 
   const recKek = await deriveKeyFromRecoveryHex(recoveryKeyInput);
@@ -433,7 +433,7 @@ export async function rotateRecoveryKeyForAccount(
   masterKeyBytes: Uint8Array
 ): Promise<{ updatedAccount: Account; recoveryKeyFormatted: string }> {
   if (!account.e2ee?.enabled) {
-    throw new Error('पहले E2EE Lock चालू करें');
+    throw new Error('Please enable E2EE Lock first.');
   }
   const recoveryBytes = crypto.getRandomValues(new Uint8Array(32));
   const recoveryHex = bytesToHex(recoveryBytes);
@@ -591,7 +591,7 @@ export async function encryptBackupPayload(
 ): Promise<string> {
   const normalized = normalizePasscode(password);
   if (normalized.length < 4) {
-    throw new Error('Backup पासवर्ड कम से कम 4 अक्षर/अंक का होना चाहिए');
+    throw new Error('Backup password must be at least 4 characters or digits.');
   }
   // Prepare sanitized accounts (locked accounts stay sealed inside backup too!)
   const exportAccts = await Promise.all(

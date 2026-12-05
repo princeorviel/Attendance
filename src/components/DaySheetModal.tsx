@@ -26,7 +26,7 @@ import {
   formatDisplayDate,
   getEffectiveStatus,
   getHolidayName,
-  getMoneyNotesForDate,
+  getMoneyNotesForDateByType,
   getMoneySumForDate,
   parseMoneyNote,
 } from '../utils/hazri';
@@ -52,13 +52,17 @@ interface DaySheetModalProps {
     status: AttendanceStatus,
     note: string,
     advance: number,
-    payment: number
+    payment: number,
+    advNote?: string,
+    payNote?: string
   ) => void;
   onSaveNoteAndMoneyOnly: (
     dateKey: string,
     note: string,
     advance: number,
-    payment: number
+    payment: number,
+    advNote?: string,
+    payNote?: string
   ) => void;
   onClearMoney: (dateKey: string) => void;
   onClearStatus: (dateKey: string) => void;
@@ -111,7 +115,7 @@ const STATUS_BUTTONS: StatusButtonConfig[] = [
   },
   {
     code: 'H',
-    label: 'Half Leave',
+    label: 'Half Day',
     activeBg: 'bg-violet-600 shadow-violet-600/25',
     inactiveClasses:
       'border-violet-200 bg-violet-50/70 text-violet-800 hover:bg-violet-100/80 dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60',
@@ -122,7 +126,7 @@ const STATUS_BUTTONS: StatusButtonConfig[] = [
   },
   {
     code: 'O',
-    label: 'छुट्टी',
+    label: 'Holiday',
     activeBg: 'bg-slate-600 shadow-slate-600/25',
     inactiveClasses:
       'border-slate-200 bg-slate-100/80 text-slate-700 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800',
@@ -156,8 +160,11 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   onClearMoney,
   onClearStatus,
 }) => {
-  const [takenFrom, setTakenFrom] = useState('');
-  const [reasonNote, setReasonNote] = useState('');
+  const [advFrom, setAdvFrom] = useState('');
+  const [advReason, setAdvReason] = useState('');
+  const [payFrom, setPayFrom] = useState('');
+  const [payReason, setPayReason] = useState('');
+  const [activeMoneyField, setActiveMoneyField] = useState<'adv' | 'pay' | null>(null);
   const [advance, setAdvance] = useState('');
   const [payment, setPayment] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<AttendanceStatus>('');
@@ -194,17 +201,21 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
       : getEffectiveStatus(account, dateKey, dw);
     setSelectedStatus(initialStatus);
 
-    const entry = isStaffMode
-      ? account.selfDays?.[dateKey] || account.days[dateKey]
-      : account.days[dateKey];
-    const combinedRaw = entry?.n || getMoneyNotesForDate(account, dateKey) || '';
-    const parsed = parseMoneyNote(combinedRaw);
-    setTakenFrom(parsed.takenFrom);
-    setReasonNote(parsed.reason);
     const adv = getMoneySumForDate(account, dateKey, 'adv');
     const pay = getMoneySumForDate(account, dateKey, 'pay');
     setAdvance(adv ? String(adv) : '');
     setPayment(pay ? String(pay) : '');
+
+    const rawAdvNote = getMoneyNotesForDateByType(account, dateKey, 'adv');
+    const rawPayNote = getMoneyNotesForDateByType(account, dateKey, 'pay');
+    const parsedAdv = parseMoneyNote(rawAdvNote);
+    const parsedPay = parseMoneyNote(rawPayNote);
+
+    setAdvFrom(parsedAdv.takenFrom);
+    setAdvReason(parsedAdv.reason);
+    setPayFrom(parsedPay.takenFrom);
+    setPayReason(parsedPay.reason);
+    setActiveMoneyField(null);
 
     return () => clearPendingTimer();
     // Only reset when the opened date or account changes — never cancel a pending save on background re-renders
@@ -215,7 +226,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   const officialEntry = dateKey ? account.days[dateKey] : undefined;
   const selfEntry = dateKey ? account.selfDays?.[dateKey] : undefined;
   const holidayName = dateKey
-    ? getHolidayName(dateKey) || (dw === 0 ? 'रविवार' : '')
+    ? getHolidayName(dateKey) || (dw === 0 ? 'Sunday' : '')
     : '';
 
   const inTime =
@@ -241,7 +252,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
 
   const advVal = parseAmt(advance);
   const payVal = parseAmt(payment);
-  const composedNote = composeMoneyNote(takenFrom, reasonNote);
+  const composedAdvNote = composeMoneyNote(advFrom, advReason);
+  const composedPayNote = composeMoneyNote(payFrom, payReason);
+  const composedNote = composedAdvNote || composedPayNote;
 
   const footerBtnCount =
     1 + (allowMoney ? 1 : 0) + (allowAttendance ? 1 : 0);
@@ -257,14 +270,23 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
     clearPendingTimer();
     setSelectedStatus(code);
 
-    const noteVal = composedNote;
     const nextAdv = allowMoney ? advVal : 0;
     const nextPay = allowMoney ? payVal : 0;
+    const nextAdvNote = allowMoney ? composedAdvNote : '';
+    const nextPayNote = allowMoney ? composedPayNote : '';
 
     // Brief spring-settle delay so smooth visual feedback completes before saving & closing
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
-      onSaveStatusRef.current(dateKey, code, noteVal, nextAdv, nextPay);
+      onSaveStatusRef.current(
+        dateKey,
+        code,
+        '',
+        nextAdv,
+        nextPay,
+        nextAdvNote,
+        nextPayNote
+      );
     }, 220);
   };
 
@@ -330,7 +352,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               <button
                 type="button"
                 onClick={handleCloseSheet}
-                aria-label="बंद करें"
+                aria-label="Close"
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
@@ -351,13 +373,13 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                 <div className="min-w-0 flex-1 space-y-1">
                   {(selfEntry?.s || daySelfRequest) && (
                     <div>
-                      <strong>स्टाफ़ स्वयं हाज़िरी (Self):</strong>{' '}
+                      <strong>Staff Self Entry:</strong>{' '}
                       {(() => {
                         const code =
                           selfEntry?.s || daySelfRequest?.requestedStatus || 'P';
                         if (code === 'ADV') return 'Advance';
                         if (code === 'PAY') return 'Payment';
-                        if (code === 'SAL') return 'सैलरी';
+                        if (code === 'SAL') return 'Salary';
                         return STATUS_META[code]?.label || code;
                       })()}
                       {selfEntry?.n || daySelfRequest?.reason
@@ -380,7 +402,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                   )}
                   {!isStaffMode && !officialEntry?.s && allowAttendance && (
                     <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
-                      नीचे बटन दबाकर इसे Official हाज़िरी के रूप में पक्का करें।
+                      Tap a status below to confirm as official attendance.
                     </div>
                   )}
                 </div>
@@ -392,7 +414,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               <div className="mt-3 space-y-2 rounded-xl border-2 border-red-400 bg-red-50/90 p-3 text-xs dark:border-red-700 dark:bg-red-950/50">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-extrabold text-red-700 dark:text-red-300">
-                    ❌ इस दिन के डेटा में मिसमैच है
+                    Data Mismatch on This Date
                   </span>
                   {isStaffMode && ownerPhone && (
                     <a
@@ -400,7 +422,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                       className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700"
                     >
                       <Phone className="h-3 w-3" />
-                      कॉल करें
+                      Call
                     </a>
                   )}
                 </div>
@@ -414,7 +436,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         {m.title}
                       </div>
                       <div className="text-slate-600 dark:text-slate-300">
-                        स्टाफ़: <strong>{m.staffDisplay}</strong> · मालिक:{' '}
+                        Staff: <strong>{m.staffDisplay}</strong> · Owner:{' '}
                         <strong className="text-red-700 dark:text-red-300">
                           {m.ownerDisplay}
                         </strong>
@@ -427,7 +449,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         onClick={async () => {
                           await onSendMismatchReview(
                             m,
-                            composedNote || 'कृपया इस तारीख का डेटा जांच कर सुधारें'
+                            composedNote || 'Please review and correct this date entry'
                           );
                           setReviewSentIds((prev) => ({ ...prev, [m.id]: true }));
                         }}
@@ -435,7 +457,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                       >
                         <Send className="h-3 w-3" />
                         <span>
-                          {reviewSentIds[m.id] ? 'रिव्यू भेजा गया' : 'सुधार रिव्यू भेजें'}
+                          {reviewSentIds[m.id] ? 'Review Sent' : 'Send Review'}
                         </span>
                       </button>
                     )}
@@ -449,15 +471,15 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
                   {isStaffSystemLocked
-                    ? 'आपका सिस्टम डेटा मिसमैच के कारण लॉक है। मालिक द्वारा सुधार होने के बाद ही नई एंट्री खुलेगी।'
-                    : 'यह दिन Data Lock हो चुका है। लॉक होने के बाद केवल मालिक या अधिकृत व्यक्ति ही सुधार सकते हैं।'}
+                    ? 'Entries are locked due to a data mismatch. New entries will unlock once resolved by the owner.'
+                    : 'This date is locked. Only the owner or an authorized manager can edit it.'}
                 </span>
               </div>
             )}
 
             {isStaffMode && !staffBlocked && (
               <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11px] text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
-                यह दिन अभी खुला है — आप अपनी <strong>हाज़िरी, Advance व Payment</strong> खुद सेव कर सकते हैं। रात को शॉप बंद होने या Data Lock पर यह मालिक के डेटा से मैच होगा।
+                This date is open — you can save your <strong>Attendance, Advance &amp; Payment</strong>. It will sync with the owner upon daily lock.
               </div>
             )}
 
@@ -465,14 +487,14 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
-                  यह दिन Data Locked है। यदि आप यहाँ कोई बदलाव करेंगे तो स्टाफ़ की स्क्रीन पर तुरंत ❌ अलर्ट दिखेगा (यदि उसके डेटा से अलग हुआ)।
+                  This date is Data Locked. Any changes here that differ from staff records will show a mismatch alert.
                 </span>
               </div>
             )}
 
             {!isStaffMode && !allowAttendance && (
               <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-                आपकी Manager अनुमतियों में हाज़िरी बदलना बंद है — केवल Owner या अधिकृत Manager बदलाव कर सकते हैं।
+                Attendance editing is disabled for your Manager role — only the Owner or an authorized Manager can update attendance.
               </div>
             )}
 
@@ -481,7 +503,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               <LayoutGroup id={`day-status-${dateKey}`}>
                 <div
                   role="radiogroup"
-                  aria-label="हाज़िरी स्टेटस चुनें"
+                  aria-label="Select attendance status"
                   className="mt-4 grid grid-cols-2 gap-2.5"
                 >
                   {STATUS_BUTTONS.map((btn) => {
@@ -560,66 +582,144 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               </LayoutGroup>
             )}
 
-            {/* Advance & Payment Inputs (Owner / authorized Manager or Local only) */}
+            {/* Advance & Payment Inputs — click/focus activates only that field's options & button */}
             {allowMoney && (
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Advance (₹)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={advance}
-                    onChange={(e) => setAdvance(e.target.value)}
-                    placeholder="0"
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
+              <div className="mt-4 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div onClick={() => setActiveMoneyField('adv')}>
+                    <label
+                      className={`block cursor-pointer text-xs font-semibold transition-colors ${
+                        activeMoneyField === 'adv'
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      Advance (₹)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={advance}
+                      onFocus={() => setActiveMoneyField('adv')}
+                      onClick={() => setActiveMoneyField('adv')}
+                      onChange={(e) => {
+                        setAdvance(e.target.value);
+                        setActiveMoneyField('adv');
+                      }}
+                      placeholder="0"
+                      className={`mt-1 min-h-[44px] w-full rounded-xl border px-3 py-2 font-mono-num text-sm text-slate-900 transition-colors focus:outline-none dark:bg-slate-800 dark:text-slate-100 ${
+                        activeMoneyField === 'adv'
+                          ? 'border-rose-400 bg-rose-50/50 ring-2 ring-rose-200/70 focus:border-rose-500 dark:border-rose-700 dark:bg-rose-950/30 dark:ring-rose-900/50'
+                          : 'border-slate-200 bg-slate-50 focus:border-rose-400 dark:border-slate-700'
+                      }`}
+                    />
+                  </div>
+                  <div onClick={() => setActiveMoneyField('pay')}>
+                    <label
+                      className={`block cursor-pointer text-xs font-semibold transition-colors ${
+                        activeMoneyField === 'pay'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      Payment (₹)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={payment}
+                      onFocus={() => setActiveMoneyField('pay')}
+                      onClick={() => setActiveMoneyField('pay')}
+                      onChange={(e) => {
+                        setPayment(e.target.value);
+                        setActiveMoneyField('pay');
+                      }}
+                      placeholder="0"
+                      className={`mt-1 min-h-[44px] w-full rounded-xl border px-3 py-2 font-mono-num text-sm text-slate-900 transition-colors focus:outline-none dark:bg-slate-800 dark:text-slate-100 ${
+                        activeMoneyField === 'pay'
+                          ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200/70 focus:border-emerald-500 dark:border-emerald-700 dark:bg-emerald-950/30 dark:ring-emerald-900/50'
+                          : 'border-slate-200 bg-slate-50 focus:border-emerald-400 dark:border-slate-700'
+                      }`}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    Payment (₹)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={payment}
-                    onChange={(e) => setPayment(e.target.value)}
-                    placeholder="0"
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-              </div>
-            )}
 
-            {(allowAttendance || allowMoney) && (
-              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    किनसे लिया
-                  </label>
-                  <input
-                    type="text"
-                    value={takenFrom}
-                    onChange={(e) => setTakenFrom(e.target.value)}
-                    placeholder="जैसे Shanker Bhaiya"
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                    क्यों लिया
-                  </label>
-                  <input
-                    type="text"
-                    value={reasonNote}
-                    onChange={(e) => setReasonNote(e.target.value)}
-                    placeholder="जैसे rent, recharge"
-                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
+                {/* Only show detail fields for whichever box (Advance or Payment) the user clicked */}
+                <AnimatePresence initial={false} mode="wait">
+                  {activeMoneyField === 'adv' && (
+                    <motion.div
+                      key="adv-details"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.14 }}
+                      className="grid grid-cols-2 gap-2 rounded-xl border border-rose-200/80 bg-rose-50/40 p-2.5 dark:border-rose-900/60 dark:bg-rose-950/20"
+                    >
+                      <div>
+                        <label className="block text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                          Received From
+                        </label>
+                        <input
+                          type="text"
+                          value={advFrom}
+                          onChange={(e) => setAdvFrom(e.target.value)}
+                          placeholder="e.g. Ram Bhaiya"
+                          className="mt-1 min-h-[40px] w-full rounded-xl border border-rose-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-rose-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                          Reason / Note
+                        </label>
+                        <input
+                          type="text"
+                          value={advReason}
+                          onChange={(e) => setAdvReason(e.target.value)}
+                          placeholder="e.g. Rent, Travel"
+                          className="mt-1 min-h-[40px] w-full rounded-xl border border-rose-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-rose-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    </motion.div>
+                  )}
+
+                  {activeMoneyField === 'pay' && (
+                    <motion.div
+                      key="pay-details"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.14 }}
+                      className="grid grid-cols-2 gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+                    >
+                      <div>
+                        <label className="block text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                          Received From
+                        </label>
+                        <input
+                          type="text"
+                          value={payFrom}
+                          onChange={(e) => setPayFrom(e.target.value)}
+                          placeholder="e.g. Ram Bhaiya"
+                          className="mt-1 min-h-[40px] w-full rounded-xl border border-emerald-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                          Mode / Note
+                        </label>
+                        <input
+                          type="text"
+                          value={payReason}
+                          onChange={(e) => setPayReason(e.target.value)}
+                          placeholder="e.g. UPI, Cash, Salary"
+                          className="mt-1 min-h-[40px] w-full rounded-xl border border-emerald-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
@@ -630,14 +730,28 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                   clearPendingTimer();
                   onSaveNoteAndMoneyOnly(
                     dateKey,
-                    composedNote,
+                    '',
                     allowMoney ? advVal : 0,
-                    allowMoney ? payVal : 0
+                    allowMoney ? payVal : 0,
+                    allowMoney ? composedAdvNote : '',
+                    allowMoney ? composedPayNote : ''
                   );
                 }}
-                className="mt-3 min-h-[46px] w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
+                className={`mt-3 min-h-[46px] w-full rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors ${
+                  allowMoney && activeMoneyField === 'adv'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : allowMoney && activeMoneyField === 'pay'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
               >
-                {allowMoney ? 'सिर्फ़ Advance / नोट सेव करो' : 'सिर्फ़ नोट सेव करो'}
+                {allowMoney
+                  ? activeMoneyField === 'adv'
+                    ? 'Save Advance'
+                    : activeMoneyField === 'pay'
+                      ? 'Save Payment'
+                      : 'Save Advance / Payment'
+                  : 'Save'}
               </button>
             )}
 
@@ -651,7 +765,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                   }}
                   className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
-                  Advance हटाओ
+                  Clear Money
                 </button>
               )}
               {allowAttendance && (
@@ -664,7 +778,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                   }}
                   className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
-                  {isStaffMode ? 'Self Status हटाओ' : 'Status हटाओ'}
+                  {isStaffMode ? 'Clear Self Status' : 'Clear Status'}
                 </button>
               )}
               <button
@@ -672,7 +786,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                 onClick={handleCloseSheet}
                 className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                बंद करो
+                Close
               </button>
             </div>
           </motion.div>

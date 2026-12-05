@@ -78,8 +78,8 @@ export const Avatar: React.FC<AvatarProps> = ({
         className={`${sharedClass} cursor-pointer transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-indigo-600`}
         title={
           hasLiveStory
-            ? `${account.name} का Status / Reel देखें`
-            : 'Status / Reel लगाएं'
+            ? `View ${account.name}'s Status / Reel`
+            : 'Post Status / Reel'
         }
       >
         {inner}

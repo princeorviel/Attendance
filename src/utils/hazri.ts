@@ -35,20 +35,7 @@ export const MONTH_NAMES = [
   'December',
 ];
 
-export const MONTH_NAMES_HI = [
-  'जनवरी',
-  'फ़रवरी',
-  'मार्च',
-  'अप्रैल',
-  'मई',
-  'जून',
-  'जुलाई',
-  'अगस्त',
-  'सितंबर',
-  'अक्टूबर',
-  'नवंबर',
-  'दिसंबर',
-];
+export const MONTH_NAMES_HI = MONTH_NAMES;
 
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -56,27 +43,27 @@ export const STATUS_META: Record<
   Exclude<AttendanceStatus, ''>,
   { label: string; short: string; hi: string }
 > = {
-  P: { label: 'Present', short: 'P', hi: 'हाज़िर' },
-  A: { label: 'Absent', short: 'A', hi: 'ग़ैरहाज़िर' },
-  L: { label: 'Leave', short: 'L', hi: 'छुट्टी (Leave)' },
-  H: { label: 'Half', short: 'H', hi: 'आधा दिन' },
-  O: { label: 'छुट्टी', short: 'छु', hi: 'सरकारी/रविवार छुट्टी' },
+  P: { label: 'Present', short: 'P', hi: 'Present' },
+  A: { label: 'Absent', short: 'A', hi: 'Absent' },
+  L: { label: 'Leave', short: 'L', hi: 'Leave' },
+  H: { label: 'Half Day', short: 'H', hi: 'Half Day' },
+  O: { label: 'Holiday', short: 'OFF', hi: 'Public / Weekly Holiday' },
 };
 
 export const FIXED_HOLIDAYS: Record<string, string> = {
-  '01-26': 'गणतंत्र दिवस',
-  '08-15': 'स्वतंत्रता दिवस',
-  '10-02': 'गांधी जयंती',
-  '12-25': 'क्रिसमस',
+  '01-26': 'Republic Day',
+  '08-15': 'Independence Day',
+  '10-02': 'Gandhi Jayanti',
+  '12-25': 'Christmas',
 };
 
 export const VARIABLE_HOLIDAYS: Record<string, string> = {
-  '2026-03-04': 'होली',
-  '2026-11-08': 'दिवाली',
-  '2027-03-10': 'ईद-उल-फ़ित्र',
-  '2027-03-23': 'होली',
-  '2027-03-26': 'गुड फ़्राइडे',
-  '2027-10-29': 'दिवाली',
+  '2026-03-04': 'Holi',
+  '2026-11-08': 'Diwali',
+  '2027-03-10': 'Eid-ul-Fitr',
+  '2027-03-23': 'Holi',
+  '2027-03-26': 'Good Friday',
+  '2027-10-29': 'Diwali',
 };
 
 export const EMOJI_PRESETS = ['😀', '😎', '👨', '👩', '🧔', '👳', '🧕', '🐯'];
@@ -92,11 +79,11 @@ export const STORY_COLORS = [
 
 export const STORY_STICKERS = [
   '',
-  '🔥 आज काम पर',
-  '☕ चाय ब्रेक',
-  '🎉 छुट्टी मूड',
-  '💪 फुल जोश',
-  '📍 साइट पर',
+  '🔥 On Duty',
+  '☕ Coffee Break',
+  '🎉 Holiday Mode',
+  '💪 Full Energy',
+  '📍 On Site',
 ];
 
 export const STORY_REACTIONS = ['❤️', '🔥', '👏', '😂', '😮'];
@@ -202,7 +189,7 @@ export function getFallbackRoot(): RootState {
     accts: [
       {
         id: 'a1',
-        name: 'मेरा खाता',
+        name: 'My Account',
         days: {},
         money: [],
         sal: {},
@@ -237,7 +224,7 @@ export function parseRootObject(parsed: unknown): RootState {
           )
           .map((s, idx) => ({
             id: String(s.id || `shop_${idx + 1}`),
-            name: String(s.name || 'मेरी दुकान').trim() || 'मेरी दुकान',
+            name: String(s.name || 'My Workplace').trim() || 'My Workplace',
             ownerPhone: s.ownerPhone ? String(s.ownerPhone) : '',
             ownerAccountId: String(s.ownerAccountId || accts[0].id),
           }))
@@ -254,7 +241,7 @@ export function parseRootObject(parsed: unknown): RootState {
         shops = [
           {
             id: defaultShopId,
-            name: 'मेरी दुकान',
+            name: 'My Shop',
             ownerPhone: firstOwner.ph || '',
             ownerAccountId: firstOwner.id,
           },
@@ -306,7 +293,7 @@ export function parseRootObject(parsed: unknown): RootState {
       accts: [
         normalizeAccount({
           id: 'a1',
-          name: 'मेरा खाता',
+          name: 'My Account',
           days: obj.days as Account['days'],
           money: Array.isArray(obj.money) ? (obj.money as Account['money']) : [],
           sal: (obj.sal || {}) as Account['sal'],
@@ -369,9 +356,9 @@ export function getLiveStories(account: Account) {
 
 export function getRelativeTime(ts: number): string {
   const mins = Math.floor((Date.now() - ts) / 60000);
-  if (mins < 1) return 'अभी';
-  if (mins < 60) return `${mins} मिनट पहले`;
-  return `${Math.floor(mins / 60)} घंटे पहले`;
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  return `${Math.floor(mins / 60)}h ago`;
 }
 
 export function getAccountColorHue(index: number): number {
@@ -393,13 +380,13 @@ export function getMoneyTypeLabel(t: MoneyEntryType): string {
     case 'pay':
       return 'Payment';
     case 'loan_add':
-      return 'बड़ा Advance / Loan';
+      return 'Loan / Big Advance';
     case 'loan_emi':
-      return 'Loan किश्त (EMI)';
+      return 'Loan EMI';
     case 'loan_repay':
-      return 'Loan नकद वापसी';
+      return 'Loan Cash Repay';
     default:
-      return 'लेन-देन';
+      return 'Transaction';
   }
 }
 
@@ -421,12 +408,17 @@ export function getMoneyEntryNote(account: Account, entry: MoneyEntry): string {
   const direct = (entry.n || '').trim();
   if (direct) return direct;
   if (entry.d && isRegularMoneyEntry(entry)) {
-    const dayNote = (
-      account.days?.[entry.d]?.n ||
-      account.selfDays?.[entry.d]?.n ||
-      ''
-    ).trim();
-    if (dayNote) return dayNote;
+    const hasOtherType = account.money.some(
+      (m) => m.d === entry.d && isRegularMoneyEntry(m) && m.t !== entry.t
+    );
+    if (!hasOtherType) {
+      const dayNote = (
+        account.days?.[entry.d]?.n ||
+        account.selfDays?.[entry.d]?.n ||
+        ''
+      ).trim();
+      if (dayNote) return dayNote;
+    }
   }
   return '';
 }
@@ -449,12 +441,31 @@ export function getMoneyNotesForDate(
   return notes.join(', ');
 }
 
+export function getMoneyNotesForDateByType(
+  account: Account,
+  dateStr: string,
+  type: 'adv' | 'pay'
+): string {
+  const seen = new Set<string>();
+  const notes: string[] = [];
+  for (const m of account.money) {
+    if (m.d === dateStr && m.t === type) {
+      const n = (m.n || '').trim();
+      if (n && !seen.has(n)) {
+        seen.add(n);
+        notes.push(n);
+      }
+    }
+  }
+  return notes.join(', ');
+}
+
 export function composeMoneyNote(takenFrom: string, reason: string): string {
   const from = takenFrom.trim();
   const why = reason.trim();
-  if (from && why) return `किनसे: ${from} · क्यों: ${why}`;
-  if (from) return `किनसे: ${from}`;
-  if (why) return `क्यों: ${why}`;
+  if (from && why) return `From: ${from} · Note: ${why}`;
+  if (from) return `From: ${from}`;
+  if (why) return `Note: ${why}`;
   return '';
 }
 
@@ -466,7 +477,9 @@ export function parseMoneyNote(raw: string): {
   const text = (raw || '').trim();
   if (!text) return { takenFrom: '', reason: '', isStructured: false };
 
-  const bothMatch = /^किनसे:\s*(.+?)\s*·\s*क्यों:\s*(.+)$/.exec(text);
+  const bothMatch = /^(?:From|किनसे):\s*(.+?)\s*·\s*(?:Note|Reason|क्यों):\s*(.+)$/i.exec(
+    text
+  );
   if (bothMatch) {
     return {
       takenFrom: bothMatch[1].trim(),
@@ -474,7 +487,7 @@ export function parseMoneyNote(raw: string): {
       isStructured: true,
     };
   }
-  const fromOnly = /^किनसे:\s*(.+)$/.exec(text);
+  const fromOnly = /^(?:From|किनसे):\s*(.+)$/i.exec(text);
   if (fromOnly) {
     return {
       takenFrom: fromOnly[1].trim(),
@@ -482,7 +495,7 @@ export function parseMoneyNote(raw: string): {
       isStructured: true,
     };
   }
-  const whyOnly = /^क्यों:\s*(.+)$/.exec(text);
+  const whyOnly = /^(?:Note|Reason|क्यों):\s*(.+)$/i.exec(text);
   if (whyOnly) {
     return {
       takenFrom: '',
@@ -836,21 +849,21 @@ export function formatSalaryRuleLabel(
   const clean = sanitizeSalaryRule(rule);
   if (clean.basis === 'working_days') {
     return totalWorkingDays
-      ? `रविवार छोड़कर (÷${totalWorkingDays} दिन)`
-      : 'रविवार छोड़कर';
+      ? `Working Days (÷${totalWorkingDays} days)`
+      : 'Working Days (Excl. Sundays)';
   }
   if (clean.basis === 'calendar_days') {
     return daysInMonth
-      ? `महीने के पूरे दिन (÷${daysInMonth} दिन)`
-      : 'महीने के पूरे दिन (28–31)';
+      ? `Calendar Days (÷${daysInMonth} days)`
+      : 'Calendar Month Days (28–31)';
   }
   if (clean.customDailyRate && clean.customDailyRate > 0) {
-    return `सीधा रेट (${formatRs(clean.customDailyRate)}/दिन)`;
+    return `Daily Rate (${formatRs(clean.customDailyRate)}/day)`;
   }
   if (clean.customDays) {
-    return `फिक्स ${clean.customDays} दिन (÷${clean.customDays})`;
+    return `Fixed ${clean.customDays} Days (÷${clean.customDays})`;
   }
-  return 'फिक्स 26 दिन (÷26)';
+  return 'Fixed 26 Days (÷26)';
 }
 
 export function getAccountSalaryRule(
@@ -1375,8 +1388,8 @@ export function buildLedgerStatementText(
   scope: 'month' | 'all'
 ): string {
   const lines: string[] = [];
-  lines.push(`*${account.name} — अकाउंट लेजर व हिसाब*`);
-  if (account.ph) lines.push(`मोबाइल: ${account.ph}`);
+  lines.push(`*${account.name} — Payroll & Account Statement*`);
+  if (account.ph) lines.push(`Phone: ${account.ph}`);
 
   if (scope === 'month') {
     const calc = calculateMonthSummary(
@@ -1387,16 +1400,16 @@ export function buildLedgerStatementText(
       todayKey
     );
     lines.push(
-      `महीना: ${MONTH_NAMES[monthIndex]} ${year} (${formatDisplayDate(upToDate)} तक)`
+      `Period: ${MONTH_NAMES[monthIndex]} ${year} (Up to ${formatDisplayDate(upToDate)})`
     );
     lines.push('------------------------');
     lines.push(
-      `हाज़िरी: Present ${calc.counts.P} | Absent ${calc.counts.A} | Leave ${calc.counts.L} | Half ${calc.counts.H} | छुट्टी ${calc.counts.O}`
+      `Attendance: Present ${calc.counts.P} | Absent ${calc.counts.A} | Leave ${calc.counts.L} | Half ${calc.counts.H} | Holiday ${calc.counts.O}`
     );
 
     if (Math.round(calc.openingBalance) !== 0) {
       lines.push(
-        `पिछला हिसाब (Carry Forward): ${
+        `Opening Balance (Carry Forward): ${
           calc.openingBalance > 0
             ? `+ ${formatRs(calc.openingBalance)}`
             : `− ${formatRs(Math.abs(calc.openingBalance))}`
@@ -1405,21 +1418,21 @@ export function buildLedgerStatementText(
     }
 
     if (calc.salary > 0) {
-      lines.push(`महीने की सैलरी: ${formatRs(calc.salary)}`);
+      lines.push(`Monthly Salary: ${formatRs(calc.salary)}`);
       lines.push(
-        `कमाई (${calc.payableDays} दिन): ${formatRs(calc.grossEarned)}`
+        `Gross Earnings (${calc.payableDays} days): ${formatRs(calc.grossEarned)}`
       );
     }
 
-    lines.push(`Advance लिया: − ${formatRs(calc.totalAdvance)}`);
+    lines.push(`Advance Taken: − ${formatRs(calc.totalAdvance)}`);
     if (calc.totalLoanEmi > 0) {
-      lines.push(`बड़े Advance / Loan की किश्त (EMI): − ${formatRs(calc.totalLoanEmi)}`);
+      lines.push(`Loan EMI Deduction: − ${formatRs(calc.totalLoanEmi)}`);
     }
-    lines.push(`Payment मिली: − ${formatRs(calc.totalPayment)}`);
-    lines.push(`*कुल बाकी (हाथ में देय): ${formatRs(calc.netBalance)}*`);
+    lines.push(`Payment Received: − ${formatRs(calc.totalPayment)}`);
+    lines.push(`*Net Payable Balance: ${formatRs(calc.netBalance)}*`);
     if (calc.loanTotalAdded > 0) {
       lines.push(
-        `बड़ा Advance / Loan बकाया: ${formatRs(calc.loanRemaining)} (कुल लिया ${formatRs(calc.loanTotalAdded)} · चुकाया ${formatRs(calc.loanTotalRepaid)})`
+        `Loan Balance: ${formatRs(calc.loanRemaining)} (Total ${formatRs(calc.loanTotalAdded)} · Repaid ${formatRs(calc.loanTotalRepaid)})`
       );
     }
 
@@ -1429,9 +1442,9 @@ export function buildLedgerStatementText(
     ].sort((a, b) => (a.d > b.d ? 1 : -1));
 
     lines.push('');
-    lines.push('*Advance / Payment / EMI सूची:*');
+    lines.push('*Transactions (Advance / Payment / EMI):*');
     if (visibleMoney.length === 0) {
-      lines.push('• इस महीने कोई लेन-देन एंट्री नहीं');
+      lines.push('• No transactions recorded this month');
     } else {
       visibleMoney.forEach((m) => {
         const label = getMoneyTypeLabel(m.t);
@@ -1464,7 +1477,7 @@ export function buildLedgerStatementText(
   ymSet.add(makeYearMonthKey(year, monthIndex));
 
   const sortedYMs = Array.from(ymSet).sort();
-  lines.push(`पूरा लेजर (${formatDisplayDate(todayKey)} तक)`);
+  lines.push(`Full Account Ledger (Up to ${formatDisplayDate(todayKey)})`);
   lines.push('------------------------');
 
   let running = 0;
@@ -1482,16 +1495,16 @@ export function buildLedgerStatementText(
     const emiPart =
       raw.totalLoanEmi > 0 ? ` | EMI ${formatRs(raw.totalLoanEmi)}` : '';
     lines.push(
-      `• ${MONTH_NAMES[m]} ${y}: P:${raw.counts.P} A:${raw.counts.A} L:${raw.counts.L} H:${raw.counts.H} | कमाई ${formatRs(raw.grossEarned)} | Adv ${formatRs(raw.totalAdvance)}${emiPart} | Pay ${formatRs(raw.totalPayment)} | कुल ${formatRs(running)}`
+      `• ${MONTH_NAMES[m]} ${y}: P:${raw.counts.P} A:${raw.counts.A} L:${raw.counts.L} H:${raw.counts.H} | Earned ${formatRs(raw.grossEarned)} | Adv ${formatRs(raw.totalAdvance)}${emiPart} | Pay ${formatRs(raw.totalPayment)} | Bal ${formatRs(running)}`
     );
   }
 
   const allLoan = calculateLoanSummary(account);
   lines.push('------------------------');
-  lines.push(`*मौजूदा कुल बाकी: ${formatRs(running)}*`);
+  lines.push(`*Current Net Balance: ${formatRs(running)}*`);
   if (allLoan.totalLoanAdded > 0) {
     lines.push(
-      `*बड़ा Advance / Loan बाकी: ${formatRs(allLoan.remaining)}* (कुल ${formatRs(allLoan.totalLoanAdded)} · चुकाया ${formatRs(allLoan.totalRepaid)})`
+      `*Loan Remaining: ${formatRs(allLoan.remaining)}* (Total ${formatRs(allLoan.totalLoanAdded)} · Repaid ${formatRs(allLoan.totalRepaid)})`
     );
   }
 
@@ -1499,13 +1512,13 @@ export function buildLedgerStatementText(
     (a.d || '0000-00-00') > (b.d || '0000-00-00') ? 1 : -1
   );
   lines.push('');
-  lines.push('*सभी Advance / Payment / Loan एंट्री:*');
+  lines.push('*All Transactions:*');
   if (allMoney.length === 0) {
-    lines.push('• कोई लेन-देन एंट्री नहीं');
+    lines.push('• No transactions recorded');
   } else {
     allMoney.forEach((m) => {
       const label = getMoneyTypeLabel(m.t);
-      const dateStr = m.noDate || !m.d ? 'पुराना बकाया' : formatDisplayDate(m.d);
+      const dateStr = m.noDate || !m.d ? 'Opening Loan' : formatDisplayDate(m.d);
       const reason = getMoneyEntryNote(account, m);
       lines.push(
         `• ${dateStr} — ${label} ${formatRs(m.a)}${

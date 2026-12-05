@@ -36,7 +36,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
   const appUrl = getPublicAppUrl();
 
   const shareText =
-    'Attendance ऐप — स्टाफ़ हाज़िरी, सैलरी हिसाब, मल्टी-ब्रांच शॉप और PDF लेजर के लिए आसान ऐप:';
+    'Attendance & Payroll App — track staff attendance, salary statements, advances, and PDF ledgers effortlessly:';
 
   const showTempStatus = (msg: string) => {
     setStatusMsg(msg);
@@ -46,7 +46,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
   const handleInstallClick = async () => {
     const accepted = await install();
     if (accepted) {
-      showTempStatus('App आपके फ़ोन में इंस्टॉल हो रहा है ✓');
+      showTempStatus('Installing app on your device ✓');
     }
   };
 
@@ -54,10 +54,10 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
     try {
       await navigator.clipboard.writeText(appUrl);
       setCopied(true);
-      showTempStatus('ऐप का लिंक कॉपी हो गया ✓');
+      showTempStatus('App link copied ✓');
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      showTempStatus('कृपया ऊपर दिया लिंक कॉपी करें');
+      showTempStatus('Please copy the link shown above');
     }
   };
 
@@ -65,7 +65,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
-          title: 'Attendance — हाज़िरी व सैलरी हिसाब ऐप',
+          title: 'Attendance — Staff Attendance & Payroll',
           text: shareText,
           url: appUrl,
         });
@@ -89,7 +89,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="App इंस्टॉल व शेयर"
+        aria-label="Install and Share App"
         className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
@@ -104,18 +104,18 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
               className="h-12 w-12 rounded-2xl border border-slate-200 object-cover shadow-xs dark:border-slate-700"
             />
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
                 Attendance App
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                फुल-स्क्रीन मोबाइल ऐप · ऑफ़लाइन व क्लाउड सपोर्ट
+                Full-screen mobile app · Offline &amp; Cloud Sync
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label="Close"
             className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
@@ -126,19 +126,18 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
         <div className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900/70 dark:bg-indigo-950/30">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
             <Smartphone className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            <span>फ़ोन / कंप्यूटर में App इंस्टॉल करें</span>
+            <span>Install on Phone or Desktop</span>
           </div>
 
           {isInstalled ? (
             <div className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>यह ऐप आपके डिवाइस में पहले से App मोड में इंस्टॉल है ✓</span>
+              <span>Already installed on this device in App Mode ✓</span>
             </div>
           ) : isInstallable ? (
             <div className="mt-3 space-y-2">
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                एक क्लिक में होम स्क्रीन पर आइकन जुड़ जाएगा — बिना ब्राउज़र बार के
-                बिल्कुल मोबाइल App की तरह चलेगा और ऑफ़लाइन भी काम करेगा।
+                Add to your home screen with one tap — runs full-screen like a native app and works offline too.
               </p>
               <button
                 type="button"
@@ -146,7 +145,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700"
               >
                 <Download className="h-4 w-4" />
-                <span>अभी App इंस्टॉल करें</span>
+                <span>Install App Now</span>
               </button>
             </div>
           ) : (
@@ -154,7 +153,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
               {isInIframe && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-100">
                   <p className="font-semibold">
-                    सीधे 1-क्लिक Install के लिए इस App को अलग टैब में खोलें:
+                    Open in a standalone browser tab for 1-tap install:
                   </p>
                   <a
                     href={appUrl}
@@ -163,7 +162,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
                     className="mt-2 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Chrome / Safari में खोलकर Install करें</span>
+                    <span>Open in Chrome / Safari to Install</span>
                   </a>
                 </div>
               )}
@@ -171,36 +170,32 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
               {isIOS ? (
                 <ol className="space-y-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                   <li>
-                    1. iPhone / iPad में इस लिंक को <strong>Safari</strong> में
-                    खोलें और नीचे <strong>Share</strong> बटन दबाएं।
+                    1. Open this link in <strong>Safari</strong> on your iPhone / iPad and tap the <strong>Share</strong> button.
                   </li>
                   <li>
-                    2. स्क्रॉल करके <strong>Add to Home Screen</strong> चुनें —
-                    होम स्क्रीन पर Attendance App का आइकन बन जाएगा।
+                    2. Scroll down and select <strong>Add to Home Screen</strong> to install the Attendance App icon.
                   </li>
                 </ol>
               ) : isAndroid ? (
                 <ol className="space-y-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                   <li>
-                    1. Android <strong>Chrome</strong> में ऊपर दाईं ओर{' '}
-                    <strong>⋮ (मेन्यू)</strong> दबाएं।
+                    1. In Android <strong>Chrome</strong>, tap the{' '}
+                    <strong>⋮ (Menu)</strong> icon in the top-right corner.
                   </li>
                   <li>
-                    2. <strong>Install app</strong> या{' '}
-                    <strong>Add to Home screen</strong> चुनें — तुरंत ऐप
-                    इंस्टॉल हो जाएगा।
+                    2. Tap <strong>Install app</strong> or{' '}
+                    <strong>Add to Home screen</strong> to install immediately.
                   </li>
                 </ol>
               ) : (
                 <ol className="space-y-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                   <li>
-                    1. <strong>Android / Chrome:</strong> ऊपर दाईं ओर{' '}
-                    <strong>⋮ मेन्यू → Install app</strong> (या Address bar का
-                    Install आइकन) दबाएं।
+                    1. <strong>Android / Chrome:</strong> Open{' '}
+                    <strong>⋮ Menu → Install app</strong> (or click the install icon in the address bar).
                   </li>
                   <li>
-                    2. <strong>iPhone / Safari:</strong> नीचे{' '}
-                    <strong>Share → Add to Home Screen</strong> चुनें।
+                    2. <strong>iPhone / Safari:</strong> Tap{' '}
+                    <strong>Share → Add to Home Screen</strong>.
                   </li>
                 </ol>
               )}
@@ -211,7 +206,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
         {/* Section 2: Share App Link */}
         <div className="mt-3.5 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="text-sm font-bold text-slate-900 dark:text-white">
-            Staff या दूसरों को App भेजें
+            Share App with Staff or Team
           </div>
 
           <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono-num text-slate-600 break-all dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
@@ -230,7 +225,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
             className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
           >
             <Share2 className="h-4 w-4" />
-            <span>App लिंक शेयर करें</span>
+            <span>Share App Link</span>
           </button>
 
           <div className="mt-2.5 grid grid-cols-2 gap-2">
@@ -241,7 +236,7 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
               className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              <span>WhatsApp पर भेजें</span>
+              <span>Send on WhatsApp</span>
             </a>
 
             <button
@@ -252,12 +247,12 @@ export const InstallShareModal: React.FC<InstallShareModalProps> = ({
               {copied ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>लिंक कॉपी हुआ</span>
+                  <span>Link Copied</span>
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" />
-                  <span>लिंक कॉपी करें</span>
+                  <span>Copy Link</span>
                 </>
               )}
             </button>
@@ -277,8 +272,8 @@ export const AppShareDownloadButton: React.FC = () => {
       <button
         type="button"
         onClick={() => setModalOpen(true)}
-        aria-label={isInstalled ? 'App शेयर करें' : 'App इंस्टॉल या शेयर करें'}
-        title={isInstalled ? 'App शेयर करें' : 'App इंस्टॉल / शेयर करें'}
+        aria-label={isInstalled ? 'Share App' : 'Install or Share App'}
+        title={isInstalled ? 'Share App' : 'Install / Share App'}
         className={`inline-flex h-9 w-9 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border transition-colors sm:h-10 sm:w-auto sm:px-3 ${
           isInstallable && !isInstalled
             ? 'border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700'
@@ -292,10 +287,10 @@ export const AppShareDownloadButton: React.FC = () => {
         )}
         <span className="hidden md:inline text-xs font-semibold">
           {isInstalled
-            ? 'App शेयर'
+            ? 'Share App'
             : isInstallable
-              ? 'App इंस्टॉल'
-              : 'App इंस्टॉल / शेयर'}
+              ? 'Install App'
+              : 'Install / Share'}
         </span>
       </button>
 
@@ -353,14 +348,14 @@ export const PWAInstallBanner: React.FC = () => {
           />
           <div className="min-w-0">
             <div className="truncate text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
-              Attendance को मोबाइल App बनाएं
+              Install Attendance Mobile App
             </div>
             <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
               {isInstallable
-                ? '1 क्लिक में होम स्क्रीन पर इंस्टॉल करें — ऑफ़लाइन भी चलेगा'
+                ? '1-tap install on your home screen — works offline too'
                 : isIOS
-                  ? 'iPhone Safari से होम स्क्रीन पर जोड़ें — फुल-स्क्रीन App मोड'
-                  : 'फुल-स्क्रीन App की तरह फ़ोन में सेव करें व ऑफ़लाइन चलाएं'}
+                  ? 'Add to Home Screen via Safari — full-screen App Mode'
+                  : 'Save to your device for full-screen & offline access'}
             </div>
           </div>
         </div>
@@ -372,12 +367,12 @@ export const PWAInstallBanner: React.FC = () => {
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
           >
             <Download className="h-3.5 w-3.5 shrink-0" />
-            <span>{isInstallable ? 'Install करें' : 'App इंस्टॉल'}</span>
+            <span>{isInstallable ? 'Install' : 'Install App'}</span>
           </button>
           <button
             type="button"
             onClick={handleDismiss}
-            aria-label="बैनर बंद करें"
+            aria-label="Dismiss banner"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
           >
             <X className="h-4 w-4" />
@@ -421,19 +416,19 @@ export const PWAUpdateToast: React.FC = () => {
       role="status"
       className="fixed bottom-20 right-4 z-40 flex items-center gap-2.5 rounded-2xl border border-indigo-300 bg-indigo-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-lg md:bottom-4"
     >
-      <span>App का नया अपडेट तैयार है</span>
+      <span>New app update ready</span>
       <button
         type="button"
         onClick={() => void updateHandler(true)}
         className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50"
       >
         <RefreshCw className="h-3 w-3" />
-        <span>अपडेट करें</span>
+        <span>Update</span>
       </button>
       <button
         type="button"
         onClick={() => setUpdateHandler(null)}
-        aria-label="बंद करें"
+        aria-label="Close"
         className="rounded p-0.5 text-indigo-200 hover:text-white"
       >
         <X className="h-3.5 w-3.5" />
@@ -453,7 +448,7 @@ export const OfflineIndicator: React.FC = () => {
       className="fixed bottom-20 left-4 z-40 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 shadow-md md:bottom-4 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0" />
-      <span>Offline Mode — आपका डेटा सुरक्षित है</span>
+      <span>Offline Mode — Your data is safe locally</span>
     </div>
   );
 };

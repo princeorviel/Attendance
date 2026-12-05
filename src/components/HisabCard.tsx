@@ -51,6 +51,7 @@ interface HisabCardProps {
   ) => void;
   onShareLedger: () => void;
   onOpenLoanAccount?: () => void;
+  onOpenTransactions?: (filter: 'all' | 'adv' | 'pay') => void;
   onJumpToMonthYear?: (nextYear: number, nextMonthIndex: number) => void;
 }
 
@@ -87,6 +88,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   onChangeSalaryRule,
   onShareLedger,
   onOpenLoanAccount,
+  onOpenTransactions,
   onJumpToMonthYear,
 }) => {
   const [salaryReviewSent, setSalaryReviewSent] = useState(false);
@@ -95,7 +97,6 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     counts,
     daysInMonth,
     totalWorkingDays,
-    workingDaysUpToDate,
     divisorDays,
     baseDaysUpToDate,
     salaryBasis,
@@ -108,8 +109,6 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     totalAdvance,
     totalPayment,
     totalLoanEmi,
-    loanRemaining,
-    loanTotalAdded,
     openingBalance,
     carryForwardBreakdown,
     netBalance,
@@ -173,6 +172,14 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   const hasEarningsBasis = salary > 0 || isCustomDirectRate;
   const canEditRule = Boolean(!readOnlyFinance && onChangeSalaryRule);
   const hasCarryForward = Math.round(openingBalance) !== 0;
+  const accountedDeductDays =
+    counts.A + counts.L + counts.H * 0.5 + unmarkedDays;
+  const totalDeductDays = Math.max(0, baseDaysUpToDate - payableDays);
+  const otherDeductDays = Math.max(0, totalDeductDays - accountedDeductDays);
+  const showItemizedDeductions =
+    totalDeductDays > 0.001 &&
+    payableDays > 0 &&
+    accountedDeductDays + otherDeductDays <= baseDaysUpToDate + 0.001;
   const showTotalRow =
     hasEarningsBasis ||
     hasCarryForward ||
@@ -231,7 +238,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   };
 
   const ruleBadgeShort = isCustomDirectRate
-    ? `${formatRs(perDayRate)}/दिन`
+    ? `${formatRs(perDayRate)}/day`
     : `÷${divisorDays}`;
 
   return (
@@ -239,7 +246,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-            {account.name} का हिसाब
+            {account.name}&apos;s Salary
           </h2>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             {typeof monthIndex === 'number' &&
@@ -269,13 +276,13 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                     onClick={onResetToCurrentMonth}
                     className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                   >
-                    आज
+                    Today
                   </button>
                 )}
               </>
             ) : (
               <span className="font-mono-num text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-                {formatDisplayDate(upToDate)} तक
+                Up to {formatDisplayDate(upToDate)}
               </span>
             )}
           </div>
@@ -286,7 +293,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 sm:min-h-[38px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <Share2 className="h-3.5 w-3.5" />
-          <span>शेयर</span>
+          <span>Share</span>
         </button>
       </div>
 
@@ -295,10 +302,10 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-red-400 bg-red-50 px-3 py-2 text-xs dark:border-red-700 dark:bg-red-950/50">
           <div className="min-w-0">
             <div className="font-extrabold text-red-700 dark:text-red-300">
-              ❌ सैलरी डेटा मिसमैच ({salaryMismatch.title})
+              Salary Data Mismatch ({salaryMismatch.title})
             </div>
             <div className="mt-0.5 text-[11px] text-red-800 dark:text-red-200">
-              स्टाफ़: <strong>{salaryMismatch.staffDisplay}</strong> · मालिक (लॉक्ड):{' '}
+              Staff: <strong>{salaryMismatch.staffDisplay}</strong> · Owner (Locked):{' '}
               <strong>{salaryMismatch.ownerDisplay}</strong>
             </div>
           </div>
@@ -309,14 +316,14 @@ export const HisabCard: React.FC<HisabCardProps> = ({
               onClick={async () => {
                 await onSendMismatchReview(
                   salaryMismatch,
-                  'कृपया इस महीने की सैलरी जांच कर सुधारें'
+                  'Please review and update this month salary'
                 );
                 setSalaryReviewSent(true);
               }}
               className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:bg-amber-600"
             >
               <Send className="h-3 w-3" />
-              <span>{salaryReviewSent ? 'रिव्यू भेजा गया' : 'रिव्यू भेजें'}</span>
+              <span>{salaryReviewSent ? 'Review Sent' : 'Send Review'}</span>
             </button>
           )}
         </div>
@@ -329,7 +336,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             htmlFor="hisab-upto-date"
             className="block truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400"
           >
-            इस तारीख तक हिसाब
+            Calculate Up To
           </label>
           <input
             id="hisab-upto-date"
@@ -348,7 +355,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
               htmlFor="monthly-salary-input"
               className="block truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400"
             >
-              महीने की सैलरी (₹)
+              Monthly Salary (₹)
             </label>
             {canEditRule && (
               <button
@@ -370,7 +377,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             inputMode="decimal"
             value={salary || ''}
             readOnly={Boolean(readOnlyFinance)}
-            placeholder={readOnlyFinance ? 'Owner सेट करेंगे' : 'जैसे 12000'}
+            placeholder={readOnlyFinance ? 'Set by Owner' : 'e.g. 12000'}
             onChange={(e) => {
               if (!readOnlyFinance) {
                 onChangeSalary(parseFloat(e.target.value) || 0);
@@ -387,7 +394,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
 
       {readOnlyFinance ? (
         <p className="mt-1 text-[11px] font-medium text-slate-400">
-          {readOnlyHint || 'केवल Owner सैलरी बदल सकते हैं'}
+          {readOnlyHint || 'Only the Owner can edit salary'}
         </p>
       ) : (
         !hasEarningsBasis &&
@@ -397,7 +404,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             onClick={() => onChangeSalary(lastKnownSalary)}
             className="mt-1.5 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
           >
-            पिछली सैलरी ({formatRs(lastKnownSalary)}) लागू करें
+            Apply previous salary ({formatRs(lastKnownSalary)})
           </button>
         )
       )}
@@ -431,11 +438,11 @@ export const HisabCard: React.FC<HisabCardProps> = ({
               <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
                   {openingBalance > 0
-                    ? 'पिछला बाकी (Carry Forward)'
-                    : 'पिछला एडवांस / बकाया'}
+                    ? 'Opening Balance (Carry Forward)'
+                    : 'Previous Advance Balance'}
                 </span>
                 <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-indigo-600 underline decoration-indigo-300 underline-offset-2 group-hover:text-indigo-700 dark:text-indigo-400 dark:decoration-indigo-700">
-                  विवरण देखें
+                  View Details
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-1">
@@ -456,103 +463,122 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           </div>
         )}
 
-        {hasEarningsBasis && (
-          <>
-            <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                <span>
-                  {isCustomDirectRate ? 'प्रतिदिन रेट' : 'महीने की सैलरी'}
+        {hasEarningsBasis &&
+          (showItemizedDeductions ? (
+            <>
+              <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+                <span className="text-slate-600 dark:text-slate-300">
+                  {isWorkingDaysBasis
+                    ? `Base Salary (${baseDaysUpToDate} working ${baseDaysUpToDate === 1 ? 'day' : 'days'} × ${formatRs(perDayRate)})`
+                    : `Base Salary (${baseDaysUpToDate} ${baseDaysUpToDate === 1 ? 'day' : 'days'} × ${formatRs(perDayRate)})`}
                 </span>
-                {canEditRule ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomEditorOpen(false);
-                      setRuleModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1 font-medium text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-700 dark:text-indigo-400 dark:decoration-indigo-700"
-                  >
-                    <span>
-                      {isCustomDirectRate
-                        ? '(कस्टम · बदलें)'
-                        : `(÷ ${divisorDays} दिन · बदलें)`}
-                    </span>
-                  </button>
-                ) : (
-                  <span>
-                    {isCustomDirectRate ? '(कस्टम)' : `(÷ ${divisorDays} दिन)`}
-                  </span>
-                )}
+                <span className="font-mono-num shrink-0 font-semibold text-slate-900 dark:text-slate-100">
+                  {formatRs(perDayRate * baseDaysUpToDate)}
+                </span>
               </div>
-              <span className="font-mono-num shrink-0 font-medium text-slate-900 dark:text-slate-100">
-                {isCustomDirectRate ? `${formatRs(perDayRate)}/दिन` : formatRs(salary)}
-              </span>
-            </div>
 
-            <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-              <span className="text-slate-600 dark:text-slate-300">
-                {isWorkingDaysBasis
-                  ? `${workingDaysUpToDate} दिन (रविवार छोड़कर) × ${formatRs(perDayRate)}`
-                  : `${baseDaysUpToDate} दिन × ${formatRs(perDayRate)}`}
-              </span>
-              <span className="font-mono-num shrink-0 font-medium text-slate-900 dark:text-slate-100">
-                {formatRs(perDayRate * baseDaysUpToDate)}
-              </span>
-            </div>
+              {counts.A > 0 && (
+                <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Absent ({counts.A} {counts.A === 1 ? 'day' : 'days'})
+                  </span>
+                  <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
+                    − {formatRs(perDayRate * counts.A)}
+                  </span>
+                </div>
+              )}
 
-            <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-              <span className="text-slate-600 dark:text-slate-300">
-                Absent {counts.A} दिन × {formatRs(perDayRate)}
-              </span>
-              <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
-                − {formatRs(perDayRate * counts.A)}
-              </span>
-            </div>
+              {counts.L > 0 && (
+                <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Leave ({counts.L} {counts.L === 1 ? 'day' : 'days'})
+                  </span>
+                  <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
+                    − {formatRs(perDayRate * counts.L)}
+                  </span>
+                </div>
+              )}
 
-            <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-              <span className="text-slate-600 dark:text-slate-300">
-                {unmarkedDays > 0 || isWorkingDaysBasis
-                  ? `Leave ${counts.L} + Half ${counts.H} + बिना entry ${unmarkedDays} दिन`
-                  : `Leave ${counts.L} + Half ${counts.H} दिन`}
-              </span>
-              <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
-                −{' '}
-                {formatRs(
-                  perDayRate *
-                    (counts.L +
-                      counts.H * 0.5 +
-                      (unmarkedDays > 0 || isWorkingDaysBasis ? unmarkedDays : 0))
-                )}
-              </span>
-            </div>
+              {counts.H > 0 && (
+                <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Half Day ({counts.H})
+                  </span>
+                  <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
+                    − {formatRs(perDayRate * counts.H * 0.5)}
+                  </span>
+                </div>
+              )}
 
+              {unmarkedDays > 0 && (
+                <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Unmarked ({unmarkedDays} {unmarkedDays === 1 ? 'day' : 'days'})
+                  </span>
+                  <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
+                    − {formatRs(perDayRate * unmarkedDays)}
+                  </span>
+                </div>
+              )}
+
+              {otherDeductDays > 0.01 && (
+                <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Unpaid Holiday ({Number(otherDeductDays.toFixed(1))}{' '}
+                    {otherDeductDays === 1 ? 'day' : 'days'})
+                  </span>
+                  <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
+                    − {formatRs(perDayRate * otherDeductDays)}
+                  </span>
+                </div>
+              )}
+            </>
+          ) : (
             <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
               <span className="text-slate-700 dark:text-slate-200">
-                {isWorkingDaysBasis
-                  ? `इस महीने की कमाई (${payableDays} दिन${
-                      counts.O > 0 ? ` · ${counts.P}P + ${counts.O} छुट्टी Paid` : ''
-                    })`
-                  : `इस महीने की कमाई (${payableDays} दिन)`}
+                {payableDays > 0
+                  ? `Salary Earned (${payableDays} ${payableDays === 1 ? 'day' : 'days'} × ${formatRs(perDayRate)})`
+                  : 'Salary Earned (0 days)'}
               </span>
               <span className="font-mono-num shrink-0 font-semibold text-slate-900 dark:text-white">
                 {formatRs(grossEarned)}
               </span>
             </div>
-          </>
-        )}
+          ))}
 
-        <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-          <span className="text-slate-600 dark:text-slate-300">Advance लिया</span>
-          <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
-            − {formatRs(totalAdvance)}
-          </span>
-        </div>
+        {totalAdvance > 0 &&
+          (onOpenTransactions ? (
+            <div className="py-1 sm:py-1.5">
+              <button
+                type="button"
+                onClick={() => onOpenTransactions('adv')}
+                className="touch-manipulation group -mx-2 flex min-h-[38px] w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-xl px-2 py-1 text-left transition-colors hover:bg-rose-50/70 active:bg-rose-100/70 dark:hover:bg-rose-950/35"
+              >
+                <span className="font-medium text-slate-700 group-hover:text-rose-700 dark:text-slate-200 dark:group-hover:text-rose-300">
+                  Advance Taken
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <span className="font-mono-num font-semibold text-red-600 dark:text-red-400">
+                    − {formatRs(totalAdvance)}
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-rose-600 dark:text-slate-500 dark:group-hover:text-rose-400" />
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+              <span className="text-slate-600 dark:text-slate-300">Advance Taken</span>
+              <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
+                − {formatRs(totalAdvance)}
+              </span>
+            </div>
+          ))}
 
-        {(totalLoanEmi > 0 || loanRemaining > 0) && (
+        {totalLoanEmi > 0 && (
           <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="font-medium text-amber-800 dark:text-amber-300">
-                बड़े Advance / Loan किश्त (EMI)
+                Loan EMI Deduction
               </span>
               {onOpenLoanAccount && (
                 <button
@@ -560,7 +586,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   onClick={onOpenLoanAccount}
                   className="text-[11px] font-semibold text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-700 dark:text-indigo-400"
                 >
-                  {totalLoanEmi > 0 ? '(बदलें / देखें)' : '(किश्त काटें)'}
+                  (Edit / View)
                 </button>
               )}
             </div>
@@ -570,21 +596,42 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-          <span className="text-slate-600 dark:text-slate-300">Payment मिली</span>
-          <span className="font-mono-num shrink-0 font-medium text-emerald-600 dark:text-emerald-400">
-            − {formatRs(totalPayment)}
-          </span>
-        </div>
+        {totalPayment > 0 &&
+          (onOpenTransactions ? (
+            <div className="py-1 sm:py-1.5">
+              <button
+                type="button"
+                onClick={() => onOpenTransactions('pay')}
+                className="touch-manipulation group -mx-2 flex min-h-[38px] w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-xl px-2 py-1 text-left transition-colors hover:bg-emerald-50/70 active:bg-emerald-100/70 dark:hover:bg-emerald-950/35"
+              >
+                <span className="font-medium text-slate-700 group-hover:text-emerald-700 dark:text-slate-200 dark:group-hover:text-emerald-300">
+                  Payment Received
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
+                    − {formatRs(totalPayment)}
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-600 dark:text-slate-500 dark:group-hover:text-emerald-400" />
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+              <span className="text-slate-600 dark:text-slate-300">Payment Received</span>
+              <span className="font-mono-num shrink-0 font-medium text-emerald-600 dark:text-emerald-400">
+                − {formatRs(totalPayment)}
+              </span>
+            </div>
+          ))}
 
         {showTotalRow && (
           <div className="flex items-center justify-between gap-2 pt-2.5 pb-0.5 text-sm font-bold sm:pt-3 sm:text-base">
             <span className="text-slate-900 dark:text-white">
               {totalLoanEmi > 0
-                ? 'हाथ में देय सैलरी (किश्त बाद)'
+                ? 'In-Hand Payable (After EMI)'
                 : hasCarryForward
-                  ? 'कुल बाकी (पिछले हिसाब सहित)'
-                  : 'बाकी (इस तारीख तक)'}
+                  ? 'Net Payable (Incl. Opening)'
+                  : 'Net Payable'}
             </span>
             <span
               className={`font-mono-num shrink-0 text-base sm:text-lg ${
@@ -600,7 +647,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
 
         {!hasEarningsBasis && (
           <p className="pt-2.5 text-center text-xs text-slate-500 dark:text-slate-400">
-            सैलरी भरो तो इस महीने की कमाई भी जुड़ जाएगी
+            Enter monthly salary above to calculate earnings automatically
           </p>
         )}
       </div>
@@ -614,7 +661,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="सैलरी हिसाब का तरीका चुनें"
+            aria-label="Choose salary calculation rule"
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-900"
           >
@@ -623,16 +670,16 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      सैलरी हिसाब का तरीका चुनें
+                      Salary Calculation Rule
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      अपनी दुकान या मालिक के नियम के हिसाब से चुनें
+                      Select how daily rate is calculated each month
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={closeModal}
-                    aria-label="बंद करें"
+                    aria-label="Close"
                     className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <X className="h-5 w-5" />
@@ -650,10 +697,10 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                     />
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-indigo-950 dark:text-indigo-100">
-                        इसे अपना Default बनाएं
+                        Set as Default Rule
                       </div>
                       <p className="text-[11px] leading-snug text-indigo-800/80 dark:text-indigo-300/85">
-                        अभी आपका Default:{' '}
+                        Current Default:{' '}
                         <span className="font-semibold">
                           {formatSalaryRuleLabel(
                             effectiveDefaultRule,
@@ -679,13 +726,13 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        <span>फिक्स 26 दिन (सैलरी ÷ 26 · सभी महीने)</span>
+                        <span>Fixed 26 Days (Salary ÷ 26 · All Months)</span>
                         {areSalaryRulesEqual(
                           effectiveDefaultRule,
                           buildFixedDaysSalaryRule(26)
                         ) && (
                           <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                            आपका Default
+                            Default
                           </span>
                         )}
                         {salaryBasis === 'custom_days' &&
@@ -695,12 +742,12 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                           )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        कुल 26 दिन (सैलरी ÷ 26) · सिर्फ़ Absent / Unpaid Leave / Half कटेंगे
+                        26-day base · Only Absent, Unpaid Leave &amp; Half Day are deducted
                       </p>
                     </div>
                     {salary > 0 && (
                       <span className="font-mono-num shrink-0 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-                        {formatRs(salary / 26)}/दिन
+                        {formatRs(salary / 26)}/day
                       </span>
                     )}
                   </button>
@@ -717,12 +764,12 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        <span>महीने के पूरे दिन (28 / 29 / 30 / 31)</span>
+                        <span>Calendar Month Days (28 / 29 / 30 / 31)</span>
                         {areSalaryRulesEqual(effectiveDefaultRule, {
                           basis: 'calendar_days',
                         }) && (
                           <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                            आपका Default
+                            Default
                           </span>
                         )}
                         {salaryBasis === 'calendar_days' && (
@@ -730,12 +777,12 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        महीने के हिसाब से अपने आप ÷ {daysInMonth} दिन · सिर्फ़ Absent / Leave / Half कटेंगे
+                        Auto ÷ {daysInMonth} days · Only Absent, Leave &amp; Half Day deducted
                       </p>
                     </div>
                     {salary > 0 && (
                       <span className="font-mono-num shrink-0 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-                        {formatRs(salary / daysInMonth)}/दिन
+                        {formatRs(salary / daysInMonth)}/day
                       </span>
                     )}
                   </button>
@@ -752,12 +799,12 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        <span>रविवार छोड़कर (ऑटो)</span>
+                        <span>Working Days (Excl. Sundays)</span>
                         {areSalaryRulesEqual(effectiveDefaultRule, {
                           basis: 'working_days',
                         }) && (
                           <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                            आपका Default
+                            Default
                           </span>
                         )}
                         {salaryBasis === 'working_days' && (
@@ -765,17 +812,17 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        इस महीने ÷ {totalWorkingDays} काम के दिन · Present + छुट्टी का पूरा पेमेंट
+                        ÷ {totalWorkingDays} working days this month · Paid for Present + Holidays
                       </p>
                     </div>
                     {salary > 0 && totalWorkingDays > 0 && (
                       <span className="font-mono-num shrink-0 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-                        {formatRs(salary / totalWorkingDays)}/दिन
+                        {formatRs(salary / totalWorkingDays)}/day
                       </span>
                     )}
                   </button>
 
-                  {/* Option 3: Quick Fixed Days Selector (26 / 27 / 28 / 30 / 31 or own 1-31) */}
+                  {/* Option 4: Quick Fixed Days Selector (26 / 27 / 28 / 30 / 31 or own 1-31) */}
                   <div
                     className={`rounded-xl border p-3 ${
                       salaryBasis === 'custom_days' && Boolean(salaryRule.customDays)
@@ -785,13 +832,13 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        फिक्स दिन चुनें (कोई भी दिन Default करें)
+                        Custom Fixed Days
                       </div>
                       {effectiveDefaultRule.basis === 'custom_days' &&
                         effectiveDefaultRule.customDays &&
                         !effectiveDefaultRule.customDailyRate && (
                           <span className="shrink-0 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                            आपका Default: {effectiveDefaultRule.customDays} दिन
+                            Default: {effectiveDefaultRule.customDays}d
                           </span>
                         )}
                     </div>
@@ -827,7 +874,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                                     : 'text-slate-400 dark:text-slate-500'
                               }`}
                             >
-                              {isThisDefault ? 'Default' : 'दिन'}
+                              {isThisDefault ? 'Default' : 'days'}
                             </span>
                           </button>
                         );
@@ -841,7 +888,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         inputMode="numeric"
                         value={quickFixedDaysInput}
                         onChange={(e) => setQuickFixedDaysInput(e.target.value)}
-                        placeholder="कोई भी दिन लिखें (1–31)"
+                        placeholder="Enter days (1–31)"
                         className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono-num text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                       <button
@@ -853,20 +900,20 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         }}
                         className="min-h-[36px] shrink-0 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-45"
                       >
-                        लागू करें
+                        Apply
                       </button>
                     </div>
                     {salary > 0 && parsedQuickFixedDays && (
                       <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        {parsedQuickFixedDays} दिन पर प्रतिदिन रेट:{' '}
+                        Daily rate at {parsedQuickFixedDays} days:{' '}
                         <span className="font-mono-num font-semibold text-indigo-600 dark:text-indigo-400">
-                          {formatRs(salary / parsedQuickFixedDays)}/दिन
+                          {formatRs(salary / parsedQuickFixedDays)}/day
                         </span>
                       </p>
                     )}
                   </div>
 
-                  {/* Option 4: Advanced Custom (Direct rate, Sunday/Holiday paid toggles) */}
+                  {/* Option 5: Advanced Custom (Direct rate, Sunday/Holiday paid toggles) */}
                   <button
                     type="button"
                     onClick={() => setCustomEditorOpen(true)}
@@ -878,7 +925,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        <span>एडवांस कस्टम नियम (रेट / रविवार सेटिंग)</span>
+                        <span>Advanced Custom Rule</span>
                         {effectiveDefaultRule.basis === 'custom_days' &&
                           (Boolean(effectiveDefaultRule.customDailyRate) ||
                             !areSalaryRulesEqual(
@@ -888,7 +935,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                               )
                             )) && (
                             <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                              आपका Default
+                              Default
                             </span>
                           )}
                         {salaryBasis === 'custom_days' && (
@@ -896,7 +943,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        सीधा प्रतिदिन रेट ₹, Sunday Paid, Holiday व Present/Absent नियम
+                        Direct daily rate ₹, Sunday Paid, Holiday &amp; deduction rules
                       </p>
                     </div>
                     <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
@@ -910,19 +957,19 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                     <button
                       type="button"
                       onClick={() => setCustomEditorOpen(false)}
-                      aria-label="वापस"
+                      aria-label="Back"
                       className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     >
                       <ChevronLeft className="h-4 w-4" />
                     </button>
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      अपना सैलरी नियम सेट करें
+                      Custom Salary Rule
                     </h3>
                   </div>
                   <button
                     type="button"
                     onClick={closeModal}
-                    aria-label="बंद करें"
+                    aria-label="Close"
                     className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
                     <X className="h-5 w-5" />
@@ -933,7 +980,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   {/* Rate Mode Selector */}
                   <div>
                     <div className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      रेट कैसे तय हो?
+                      How should daily rate be calculated?
                     </div>
                     <div className="mt-1.5 grid grid-cols-2 gap-2">
                       <button
@@ -945,7 +992,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                             : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
-                        सीधा प्रतिदिन रेट (₹)
+                        Direct Daily Rate (₹)
                       </button>
                       <button
                         type="button"
@@ -956,7 +1003,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                             : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
-                        महीने की सैलरी से
+                        From Monthly Salary
                       </button>
                     </div>
 
@@ -967,7 +1014,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         inputMode="decimal"
                         value={customRateInput}
                         onChange={(e) => setCustomRateInput(e.target.value)}
-                        placeholder="प्रतिदिन रेट ₹ लिखें"
+                        placeholder="Enter daily rate ₹"
                         className="mt-2 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                     ) : (
@@ -978,7 +1025,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         inputMode="numeric"
                         value={customDaysInput}
                         onChange={(e) => setCustomDaysInput(e.target.value)}
-                        placeholder="महीने के कुल दिन (1–31)"
+                        placeholder="Total monthly days (1–31)"
                         className="mt-2 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
                     )}
@@ -988,7 +1035,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        रविवार का पैसा मिले (Sunday Paid)
+                        Sunday Paid
                       </span>
                       <button
                         type="button"
@@ -999,13 +1046,13 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                             : 'border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
-                        {customSundayPaid ? 'हाँ' : 'नहीं'}
+                        {customSundayPaid ? 'Yes' : 'No'}
                       </button>
                     </div>
 
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        अन्य छुट्टी का पैसा मिले (Holiday Paid)
+                        Public Holiday Paid
                       </span>
                       <button
                         type="button"
@@ -1016,13 +1063,13 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                             : 'border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
-                        {customHolidayPaid ? 'हाँ' : 'नहीं'}
+                        {customHolidayPaid ? 'Yes' : 'No'}
                       </button>
                     </div>
 
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        हिसाब का तरीका
+                        Calculation Mode
                       </span>
                       <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800">
                         <button
@@ -1034,7 +1081,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                               : 'text-slate-600 dark:text-slate-400'
                           }`}
                         >
-                          Present गिनें
+                          Count Present
                         </button>
                         <button
                           type="button"
@@ -1045,7 +1092,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                               : 'text-slate-600 dark:text-slate-400'
                           }`}
                         >
-                          Absent काटें
+                          Deduct Absent
                         </button>
                       </div>
                     </div>
@@ -1058,7 +1105,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                       onChange={(e) => setSaveAsDefault(e.target.checked)}
                       className="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                     />
-                    <span>इसे अपना Default सैलरी नियम भी बनाएं</span>
+                    <span>Set this as my Default salary rule</span>
                   </label>
 
                   <button
@@ -1067,9 +1114,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                     onClick={handleSaveCustomRule}
                     className="min-h-[44px] w-full rounded-xl bg-indigo-600 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    {saveAsDefault
-                      ? 'नियम सेव करें व Default बनाएं'
-                      : 'नियम सेव करें'}
+                    {saveAsDefault ? 'Save & Set as Default' : 'Save Rule'}
                   </button>
                 </div>
               </>
@@ -1078,7 +1123,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         </div>
       )}
 
-      {/* Carry Forward (पिछला बाकी) Detailed Breakdown Modal */}
+      {/* Carry Forward Detailed Breakdown Modal */}
       {carryForwardOpen && hasCarryForward && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
@@ -1087,7 +1132,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="पिछला बाकी पूरा विवरण"
+            aria-label="Opening Balance Breakdown"
             onClick={(e) => e.stopPropagation()}
             className="flex max-h-[86vh] w-full max-w-md flex-col rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
           >
@@ -1096,19 +1141,19 @@ export const HisabCard: React.FC<HisabCardProps> = ({
               <div className="min-w-0">
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
                   {openingBalance > 0
-                    ? 'पिछला बाकी — पूरा विवरण'
-                    : 'पिछला एडवांस / बकाया — पूरा विवरण'}
+                    ? 'Opening Balance Breakdown'
+                    : 'Previous Advance Balance'}
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   {typeof monthIndex === 'number' && typeof year === 'number'
-                    ? `${MONTH_NAMES[monthIndex]} ${year} से पहले के ${carryForwardBreakdown.length} महीने का हिसाब`
-                    : `पिछले ${carryForwardBreakdown.length} महीने का संचित हिसाब`}
+                    ? `${carryForwardBreakdown.length} prior ${carryForwardBreakdown.length === 1 ? 'month' : 'months'} before ${MONTH_NAMES[monthIndex]} ${year}`
+                    : `Summary of ${carryForwardBreakdown.length} previous months`}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCarryForwardOpen(false)}
-                aria-label="बंद करें"
+                aria-label="Close"
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
@@ -1127,11 +1172,11 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 <div>
                   <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     {openingBalance > 0
-                      ? 'कुल पिछला लेना बाकी (Carry Forward)'
-                      : 'कुल पिछला एडवांस / बकाया'}
+                      ? 'Total Carry Forward Due'
+                      : 'Total Previous Advance'}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    किसी भी महीने पर टैप करके पूरा हिसाब खोलें
+                    Tap any month below to open its full statement
                   </div>
                 </div>
                 <div
@@ -1152,7 +1197,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             <div className="mt-3 flex-1 space-y-2.5 overflow-y-auto px-4 pb-4 sm:px-5">
               {carryForwardBreakdown.length === 0 ? (
                 <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                  पिछले महीनों का कोई विवरण उपलब्ध नहीं है।
+                  No previous month history available.
                 </p>
               ) : (
                 carryForwardBreakdown.map((item) => {
@@ -1209,8 +1254,8 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                           </div>
                           <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                             {item.salary > 0
-                              ? `सैलरी ${formatRs(item.salary)} · ${item.payableDays} दिन`
-                              : `${item.payableDays} दिन`}
+                              ? `Salary ${formatRs(item.salary)} · ${item.payableDays} days`
+                              : `${item.payableDays} days`}
                             {item.counts.P > 0 || item.counts.A > 0
                               ? ` (${item.counts.P}P · ${item.counts.A}A${
                                   item.counts.H > 0 ? ` · ${item.counts.H}H` : ''
@@ -1227,7 +1272,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                             }}
                             className="touch-manipulation inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1 text-xs font-bold text-indigo-700 shadow-2xs transition-colors hover:bg-indigo-50 active:scale-[0.98] dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
                           >
-                            <span>खोलें</span>
+                            <span>Open</span>
                             <ChevronRight className="h-3.5 w-3.5" />
                           </button>
                         )}
@@ -1235,52 +1280,55 @@ export const HisabCard: React.FC<HisabCardProps> = ({
 
                       <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-dashed border-slate-200 pt-2 text-xs dark:border-slate-700">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-slate-500 dark:text-slate-400">कमाई</span>
+                          <span className="text-slate-500 dark:text-slate-400">Earned</span>
                           <span className="font-mono-num font-semibold text-slate-800 dark:text-slate-100">
                             {formatRs(item.grossEarned)}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-slate-500 dark:text-slate-400">Advance</span>
-                          <span className="font-mono-num font-semibold text-rose-600 dark:text-rose-400">
-                            − {formatRs(item.totalAdvance)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-slate-500 dark:text-slate-400">Payment</span>
-                          <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
-                            − {formatRs(item.totalPayment)}
-                          </span>
-                        </div>
-                        {item.totalLoanEmi > 0 ? (
+                        {item.totalAdvance > 0 && (
                           <div className="flex items-center justify-between gap-1">
-                            <span className="text-amber-700 dark:text-amber-300">Loan किश्त</span>
+                            <span className="text-slate-500 dark:text-slate-400">Advance</span>
+                            <span className="font-mono-num font-semibold text-rose-600 dark:text-rose-400">
+                              − {formatRs(item.totalAdvance)}
+                            </span>
+                          </div>
+                        )}
+                        {item.totalPayment > 0 && (
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-slate-500 dark:text-slate-400">Payment</span>
+                            <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
+                              − {formatRs(item.totalPayment)}
+                            </span>
+                          </div>
+                        )}
+                        {item.totalLoanEmi > 0 && (
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-amber-700 dark:text-amber-300">Loan EMI</span>
                             <span className="font-mono-num font-semibold text-amber-700 dark:text-amber-300">
                               − {formatRs(item.totalLoanEmi)}
                             </span>
                           </div>
-                        ) : (
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-slate-500 dark:text-slate-400">महीने का नेट</span>
-                            <span
-                              className={`font-mono-num font-bold ${
-                                monthNetPositive
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-rose-600 dark:text-rose-400'
-                              }`}
-                            >
-                              {monthNetPositive
-                                ? `+ ${formatRs(item.monthNet)}`
-                                : `− ${formatRs(Math.abs(item.monthNet))}`}
-                            </span>
-                          </div>
                         )}
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-slate-500 dark:text-slate-400">Month Net</span>
+                          <span
+                            className={`font-mono-num font-bold ${
+                              monthNetPositive
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {monthNetPositive
+                              ? `+ ${formatRs(item.monthNet)}`
+                              : `− ${formatRs(Math.abs(item.monthNet))}`}
+                          </span>
+                        </div>
                       </div>
 
                       {priorAdvWithReason.length > 0 && (
                         <div className="mt-2 space-y-0.5 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] dark:bg-slate-900/60">
                           <div className="font-semibold text-rose-700 dark:text-rose-300">
-                            Advance विवरण:
+                            Advance Notes:
                           </div>
                           {priorAdvWithReason.map((adv) => (
                             <div
@@ -1301,12 +1349,12 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                       <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-1.5 text-[11px] dark:border-slate-700/80">
                         <span className="font-medium text-slate-600 dark:text-slate-300">
                           {item.totalLoanEmi > 0
-                            ? `महीने का नेट: ${
+                            ? `Month Net: ${
                                 monthNetPositive
                                   ? `+${formatRs(item.monthNet)}`
                                   : `−${formatRs(Math.abs(item.monthNet))}`
                               }`
-                            : `${MONTH_NAMES[item.monthIndex]} के बाद कुल बाकी`}
+                            : `Closing after ${MONTH_NAMES[item.monthIndex]}`}
                         </span>
                         <span
                           className={`font-mono-num font-bold ${
@@ -1315,7 +1363,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                               : 'text-rose-600 dark:text-rose-400'
                           }`}
                         >
-                          {item.totalLoanEmi > 0 ? 'कुल: ' : ''}
+                          {item.totalLoanEmi > 0 ? 'Balance: ' : ''}
                           {runningPositive
                             ? `+ ${formatRs(item.runningBalance)}`
                             : `− ${formatRs(Math.abs(item.runningBalance))}`}
@@ -1341,11 +1389,11 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   }}
                   className="touch-manipulation min-h-[42px] flex-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-indigo-700 sm:text-sm"
                 >
-                  {MONTH_NAMES[
+                  Open {MONTH_NAMES[
                     carryForwardBreakdown[carryForwardBreakdown.length - 1]
                       .monthIndex
                   ]}{' '}
-                  का हिसाब खोलें →
+                  Statement →
                 </button>
               )}
               <button
@@ -1353,7 +1401,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 onClick={() => setCarryForwardOpen(false)}
                 className="touch-manipulation min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
-                बंद करें
+                Close
               </button>
             </div>
           </div>

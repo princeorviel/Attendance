@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { MONTH_NAMES, MONTH_NAMES_HI } from '../utils/hazri';
+import { MONTH_NAMES } from '../utils/hazri';
 
 interface MonthYearPickerModalProps {
   isOpen: boolean;
@@ -68,7 +68,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="महीना या साल चुनें"
+        aria-label="Select month or year"
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-sm rounded-t-3xl border border-slate-200 bg-white p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-900"
       >
@@ -80,7 +80,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
-                महीना / साल बदलें
+                Select Period
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {MONTH_NAMES[monthIndex]} {year}
@@ -98,13 +98,13 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
                 }}
                 className="min-h-[32px] rounded-xl bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:text-indigo-300"
               >
-                आज
+                Today
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="बंद करें"
+              aria-label="Close"
               className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-4 w-4" />
@@ -123,7 +123,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            महीना ({SHORT_MONTHS_EN[monthIndex]})
+            Month ({SHORT_MONTHS_EN[monthIndex]})
           </button>
           <button
             type="button"
@@ -134,7 +134,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            साल ({draftYear})
+            Year ({draftYear})
           </button>
         </div>
 
@@ -144,7 +144,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <button
                 type="button"
-                aria-label="पिछला साल"
+                aria-label="Previous year"
                 onClick={() => setDraftYear((y) => Math.max(1970, y - 1))}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
@@ -162,7 +162,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
               </button>
               <button
                 type="button"
-                aria-label="अगला साल"
+                aria-label="Next year"
                 onClick={() => setDraftYear((y) => Math.min(2100, y + 1))}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
@@ -171,7 +171,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              {MONTH_NAMES_HI.map((hiName, idx) => {
+              {MONTH_NAMES.map((enName, idx) => {
                 const isSelected = draftYear === year && idx === monthIndex;
                 const isCurrentReal =
                   draftYear === todayYear && idx === todayMonthIndex;
@@ -183,7 +183,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
                       onSelect(draftYear, idx);
                       onClose();
                     }}
-                    className={`flex min-h-[48px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 transition-all active:scale-95 ${
+                    className={`flex min-h-[46px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 transition-all active:scale-95 ${
                       isSelected
                         ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
                         : isCurrentReal
@@ -192,7 +192,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
                     }`}
                   >
                     <span className="text-xs font-bold leading-tight">
-                      {hiName}
+                      {SHORT_MONTHS_EN[idx]}
                     </span>
                     <span
                       className={`mt-0.5 text-[10px] font-medium ${
@@ -201,7 +201,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
                           : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
-                      {SHORT_MONTHS_EN[idx]}
+                      {enName}
                     </span>
                   </button>
                 );
@@ -216,7 +216,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <button
                 type="button"
-                aria-label="पिछले 12 साल"
+                aria-label="Previous 12 years"
                 onClick={() => setYearPageStart((s) => Math.max(1970, s - 12))}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
@@ -227,7 +227,7 @@ export const MonthYearPickerModal: React.FC<MonthYearPickerModalProps> = ({
               </span>
               <button
                 type="button"
-                aria-label="अगले 12 साल"
+                aria-label="Next 12 years"
                 onClick={() => setYearPageStart((s) => Math.min(2088, s + 12))}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >

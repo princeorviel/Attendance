@@ -57,21 +57,21 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
     setErrorMsg('');
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setErrorMsg('कृपया अपना नाम लिखें');
+      setErrorMsg('Please enter your name.');
       return;
     }
     if (isShopkeeper && !workplace.trim()) {
-      setErrorMsg('कृपया अपनी दुकान / शॉप का नाम लिखें');
+      setErrorMsg('Please enter your shop or business name.');
       return;
     }
     const cleanPhone = normalizeMobileNumber(phone);
     if (phone.trim() && !isValidMobileNumber(cleanPhone)) {
-      setErrorMsg('मोबाइल नंबर डाल रहे हैं तो सही 10 अंकों का नंबर डालें');
+      setErrorMsg('Please enter a valid 10-digit mobile number.');
       return;
     }
     const selectedRule = resolveSelectedRule();
     if (!selectedRule) {
-      setErrorMsg('कृपया सैलरी के लिए 1 से 31 के बीच सही दिन लिखें');
+      setErrorMsg('Please enter a valid number of days between 1 and 31.');
       return;
     }
 
@@ -104,12 +104,12 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
             <div>
               <h2
                 id="welcome-setup-title"
-                className="text-base font-bold text-slate-900 dark:text-white"
+                className="font-display text-base font-bold text-slate-900 dark:text-white"
               >
-                अपना अकाउंट बनाएं
+                Create Your Account
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                पहले चुनें — आप स्टाफ़ हैं या दुकान मालिक?
+                Choose your role — Staff Member or Shop Owner
               </p>
             </div>
           </div>
@@ -119,7 +119,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
             onClick={onSkip}
             className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
-            बाद में
+            Later
           </button>
         </div>
 
@@ -151,11 +151,11 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 <CheckCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               )}
             </div>
-            <div className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
-              स्टाफ़ (Staff)
+            <div className="font-display mt-2 text-sm font-bold text-slate-900 dark:text-white">
+              Staff Member
             </div>
             <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-              केवल 1 अपना अकाउंट — खुद की हाज़िरी व सैलरी रखें
+              Personal account to track your own attendance &amp; salary
             </p>
           </button>
 
@@ -185,11 +185,11 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 <CheckCircle2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               )}
             </div>
-            <div className="mt-2 text-sm font-bold text-slate-900 dark:text-white">
-              दुकान मालिक
+            <div className="font-display mt-2 text-sm font-bold text-slate-900 dark:text-white">
+              Shop Owner
             </div>
             <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-              1 शॉप = 1 मालिक + कई स्टाफ़ जोड़ें व अलग शॉप बनाएं
+              Manage multiple staff &amp; branches from one workspace
             </p>
           </button>
         </div>
@@ -200,7 +200,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               htmlFor="welcome-name"
               className="block text-xs font-medium text-slate-600 dark:text-slate-400"
             >
-              {isShopkeeper ? 'मालिक का नाम' : 'आपका नाम'}{' '}
+              {isShopkeeper ? 'Owner Name' : 'Your Name'}{' '}
               <span className="text-red-500">*</span>
             </label>
             <input
@@ -210,7 +210,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={isShopkeeper ? 'जैसे: रमेश गुप्ता' : 'जैसे: राहुल शर्मा'}
+              placeholder={isShopkeeper ? 'e.g. Ramesh Gupta' : 'e.g. Rahul Sharma'}
               className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
@@ -221,7 +221,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 htmlFor="welcome-workplace"
                 className="block text-xs font-medium text-slate-600 dark:text-slate-400"
               >
-                दुकान / शॉप का नाम <span className="text-red-500">*</span>
+                Shop / Business Name <span className="text-red-500">*</span>
               </label>
               <input
                 id="welcome-workplace"
@@ -229,7 +229,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 required
                 value={workplace}
                 onChange={(e) => setWorkplace(e.target.value)}
-                placeholder="जैसे: बालाजी टेक्सटाइल्स"
+                placeholder="e.g. Balaji Textiles"
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
@@ -240,7 +240,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                   htmlFor="welcome-salary"
                   className="block text-xs font-medium text-slate-600 dark:text-slate-400"
                 >
-                  महीने की सैलरी (₹)
+                  Monthly Salary (₹)
                 </label>
                 <input
                   id="welcome-salary"
@@ -250,7 +250,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                   step="any"
                   value={salary}
                   onChange={(e) => setSalary(e.target.value)}
-                  placeholder="जैसे: 12000"
+                  placeholder="e.g. 12000"
                   className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
@@ -260,14 +260,14 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                   htmlFor="welcome-workplace"
                   className="block text-xs font-medium text-slate-600 dark:text-slate-400"
                 >
-                  दुकान / कंपनी (Optional)
+                  Shop / Company (Optional)
                 </label>
                 <input
                   id="welcome-workplace"
                   type="text"
                   value={workplace}
                   onChange={(e) => setWorkplace(e.target.value)}
-                  placeholder="जैसे: बालाजी स्टोर"
+                  placeholder="e.g. Balaji Store"
                   className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
@@ -278,16 +278,16 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 dark:border-slate-700/80 dark:bg-slate-800/50">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
               <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>सैलरी के Default दिन चुनें</span>
+              <span>Default Salary Calculation Basis</span>
             </div>
             <div className="mt-2 grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { id: 'fixed_26', label: '26 दिन (Default)' },
-                  { id: 'calendar_days', label: 'पूरे दिन (28–31)' },
-                  { id: 'working_days', label: 'रविवार छोड़कर' },
-                  { id: 'fixed_30', label: '30 दिन' },
-                  { id: 'custom', label: 'अन्य दिन' },
+                  { id: 'fixed_26', label: '26 Days (Default)' },
+                  { id: 'calendar_days', label: 'Calendar (28–31)' },
+                  { id: 'working_days', label: 'Excl. Sundays' },
+                  { id: 'fixed_30', label: '30 Days' },
+                  { id: 'custom', label: 'Custom Days' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -317,7 +317,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                   className="min-h-[36px] w-24 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono-num text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  दिन महीने के लिए Default (बाद में कभी भी बदल सकते हैं)
+                  days/month default (can be changed anytime)
                 </span>
               </div>
             )}
@@ -329,7 +329,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               className="flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-400"
             >
               <Phone className="h-3.5 w-3.5 text-slate-400" />
-              <span>मोबाइल नंबर (अभी Optional)</span>
+              <span>Mobile Number (Optional for now)</span>
             </label>
             <input
               id="welcome-phone"
@@ -338,13 +338,13 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               maxLength={14}
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="जैसे: 9876543210"
+              placeholder="e.g. 9876543210"
               className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
               {isShopkeeper
-                ? 'अकेले इस्तेमाल पर नंबर ज़रूरी नहीं, लेकिन स्टाफ़ जोड़ते समय आपका और स्टाफ़ दोनों का मोबाइल नंबर अनिवार्य होगा।'
-                : 'अकेले इस्तेमाल पर नंबर ज़रूरी नहीं, लेकिन किसी दुकान से जुड़ने पर मोबाइल नंबर वेरिफ़िकेशन अनिवार्य होगा।'}
+                ? 'Optional for personal use; required for both owner and staff when adding team members.'
+                : 'Optional for personal use; required for verification when connecting to a shop.'}
             </p>
           </div>
 
@@ -360,14 +360,14 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
             className="min-h-[46px] w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
           >
             {isShopkeeper
-              ? 'दुकान मालिक अकाउंट शुरू करें'
-              : 'मेरा स्टाफ़ अकाउंट शुरू करें'}
+              ? 'Start Shop Owner Account'
+              : 'Start My Staff Account'}
           </button>
         </form>
 
         <div className="my-3 flex items-center gap-2 text-[11px] text-slate-400">
           <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-          <span>या</span>
+          <span>or</span>
           <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
         </div>
 
@@ -377,11 +377,11 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
           className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
         >
           <Store className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-          <span>Google से लॉगिन करें / Shop Code से जुड़ें</span>
+          <span>Sign in with Google / Join via Shop Code</span>
         </button>
 
         <p className="mt-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400">
-          आपका डेटा आपके फ़ोन में निजी और सुरक्षित सेव रहेगा।
+          Your data stays private and securely stored on your device.
         </p>
       </div>
     </div>

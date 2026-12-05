@@ -317,7 +317,7 @@ export async function createShopWorkspace(
   );
   if (!isValidMobileNumber(cleanOwnerPhone)) {
     throw new Error(
-      'Shop बनाने और स्टाफ़ जोड़ने के लिए दुकान मालिक का 10 अंकों का मोबाइल नंबर ज़रूरी है'
+      'Owner 10-digit mobile number is required to create a shop and add staff.'
     );
   }
 
@@ -467,7 +467,7 @@ export async function updateShopOwnerPhone(
 ): Promise<string> {
   const cleanPhone = normalizeMobileNumber(ownerPhone);
   if (!isValidMobileNumber(cleanPhone)) {
-    throw new Error('कृपया 10 अंकों का सही मोबाइल नंबर डालें');
+    throw new Error('Please enter a valid 10-digit mobile number.');
   }
   try {
     await updateDoc(doc(db, 'shops', shopId), {
@@ -492,13 +492,13 @@ export async function joinShopByCode(
 ): Promise<{ shop: ShopDoc; member: ShopMemberDoc }> {
   const joinCode = rawCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
   if (!joinCode) {
-    throw new Error('सही Shop Code डालें');
+    throw new Error('Please enter a valid Shop Code.');
   }
 
   const normalizedPhone = normalizeMobileNumber(staffPhone);
   if (!isValidMobileNumber(normalizedPhone)) {
     throw new Error(
-      'Shop से जुड़ने के लिए आपका 10 अंकों का मोबाइल नंबर अनिवार्य है (ताकि आपकी पहचान वेरिफ़ाई हो सके)'
+      'Your 10-digit mobile number is required to verify your identity and join the shop.'
     );
   }
 
@@ -506,7 +506,7 @@ export async function joinShopByCode(
   try {
     const inviteSnap = await getDoc(doc(db, 'shopInvites', joinCode));
     if (!inviteSnap.exists()) {
-      throw new Error('यह Shop Code नहीं मिला — कृपया Owner से सही कोड लें');
+      throw new Error('Shop Code not found — please get the correct code from the owner.');
     }
     inviteData = inviteSnap.data();
   } catch (err) {
@@ -664,7 +664,7 @@ export async function joinShopByCode(
 
     const ctx = await loadActiveShopContext(user, shopId);
     if (!ctx) {
-      throw new Error('Shop लोड नहीं हो सकी');
+      throw new Error('Unable to load shop workspace.');
     }
     return ctx;
   } catch (err) {
@@ -701,7 +701,7 @@ export async function deleteShopWorkspace(
   options?: { skipUserDocUpdate?: boolean }
 ): Promise<void> {
   if (shop.ownerUid !== user.uid) {
-    throw new Error('केवल Shop Owner ही यह Shop डिलीट कर सकते हैं।');
+    throw new Error('Only the Shop Owner can delete this shop.');
   }
   const shopId = shop.shopId;
   try {
@@ -823,13 +823,13 @@ export async function addShopStaff(
 ): Promise<string> {
   if (!isValidMobileNumber(shop.ownerPhone)) {
     throw new Error(
-      'स्टाफ़ जोड़ने से पहले दुकान मालिक का 10 अंकों का मोबाइल नंबर जोड़ना अनिवार्य है'
+      'Please add the owner’s 10-digit mobile number before adding staff.'
     );
   }
   const cleanStaffPhone = normalizeMobileNumber(payload.ph);
   if (!isValidMobileNumber(cleanStaffPhone)) {
     throw new Error(
-      'दुकान में स्टाफ़ जोड़ने के लिए स्टाफ़ का 10 अंकों का मोबाइल नंबर अनिवार्य है'
+      'A 10-digit mobile number is required to add a staff member.'
     );
   }
 
@@ -1350,7 +1350,7 @@ export async function renameShopBranch(
   nextName: string
 ): Promise<string> {
   const cleanName = clampStr(nextName, 100);
-  if (!cleanName) throw new Error('Shop का नाम लिखें');
+  if (!cleanName) throw new Error('Please enter a shop name.');
   try {
     await updateDoc(doc(db, 'shops', shopId), {
       name: cleanName,

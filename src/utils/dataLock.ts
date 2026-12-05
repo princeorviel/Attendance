@@ -8,7 +8,7 @@ import {
   ShopRequestedStatusCode,
 } from '../types';
 import {
-  MONTH_NAMES_HI,
+  MONTH_NAMES,
   SAL_LOAN_DEFAULT_EMI_KEY,
   STATUS_META,
   formatDisplayDate,
@@ -123,13 +123,13 @@ function formatMonthLabel(ymKey: string): string {
   const [y, m] = ymKey.split('-');
   const idx = Number(m) - 1;
   if (idx >= 0 && idx < 12) {
-    return `${MONTH_NAMES_HI[idx]} ${y}`;
+    return `${MONTH_NAMES[idx]} ${y}`;
   }
   return ymKey;
 }
 
 function statusLabel(s: AttendanceStatus): string {
-  if (!s) return 'खाली (दर्ज नहीं)';
+  if (!s) return 'Unmarked';
   return STATUS_META[s]?.label || s;
 }
 
@@ -199,7 +199,7 @@ export function computeAccountMismatches(
           id: `att_${dateKey}`,
           kind: 'attendance',
           dateKey,
-          title: `हाज़िरी · ${formatDisplayDate(dateKey)}`,
+          title: `Attendance · ${formatDisplayDate(dateKey)}`,
           ownerDisplay: statusLabel(normOwner),
           staffDisplay: statusLabel(normStaff),
           ownerStatus: rawOwner,
@@ -265,9 +265,9 @@ export function computeAccountMismatches(
         id: `sal_${ymKey}`,
         kind: 'salary',
         ymKey,
-        title: `महीने की सैलरी · ${formatMonthLabel(ymKey)}`,
-        ownerDisplay: ownerSal > 0 ? formatRs(ownerSal) : 'सेट नहीं',
-        staffDisplay: staffSal > 0 ? formatRs(staffSal) : 'सेट नहीं',
+        title: `Monthly Salary · ${formatMonthLabel(ymKey)}`,
+        ownerDisplay: ownerSal > 0 ? formatRs(ownerSal) : 'Not set',
+        staffDisplay: staffSal > 0 ? formatRs(staffSal) : 'Not set',
         ownerAmount: ownerSal,
         staffAmount: staffSal,
       });

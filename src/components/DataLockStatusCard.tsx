@@ -157,15 +157,15 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h2 className="text-sm font-extrabold text-red-800 sm:text-base dark:text-red-200">
-                    ❌ डेटा मिसमैच अलर्ट — सिस्टम लॉक है
+                  <h2 className="font-display text-sm font-extrabold text-red-800 sm:text-base dark:text-red-200">
+                    Data Mismatch Alert — System Locked
                   </h2>
                   <span className="rounded-md bg-red-600 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-white">
-                    {myMismatches.length} मिसमैच
+                    {myMismatches.length} mismatch{myMismatches.length === 1 ? '' : 'es'}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs leading-snug text-red-700 dark:text-red-300">
-                  डेटा लॉक के बाद आपका और मालिक ({shop.name}) का डेटा मेल नहीं खा रहा है। जब तक मालिक इसे सुधार कर मैच नहीं करते, आपकी आगे की हाज़िरी, Advance व Salary एंट्री लॉक रहेगी।
+                  Your records do not match {shop.name}’s locked records. New attendance, advance, and salary entries remain locked until the owner reviews and resolves the mismatch.
                 </p>
               </div>
             </div>
@@ -175,7 +175,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                 className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-red-700"
               >
                 <Phone className="h-3.5 w-3.5" />
-                <span>कॉल करें</span>
+                <span>Call Owner</span>
               </a>
             )}
           </div>
@@ -197,13 +197,13 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
                         <span className="text-slate-600 dark:text-slate-300">
-                          आपका:{' '}
+                          Yours:{' '}
                           <strong className="text-slate-900 dark:text-white">
                             {m.staffDisplay}
                           </strong>
                         </span>
                         <span className="text-red-700 dark:text-red-300">
-                          मालिक का (लॉक्ड):{' '}
+                          Owner (Locked):{' '}
                           <strong className="font-bold">{m.ownerDisplay}</strong>
                         </span>
                       </div>
@@ -212,7 +212,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                     {alreadySent ? (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
                         <Clock className="h-3 w-3" />
-                        रिव्यू भेजा गया
+                        Review Sent
                       </span>
                     ) : (
                       onSendMismatchReview && (
@@ -226,7 +226,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                                 [m.id]: e.target.value,
                               }))
                             }
-                            placeholder="मैसेज लिखें (जैसे मैं दुकान पर था)"
+                            placeholder="Add a note (e.g. I was present)"
                             className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-red-200 bg-red-50/40 px-2.5 py-1 text-xs text-slate-900 focus:border-red-500 focus:outline-none sm:w-44 dark:border-red-900 dark:bg-slate-800 dark:text-slate-100"
                           />
                           <button
@@ -250,7 +250,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                             className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                           >
                             <Send className="h-3 w-3" />
-                            <span>{isBusy ? 'भेज रहे...' : 'रिव्यू भेजें'}</span>
+                            <span>{isBusy ? 'Sending…' : 'Send Review'}</span>
                           </button>
                         </div>
                       )
@@ -290,8 +290,8 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <h2 className="text-xs font-extrabold text-slate-900 sm:text-sm dark:text-white">
-                Per-Day Data Lock ({shop.name})
+              <h2 className="font-display text-xs font-extrabold text-slate-900 sm:text-sm dark:text-white">
+                Daily Data Lock ({shop.name})
               </h2>
               <span
                 className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
@@ -302,19 +302,19 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
               >
                 {isTodayLocked
                   ? isTodayExplicit
-                    ? 'आज लॉक्ड'
+                    ? 'Locked Today'
                     : 'Auto-Locked (Shop Close)'
-                  : 'आज खुला है'}
+                  : 'Open Today'}
               </span>
               {totalOwnerMismatchCount > 0 && (
                 <span className="rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                  ❌ {totalOwnerMismatchCount} मिसमैच
+                  {totalOwnerMismatchCount} mismatch{totalOwnerMismatchCount === 1 ? '' : 'es'}
                 </span>
               )}
             </div>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              Data Lock करने पर (या भूलने पर शॉप क्लोज़{' '}
-              <strong>{formatTime12Hr(closeTime)}</strong> पर ऑटो-लॉक) ही ❌ अलर्ट व सिस्टम लॉक लागू होगा।
+              Mismatch alerts and staff locks apply once locked (or auto-locked at shop close{' '}
+              <strong>{formatTime12Hr(closeTime)}</strong>).
               {isOwner && onUpdateCloseTime && (
                 <button
                   type="button"
@@ -324,7 +324,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                   }}
                   className="ml-1.5 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                 >
-                  {showTimeEditor ? 'बंद करें' : 'समय बदलें'}
+                  {showTimeEditor ? 'Close' : 'Change Time'}
                 </button>
               )}
             </p>
@@ -335,7 +335,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             <input
               type="date"
-              aria-label="लॉक करने की तारीख"
+              aria-label="Date to lock"
               value={lockDateInput}
               max={todayKey}
               onChange={(e) => setLockDateInput(e.target.value)}
@@ -361,18 +361,18 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
               <Lock className="h-3.5 w-3.5" />
               <span>
                 {busyKey === 'lock'
-                  ? 'लॉक हो रहा...'
+                  ? 'Locking…'
                   : isSelectedLockDateLocked
-                    ? 'दोबारा पक्का लॉक करें'
+                    ? 'Confirm Lock Again'
                     : lockDateInput === todayKey
-                      ? 'आज का Data Lock करें'
-                      : 'इस दिन का Data Lock करें'}
+                      ? 'Lock Today’s Data'
+                      : 'Lock Selected Date'}
               </span>
             </button>
           </div>
         ) : (
           <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
-            Data Lock अधिकार: केवल Owner / अधिकृत Manager
+            Data Lock Permission: Owner / Authorized Manager only
           </span>
         )}
       </div>
@@ -381,7 +381,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
       {showTimeEditor && isOwner && onUpdateCloseTime && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs dark:border-indigo-900 dark:bg-indigo-950/40">
           <span className="font-medium text-indigo-950 dark:text-indigo-200">
-            रोज़ किस समय शॉप बंद होने पर ऑटो Data Lock हो?
+            Daily auto-lock time at shop close:
           </span>
           <div className="flex items-center gap-2">
             <input
@@ -404,7 +404,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
               }}
               className="min-h-[34px] rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
             >
-              सेव करें
+              Save
             </button>
           </div>
         </div>
@@ -416,7 +416,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
           <div className="flex items-center gap-1.5 text-xs font-bold text-red-700 dark:text-red-300">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>
-              स्टाफ़ डेटा मिसमैच व सुधार रिव्यू (ठीक होते ही स्टाफ़ का ❌ हटेगा और सिस्टम अनलॉक होगा)
+              Staff Data Mismatch &amp; Review Resolution (resolving unlocks the staff account)
             </span>
           </div>
 
@@ -433,7 +433,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                 >
                   {account.name}{' '}
                   <span className="font-normal text-red-600 dark:text-red-400">
-                    (सिस्टम लॉक · {mismatches.length} मिसमैच)
+                    (System Locked · {mismatches.length} mismatch{mismatches.length === 1 ? '' : 'es'})
                   </span>
                 </button>
                 {account.ph && (
@@ -469,18 +469,18 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                     >
                       <div className="min-w-0 text-[11px]">
                         <div className="font-bold text-red-700 dark:text-red-300">
-                          ❌ {m.title}
+                          {m.title}
                         </div>
                         <div className="mt-0.5 text-slate-600 dark:text-slate-300">
-                          स्टाफ़: <strong>{m.staffDisplay}</strong> · आपका:{' '}
+                          Staff: <strong>{m.staffDisplay}</strong> · Yours:{' '}
                           <strong className="text-indigo-700 dark:text-indigo-300">
                             {m.ownerDisplay}
                           </strong>
                         </div>
                         {matchingReq && (
                           <div className="mt-0.5 font-medium text-amber-700 dark:text-amber-300">
-                            📩 रिव्यू अनुरोध
-                            {matchingReq.reason ? `: "${matchingReq.reason}"` : ' भेजा गया है'}
+                            Review Request
+                            {matchingReq.reason ? `: "${matchingReq.reason}"` : ' submitted'}
                           </div>
                         )}
                       </div>
@@ -505,8 +505,8 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                             className="min-h-[32px] rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                           >
                             {busyKey === kAccept
-                              ? '...'
-                              : `स्टाफ़ का मानें (${m.staffDisplay})`}
+                              ? '…'
+                              : `Accept Staff (${m.staffDisplay})`}
                           </button>
                           <button
                             type="button"
@@ -526,8 +526,8 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                             className="min-h-[32px] rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
                           >
                             {busyKey === kKeep
-                              ? '...'
-                              : `मेरा पक्का रखें (${m.ownerDisplay})`}
+                              ? '…'
+                              : `Keep Mine (${m.ownerDisplay})`}
                           </button>
                         </div>
                       )}

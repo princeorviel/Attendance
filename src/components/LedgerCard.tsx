@@ -79,8 +79,8 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">
-          Advance / Payment की सूची
+        <h2 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white">
+          Advances & Payments Ledger
         </h2>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
@@ -89,7 +89,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <Share2 className="h-3.5 w-3.5" />
-            <span>शेयर</span>
+            <span>Share</span>
           </button>
           {!readOnlyFinance && (
             <button
@@ -98,7 +98,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
               className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>{showAdd ? 'बंद करें' : 'जोड़ें'}</span>
+              <span>{showAdd ? 'Close' : 'Add Entry'}</span>
             </button>
           )}
         </div>
@@ -106,9 +106,8 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
 
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
         {readOnlyFinance
-          ? readOnlyHint ||
-            'Advance व Payment लॉक हैं।'
-          : 'तारीख पर टैप करके या यहाँ से Advance और Payment जोड़ें।'}
+          ? readOnlyHint || 'Advance and payment entries are locked.'
+          : 'Tap any calendar date or add an advance or salary payment entry here.'}
       </p>
 
       {onOpenLoanAccount && (
@@ -121,12 +120,12 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
             <span className="truncate">
               {loanTotalAdded > 0
-                ? `बड़ा Advance / Loan · बाकी ${formatRs(loanRemaining)}`
-                : 'बड़ा Advance / Loan (EMI खाता)'}
+                ? `Long-Term Loan / EMI · Remaining ${formatRs(loanRemaining)}`
+                : 'Long-Term Loan / EMI Account'}
             </span>
           </span>
           <span className="shrink-0 whitespace-nowrap font-bold text-amber-800 dark:text-amber-300">
-            {loanRemaining > 0 ? 'किश्त / खोलें →' : 'जोड़ें →'}
+            {loanRemaining > 0 ? 'Manage EMI →' : 'Add →'}
           </span>
         </button>
       )}
@@ -134,7 +133,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
       {moneyMismatches.length > 0 && (
         <div className="mt-2.5 space-y-1.5 rounded-xl border-2 border-red-400 bg-red-50 p-2.5 text-xs dark:border-red-700 dark:bg-red-950/50">
           <div className="font-extrabold text-red-700 dark:text-red-300">
-            ❌ Advance / Payment डेटा मिसमैच ({moneyMismatches.length})
+            ❌ Advance / Payment Mismatches ({moneyMismatches.length})
           </div>
           {moneyMismatches.map((m) => (
             <div
@@ -146,7 +145,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                   {m.title}
                 </div>
                 <div className="text-slate-600 dark:text-slate-300">
-                  स्टाफ़: <strong>{m.staffDisplay}</strong> · मालिक:{' '}
+                  Staff: <strong>{m.staffDisplay}</strong> · Owner:{' '}
                   <strong className="text-red-700 dark:text-red-300">
                     {m.ownerDisplay}
                   </strong>
@@ -159,14 +158,14 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                   onClick={async () => {
                     await onSendMismatchReview(
                       m,
-                      'कृपया Advance/Payment एंट्री जांच कर सुधारें'
+                      'Please review and update this Advance/Payment entry.'
                     );
                     setSentIds((prev) => ({ ...prev, [m.id]: true }));
                   }}
                   className="inline-flex min-h-[28px] items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:bg-amber-600"
                 >
                   <Send className="h-3 w-3" />
-                  <span>{sentIds[m.id] ? 'रिव्यू भेजा गया' : 'रिव्यू भेजें'}</span>
+                  <span>{sentIds[m.id] ? 'Review Sent' : 'Send Review'}</span>
                 </button>
               )}
             </div>
@@ -184,8 +183,8 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             onChange={(e) => setType(e.target.value as 'adv' | 'pay')}
             className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
-            <option value="adv">Advance (लिया)</option>
-            <option value="pay">Payment (मिली)</option>
+            <option value="adv">Advance Taken</option>
+            <option value="pay">Payment Received</option>
           </select>
 
           <input
@@ -194,7 +193,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             autoComplete="off"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="रकम ₹"
+            placeholder="Amount ₹"
             required
             className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
@@ -211,7 +210,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="क्यों लिया / नोट (जैसे rent, घर खर्च)"
+            placeholder="Reason / Note (e.g., Rent, UPI)"
             className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
 
@@ -219,7 +218,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             type="submit"
             className="col-span-2 min-h-[44px] rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700"
           >
-            एंट्री जोड़ें
+            Save Entry
           </button>
         </form>
       )}
@@ -227,7 +226,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
       <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
         {entries.length === 0 ? (
           <p className="py-4 text-center text-xs text-slate-500 dark:text-slate-400">
-            इस महीने कोई Advance या Payment एंट्री नहीं है
+            No advance or payment entries recorded this month.
           </p>
         ) : (
           entries.map((entry) => {
@@ -257,7 +256,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                           : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
-                      {isAdv ? 'Advance लिया' : 'Payment मिली'}{' '}
+                      {isAdv ? 'Advance Taken' : 'Payment Received'}{' '}
                       {formatRs(entry.a)}
                     </div>
                     <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -280,7 +279,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                           setConfirmId(entry.id);
                         }
                       }}
-                      aria-label="एंट्री हटाएं"
+                      aria-label="Delete entry"
                       className={`flex min-h-[38px] shrink-0 items-center justify-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
                         isConfirming
                           ? 'bg-red-600 text-white'
@@ -288,7 +287,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                       }`}
                     >
                       {isConfirming ? (
-                        'पक्का हटाएं?'
+                        'Confirm?'
                       ) : (
                         <Trash2 className="h-4 w-4" />
                       )}
@@ -312,14 +311,14 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                             : 'text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
-                        {isAdv ? 'Advance विवरण' : 'Payment विवरण'}
+                        {isAdv ? 'Advance Details' : 'Payment Details'}
                       </span>
                       <button
                         type="button"
                         onClick={() => setExpandedId(null)}
                         className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
                       >
-                        छुपाएं
+                        Hide
                       </button>
                     </div>
                     <div className="mt-1.5 space-y-1 text-slate-700 dark:text-slate-200">
@@ -331,7 +330,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                               {parsed.takenFrom && (
                                 <div className="flex items-baseline justify-between gap-2">
                                   <span className="text-slate-500 dark:text-slate-400">
-                                    {isAdv ? 'किनसे लिया:' : 'किनसे मिला:'}
+                                    {isAdv ? 'Taken From:' : 'Received From:'}
                                   </span>
                                   <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
                                     {parsed.takenFrom}
@@ -341,7 +340,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                               {parsed.reason && (
                                 <div className="flex items-baseline justify-between gap-2">
                                   <span className="text-slate-500 dark:text-slate-400">
-                                    {isAdv ? 'क्यों लिया:' : 'कैसे / नोट:'}
+                                    {isAdv ? 'Purpose:' : 'Method / Note:'}
                                   </span>
                                   <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
                                     {parsed.reason}
@@ -354,17 +353,17 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                         return (
                           <div className="flex items-baseline justify-between gap-2">
                             <span className="text-slate-500 dark:text-slate-400">
-                              किनसे / क्यों:
+                              Note:
                             </span>
                             <span className="max-w-[65%] break-words text-right font-semibold text-slate-900 dark:text-white">
-                              {reason || 'कोई विवरण दर्ज नहीं है'}
+                              {reason || 'No notes recorded'}
                             </span>
                           </div>
                         );
                       })()}
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-slate-500 dark:text-slate-400">
-                          तारीख:
+                          Date:
                         </span>
                         <span className="font-mono-num font-medium">
                           {formatDisplayDate(entry.d)}
@@ -372,7 +371,7 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
                       </div>
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-slate-500 dark:text-slate-400">
-                          रकम:
+                          Amount:
                         </span>
                         <span
                           className={`font-mono-num font-bold ${

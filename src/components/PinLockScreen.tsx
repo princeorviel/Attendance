@@ -55,7 +55,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
     e.preventDefault();
     const trimmed = passcodeInput.trim();
     if (!trimmed) {
-      setError('कृपया Passcode / PIN डालें');
+      setError('Please enter your Passcode / PIN.');
       return;
     }
 
@@ -90,11 +90,11 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
           onUnlock(currentAccount.id, currentAccount);
         }
       } else {
-        setError('Passcode / PIN गलत है');
+        setError('Incorrect Passcode / PIN.');
         setPasscodeInput('');
       }
     } catch {
-      setError('Passcode गलत है — डेटा Decrypt नहीं हो सका');
+      setError('Incorrect Passcode — unable to decrypt data.');
       setPasscodeInput('');
     } finally {
       setBusy(false);
@@ -104,11 +104,11 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
   const handleRecoveryUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isE2EE) {
-      setError('इस पुराने खाते में Recovery Key सेट नहीं थी');
+      setError('No Recovery Key was configured for this legacy account.');
       return;
     }
     if (newPasscode.trim().length < 4) {
-      setError('नया Passcode कम से कम 4 अक्षर/अंक का रखें');
+      setError('New passcode must be at least 4 characters or digits.');
       return;
     }
 
@@ -126,7 +126,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
       setShowRecovery(false);
       onUnlock(currentAccount.id, updatedAccount, masterKeyBytes);
     } catch {
-      setError('64-अंकों की Recovery Key गलत है');
+      setError('Invalid 64-character Recovery Key.');
     } finally {
       setBusy(false);
     }
@@ -139,7 +139,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
           <Avatar account={currentAccount} index={currentIndex} size="lg" />
         </div>
 
-        <h2 className="mt-3 text-xl font-bold text-slate-900 dark:text-white">
+        <h2 className="font-display mt-3 text-xl font-bold text-slate-900 dark:text-white">
           {currentAccount.name}
         </h2>
 
@@ -166,14 +166,14 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
               maxLength={24}
               value={passcodeInput}
               onChange={(e) => setPasscodeInput(e.target.value)}
-              placeholder="Passcode / PIN डालो"
+              placeholder="Enter Passcode / PIN"
               autoFocus
               className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 pr-10 text-center font-mono text-lg tracking-widest text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
             <button
               type="button"
               onClick={() => setShowPass((v) => !v)}
-              aria-label="Passcode दिखाएं/छुपाएं"
+              aria-label="Show or hide passcode"
               className="absolute top-1/2 right-2.5 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               {showPass ? (
@@ -194,7 +194,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
             className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
           >
             <LockOpen className="h-4 w-4" />
-            <span>{busy ? 'Decrypt हो रहा है…' : 'डेटा खोलो'}</span>
+            <span>{busy ? 'Decrypting…' : 'Unlock Vault'}</span>
           </button>
         </form>
 
@@ -208,7 +208,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
             className="mt-3 inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
           >
             <KeyRound className="h-3.5 w-3.5" />
-            <span>Passcode भूल गए? Recovery Key इस्तेमाल करें</span>
+            <span>Forgot Passcode? Use Recovery Key</span>
           </button>
         )}
 
@@ -218,7 +218,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
             className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-left dark:border-slate-700 dark:bg-slate-800/70"
           >
             <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-              अपनी 64-अंकों की Recovery Key पेस्ट करें और नया Passcode चुनें। बिना Recovery Key के डेटा अनलॉक नहीं हो सकता।
+              Paste your 64-character Recovery Key and choose a new Passcode. Without your Recovery Key, encrypted data cannot be unlocked.
             </p>
             <textarea
               rows={2}
@@ -233,7 +233,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
               maxLength={24}
               value={newPasscode}
               onChange={(e) => setNewPasscode(e.target.value)}
-              placeholder="नया Passcode (कम से कम 4 अक्षर/अंक)"
+              placeholder="New Passcode (min 4 characters)"
               required
               className="min-h-[40px] w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
@@ -242,7 +242,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
               disabled={busy}
               className="min-h-[40px] w-full rounded-lg bg-indigo-600 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
             >
-              Recovery Key से अनलॉक करें
+              Unlock with Recovery Key
             </button>
           </form>
         )}
@@ -251,7 +251,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
           {accounts.length > 1 && (
             <>
               <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
-                दूसरा account खोलो
+                Switch Account
               </p>
               <div className="mb-3 flex flex-wrap justify-center gap-2">
                 {accounts
@@ -284,7 +284,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
             className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-400"
           >
             <UserPlus className="h-3.5 w-3.5" />
-            <span>नया अलग Account बनाएं</span>
+            <span>Create New Account</span>
           </button>
         </div>
       </div>

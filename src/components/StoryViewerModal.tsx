@@ -300,7 +300,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
         >
           <button
             type="button"
-            aria-label="पिछला Status"
+            aria-label="Previous status"
             onClick={(e) => {
               e.stopPropagation();
               goPrev();
@@ -310,7 +310,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           <div className="w-1/3" />
           <button
             type="button"
-            aria-label="अगला Status"
+            aria-label="Next status"
             onClick={(e) => {
               e.stopPropagation();
               goNext();
@@ -363,7 +363,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
             <button
               type="button"
               onClick={() => setMuted((m) => !m)}
-              aria-label={muted ? 'आवाज़ चालू करें' : 'आवाज़ बंद करें'}
+              aria-label={muted ? 'Unmute video' : 'Mute video'}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 hover:bg-black/60"
             >
               {muted ? (
@@ -377,7 +377,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            aria-label={paused ? 'चलाएं' : 'रोकें'}
+            aria-label={paused ? 'Play' : 'Pause'}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 hover:bg-black/60"
           >
             {paused ? (
@@ -395,7 +395,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                   onClose();
                   onAddMore('reel');
                 }}
-                aria-label="और Status जोड़ें"
+                aria-label="Add another status"
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 hover:bg-black/60"
               >
                 <Plus className="h-4 w-4" />
@@ -410,7 +410,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
                     : 'bg-black/40 hover:bg-black/60'
                 }`}
               >
-                {confirmDelete ? 'पक्का?' : <Trash2 className="h-4 w-4" />}
+                {confirmDelete ? 'Confirm?' : <Trash2 className="h-4 w-4" />}
               </button>
             </>
           )}
@@ -418,7 +418,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label="Close"
             className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 hover:bg-black/60"
           >
             <X className="h-5 w-5" />

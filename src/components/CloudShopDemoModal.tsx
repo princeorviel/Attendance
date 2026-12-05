@@ -41,15 +41,15 @@ interface DemoMismatch {
   ownerLabel: string;
 }
 
-const DEMO_SHOP_NAME = 'शर्मा इलेक्ट्रॉनिक्स';
+const DEMO_SHOP_NAME = 'Sharma Electronics';
 const DEMO_SHOP_CODE = 'SHOP-7K4M92';
-const DEMO_OWNER_NAME = 'राजेश शर्मा';
+const DEMO_OWNER_NAME = 'Rajesh Sharma';
 const DEMO_OWNER_GMAIL = 'rajesh.sharma@gmail.com';
 const DEMO_OWNER_PHONE = '9876543210';
-const DEMO_STAFF_NAME = 'राहुल कुमार';
+const DEMO_STAFF_NAME = 'Rahul Kumar';
 const DEMO_STAFF_GMAIL = 'rahul.staff@gmail.com';
 const DEMO_STAFF_PHONE = '9811223344';
-const DEMO_MONTH_LABEL = 'दिसंबर 2026';
+const DEMO_MONTH_LABEL = 'December 2026';
 const DEMO_TODAY = 14;
 const DEMO_DAYS_LIST = Array.from({ length: 14 }, (_, i) => i + 1);
 const DEMO_SUNDAY_DAYS = new Set([6, 13]);
@@ -60,8 +60,8 @@ const MARK_LABELS: Record<DemoDayMark, string> = {
   A: 'Absent (A)',
   H: 'Half Day (H)',
   L: 'Leave (L)',
-  O: 'छुट्टी (O)',
-  '': 'खाली',
+  O: 'Holiday (O)',
+  '': 'Unmarked',
 };
 
 function createBaseCalendar(): Record<number, DemoDayMark> {
@@ -133,7 +133,7 @@ function getMarkTileClass(
 }
 
 function getMarkShort(mark: DemoDayMark): string {
-  if (mark === 'O') return 'छु';
+  if (mark === 'O') return 'OFF';
   return mark || '·';
 }
 
@@ -192,7 +192,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     {}
   );
   const [syncLog, setSyncLog] = useState<string>(
-    '14 दिसं अभी Open है: जब तक मालिक Data Lock नहीं करते (या भूलने पर 9:00 PM शॉप बंद नहीं होती), कोई ❌ अलर्ट नहीं जाएगा और राहुल का सिस्टम खुला रहेगा — दोनों बटन टेस्ट करके देखें!'
+    'Dec 14 is currently Open: until the Owner triggers Data Lock (or auto-lock runs at 9:00 PM), no mismatch alert is raised and Rahul’s account stays unlocked — try both buttons below.'
   );
   const [ownerBadge, setOwnerBadge] = useState(false);
   const [staffBadge, setStaffBadge] = useState(false);
@@ -217,7 +217,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           id: `att-${day}`,
           kind: 'attendance',
           dayNum: day,
-          title: `${day} दिसंबर हाज़िरी`,
+          title: `Dec ${day} Attendance`,
           staffLabel: MARK_LABELS[sMark],
           ownerLabel: MARK_LABELS[oMark],
         });
@@ -229,7 +229,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
         id: 'adv-14',
         kind: 'advance',
         dayNum: DEMO_TODAY,
-        title: `${DEMO_TODAY} दिसंबर Advance`,
+        title: `Dec ${DEMO_TODAY} Advance`,
         staffLabel: formatRs(staffTodayAdvance),
         ownerLabel: formatRs(ownerTodayAdvance),
       });
@@ -239,7 +239,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
       list.push({
         id: 'sal-month',
         kind: 'salary',
-        title: 'महीने की सैलरी',
+        title: 'Monthly Salary',
         staffLabel: formatRs(staffSalary),
         ownerLabel: formatRs(ownerSalary),
       });
@@ -311,7 +311,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     setOwnerBadge(false);
     setStaffBadge(false);
     setSyncLog(
-      'डेमो रीसेट हो गया — 14 दिसं अभी Open है। Data Lock या 9:00 PM Shop Close Auto-Lock से पहले कोई ❌ अलर्ट नहीं जाएगा और राहुल का सिस्टम अनलॉक रहेगा!'
+      'Demo reset — Dec 14 is Open again. Before Data Lock or 9:00 PM Shop Close Auto-Lock, no mismatch alert is raised and Rahul’s account stays unlocked.'
     );
   };
 
@@ -324,8 +324,8 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
       ownerSalary !== staffSalary;
     setSyncLog(
       willHaveMismatch
-        ? '🔒 मालिक ने 14 दिसं का Data Lock दबाया — डेटा अलग होने के कारण राहुल के फोन पर होम स्क्रीन, कैलेंडर और Advance में तुरंत लाल ❌ Alert आ गया और उसका सिस्टम लॉक हो गया!'
-        : '🔒 मालिक ने 14 दिसं का Data Lock कर दिया — दोनों का डेटा पूरी तरह मैच है (कोई ❌ नहीं)!'
+        ? '🔒 Owner locked Dec 14 — because entries differ, a red mismatch alert immediately appeared on Rahul’s screen and locked further edits!'
+        : '🔒 Owner locked Dec 14 — both records match 100% with zero mismatches.'
     );
   };
 
@@ -335,12 +335,12 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     if (next) {
       setStaffBadge(true);
       setSyncLog(
-        '🌙 मालिक Data Lock करना भूल गए → रात 9:00 PM शॉप बंद होते ही डेटा ऑटोमैटिक Lock हो गया और यही लाल ❌ Alert + Staff System Lock तुरंत लागू हो गया!'
+        '🌙 Owner forgot to lock manually → At 9:00 PM shop closing time, Auto-Lock triggered and immediately flagged mismatches on Rahul’s device!'
       );
     } else {
       setLockedDays((prev) => ({ ...prev, [DEMO_TODAY]: false }));
       setSyncLog(
-        '☀️ दुकान अभी खुली है (Data Lock से पहले) — कोई ❌ अलर्ट नहीं और राहुल का सिस्टम खुला है।'
+        '☀️ Shop is open (before Data Lock) — no mismatch alerts and Rahul’s account is unlocked.'
       );
     }
   };
@@ -356,12 +356,12 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
       const isDiff = nextMark !== (staffCal[dayNum] || '');
       setSyncLog(
         isDiff
-          ? `⚠️ Data Lock के बाद मालिक ने ${dayNum} दिसं को "${MARK_LABELS[nextMark]}" बदला — राहुल के फोन पर ${dayNum} दिसं पर तुरंत लाल ❌ अलर्ट आ गया और सिस्टम लॉक हो गया!`
-          : `✓ मालिक ने ${dayNum} दिसं को "${MARK_LABELS[nextMark]}" किया — राहुल के डेटा से मैच हो गया, ❌ हट गया!`
+          ? `⚠️ After Data Lock, Owner updated Dec ${dayNum} to "${MARK_LABELS[nextMark]}" — Rahul’s device immediately flagged a mismatch and locked edits.`
+          : `✓ Owner updated Dec ${dayNum} to "${MARK_LABELS[nextMark]}" — now matches Rahul’s entry, mismatch cleared!`
       );
     } else {
       setSyncLog(
-        `📅 मालिक ने ${dayNum} दिसं की हाज़िरी "${MARK_LABELS[nextMark]}" लगाई (लॉक होने पर स्टाफ़ से मिलान होगा)।`
+        `📅 Owner marked Dec ${dayNum} as "${MARK_LABELS[nextMark]}" (will be compared with Staff once locked).`
       );
     }
   };
@@ -373,11 +373,11 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
       setStaffBadge(true);
       setSyncLog(
         next !== staffTodayAdvance
-          ? `⚠️ मालिक ने लॉक के बाद Advance ${formatRs(next)} किया — राहुल के Advance सेक्शन में तुरंत लाल ❌ आ गया!`
-          : `✓ मालिक का Advance (${formatRs(next)}) राहुल के डेटा से मैच हो गया!`
+          ? `⚠️ After lock, Owner updated Advance to ${formatRs(next)} — red mismatch alert flagged in Rahul’s Advance section!`
+          : `✓ Owner’s Advance (${formatRs(next)}) now matches Rahul’s record!`
       );
     } else {
-      setSyncLog(`💰 मालिक ने आज का Advance ${formatRs(next)} दर्ज किया।`);
+      setSyncLog(`💰 Owner recorded today’s Advance as ${formatRs(next)}.`);
     }
   };
 
@@ -388,12 +388,12 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
       setStaffBadge(true);
       setSyncLog(
         next !== staffSalary
-          ? `⚠️ Data Lock के बाद मालिक ने सैलरी ${formatRs(next)} की (राहुल के खाते में ${formatRs(staffSalary)} है) — राहुल के फोन पर तुरंत लाल ❌ अलर्ट आ गया और सिस्टम लॉक हो गया!`
-          : `✓ मालिक की सैलरी (${formatRs(next)}) राहुल के रिकॉर्ड से मैच हो गई!`
+          ? `⚠️ After Data Lock, Owner changed Monthly Salary to ${formatRs(next)} (Rahul has ${formatRs(staffSalary)}) — mismatch alert triggered!`
+          : `✓ Owner’s Monthly Salary (${formatRs(next)}) matches Rahul’s record!`
       );
     } else {
       setSyncLog(
-        `💰 मालिक ने सैलरी ${formatRs(next)} की — अभी Data Lock नहीं हुआ है, इसलिए स्टाफ़ को कोई ❌ अलर्ट नहीं गया और सिस्टम खुला है।`
+        `💰 Owner updated Monthly Salary to ${formatRs(next)} — Data Lock is not active yet, so no alert is triggered.`
       );
     }
   };
@@ -439,8 +439,8 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     const remaining = mismatches.length - 1;
     setSyncLog(
       remaining <= 0
-        ? `✅ मालिक ने "${item.title}" सुधारकर मैच कर दिया — राहुल के फोन से सभी ❌ हट गए और उसका सिस्टम तुरंत अनलॉक हो गया!`
-        : `✓ मालिक ने "${item.title}" सुधार दिया (${remaining} मिसमैच अभी बाकी हैं)।`
+        ? `✅ Owner resolved "${item.title}" — all mismatches cleared and Rahul’s account is unlocked immediately!`
+        : `✓ Owner resolved "${item.title}" (${remaining} mismatch${remaining > 1 ? 'es' : ''} remaining).`
     );
   };
 
@@ -449,7 +449,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     if (isStaffSystemLocked || isTodayLocked) return;
     setStaffCal((prev) => ({ ...prev, [DEMO_TODAY]: mark }));
     setSyncLog(
-      `✓ राहुल ने अपने फोन पर खुद 14 दिसं की हाज़िरी "${MARK_LABELS[mark]}" लगाई — बिना किसी Approval के तुरंत सेव हो गई!`
+      `✓ Rahul marked Dec 14 as "${MARK_LABELS[mark]}" on his own phone — saved instantly without waiting for approval.`
     );
   };
 
@@ -458,7 +458,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     const next = Math.max(0, staffTodayAdvance + delta);
     setStaffTodayAdvance(next);
     setSyncLog(
-      `✓ राहुल ने अपने फोन पर आज का Advance ${formatRs(next)} दर्ज किया।`
+      `✓ Rahul logged today’s Advance as ${formatRs(next)} on his device.`
     );
   };
 
@@ -466,13 +466,13 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     setSentReviewIds((prev) => ({ ...prev, [item.id]: true }));
     setOwnerBadge(true);
     setSyncLog(
-      `📩 राहुल ने "${item.title}" के लिए मालिक को सुधार रिव्यू भेजा (स्टाफ़: ${item.staffLabel} vs मालिक: ${item.ownerLabel}) — अब मालिक के फोन से सुधार करें!`
+      `📩 Rahul sent a correction review for "${item.title}" (Staff: ${item.staffLabel} vs Owner: ${item.ownerLabel}) — resolve it from the Owner’s phone.`
     );
   };
 
   const handleStaffCallOwner = () => {
     setSyncLog(
-      `📞 राहुल ने मालिक (${DEMO_OWNER_NAME} · ${DEMO_OWNER_PHONE}) को कॉल किया ताकि वे लॉक डेटा में सुधार कर सकें।`
+      `📞 Rahul called the Owner (${DEMO_OWNER_NAME} · ${DEMO_OWNER_PHONE}) to resolve the locked record.`
     );
   };
 
@@ -486,7 +486,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </div>
           <div className="min-w-0">
             <div className="truncate text-xs font-bold">
-              मालिक का फोन · {DEMO_OWNER_NAME}
+              Owner&apos;s Phone · {DEMO_OWNER_NAME}
             </div>
             <div className="truncate text-[10px] text-indigo-100">
               {DEMO_OWNER_GMAIL}
@@ -524,12 +524,12 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                 <Unlock className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               )}
               <span>
-                14 दिसं (आज):{' '}
+                Dec 14 (Today):{' '}
                 {isTodayLocked
                   ? shopClosedAutoLock && !lockedDays[DEMO_TODAY]
                     ? 'Shop Close Auto-Lock ✓'
-                    : 'Owner द्वारा Data Locked ✓'
-                  : 'अभी Open है (कोई ❌ अलर्ट नहीं)'}
+                    : 'Locked by Owner ✓'
+                  : 'Open (No mismatch alerts)'}
               </span>
             </span>
           </div>
@@ -542,7 +542,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             >
               <Lock className="h-3.5 w-3.5 shrink-0" />
               <span>
-                {isTodayLocked ? 'आज लॉक्ड ✓' : 'आज का Data Lock करें'}
+                {isTodayLocked ? 'Locked Today ✓' : 'Lock Today’s Data'}
               </span>
             </button>
             <button
@@ -558,7 +558,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               <span>
                 {shopClosedAutoLock
                   ? '9:00 PM Auto-Lock ✓'
-                  : 'Shop Close 9 PM टेस्ट'}
+                  : 'Test 9 PM Auto-Lock'}
               </span>
             </button>
           </div>
@@ -571,12 +571,12 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               <span className="flex items-center gap-1 text-xs font-extrabold text-red-700 dark:text-red-300">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 <span>
-                  राहुल का डेटा मिसमैच ({mismatches.length}) — सुधारें
+                  Rahul&apos;s Mismatches ({mismatches.length}) — Resolve
                 </span>
               </span>
               {Object.keys(sentReviewIds).length > 0 && (
                 <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                  रिव्यू आया!
+                  Review Received
                 </span>
               )}
             </div>
@@ -591,16 +591,16 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                     <span>❌ {item.title}</span>
                     {sentReviewIds[item.id] && (
                       <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                        राहुल ने रिव्यू भेजा
+                        Review Requested
                       </span>
                     )}
                   </div>
                   <div className="mt-0.5 text-[10px] text-slate-600 dark:text-slate-300">
-                    स्टाफ़:{' '}
+                    Staff:{' '}
                     <strong className="text-red-600 dark:text-red-400">
                       {item.staffLabel}
                     </strong>{' '}
-                    · मालिक:{' '}
+                    · Owner:{' '}
                     <strong className="text-indigo-700 dark:text-indigo-300">
                       {item.ownerLabel}
                     </strong>
@@ -614,7 +614,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                       className="flex min-h-[30px] items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-700"
                     >
                       <Check className="h-3 w-3" />
-                      <span>स्टाफ़ का मानें</span>
+                      <span>Accept Staff</span>
                     </button>
                     <button
                       type="button"
@@ -624,7 +624,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                       className="flex min-h-[30px] items-center justify-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
                     >
                       <Lock className="h-3 w-3" />
-                      <span>मेरा पक्का रखें</span>
+                      <span>Keep Mine</span>
                     </button>
                   </div>
                 </div>
@@ -639,11 +639,11 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
               <CalendarDays className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>
-                {DEMO_STAFF_NAME} का कैलेंडर ({DEMO_MONTH_LABEL})
+                {DEMO_STAFF_NAME}&apos;s Calendar ({DEMO_MONTH_LABEL})
               </span>
             </span>
             <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-              तारीख टैप कर बदलें
+              Tap date to cycle
             </span>
           </div>
 
@@ -659,7 +659,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                   key={day}
                   type="button"
                   onClick={() => handleOwnerCycleDay(day)}
-                  title={`${day} दिसंबर — टैप करके P / A / H / L बदलें`}
+                  title={`Dec ${day} — Tap to switch P / A / H / L`}
                   className={`relative flex flex-col items-center justify-center rounded-lg border py-1 transition-transform active:scale-95 ${getMarkTileClass(
                     mark,
                     isToday,
@@ -695,7 +695,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               {ownerSummary.l}
             </span>
             <span className="font-mono-num text-indigo-700 dark:text-indigo-300">
-              बाकी: {formatRs(ownerSummary.balance)}
+              Balance: {formatRs(ownerSummary.balance)}
             </span>
           </div>
         </div>
@@ -704,7 +704,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-slate-800/50">
             <div className="text-[10px] font-bold text-slate-700 dark:text-slate-200">
-              14 दिसं Advance (मालिक)
+              Dec 14 Advance (Owner)
             </div>
             <div className="mt-0.5 font-mono-num text-sm font-extrabold text-red-600 dark:text-red-400">
               {formatRs(ownerTodayAdvance)}
@@ -729,7 +729,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-slate-800/50">
             <div className="text-[10px] font-bold text-slate-700 dark:text-slate-200">
-              महीने की सैलरी (मालिक)
+              Monthly Salary (Owner)
             </div>
             <div className="mt-0.5 font-mono-num text-sm font-extrabold text-indigo-700 dark:text-indigo-300">
               {formatRs(ownerSalary)}
@@ -780,11 +780,11 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </div>
           <div className="min-w-0">
             <div className="truncate text-xs font-bold">
-              स्टाफ़ का फोन · {DEMO_STAFF_NAME}
+              Staff&apos;s Phone · {DEMO_STAFF_NAME}
             </div>
             <div className="truncate text-[10px] text-white/85">
               {isStaffSystemLocked
-                ? '❌ डेटा मिसमैच — सिस्टम लॉक है'
+                ? '❌ Data Mismatch — Account Locked'
                 : DEMO_STAFF_GMAIL}
             </div>
           </div>
@@ -797,9 +797,9 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
       {!staffJoined ? (
         <div className="space-y-3 p-4">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
-            <div className="font-bold">स्टाफ़ Shop से कैसे जुड़ता है?</div>
+            <div className="font-bold">How does Staff join a Shop?</div>
             <p className="mt-1 text-[11px] opacity-90">
-              राहुल ने Google Login किया और मालिक का Shop Code + अपना मोबाइल नंबर डालकर तुरंत जुड़ गया:
+              Rahul signed in with Google and entered the Owner&apos;s Shop Code + his mobile number to connect instantly:
             </p>
           </div>
           <div className="space-y-2 text-xs">
@@ -817,7 +817,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
           >
             <CheckCircle2 className="h-4 w-4" />
-            <span>वेरिफ़ाई कर Shop से जुड़ें (Demo)</span>
+            <span>Verify & Join Shop (Demo)</span>
           </button>
         </div>
       ) : (
@@ -831,10 +831,10 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-extrabold text-red-700 dark:text-red-300">
-                    डेटा मिसमैच अलर्ट — सिस्टम लॉक है
+                    Data Mismatch Alert — Edits Locked
                   </div>
                   <p className="mt-0.5 text-[10px] leading-snug text-red-700/90 dark:text-red-300/90">
-                    मालिक और आपके डेटा में फ़र्क़ है। जब तक मालिक सुधार नहीं करते, आप नई हाज़िरी या Advance नहीं डाल सकते।
+                    Your record differs from the Owner&apos;s locked entry. New attendance and advance entries stay locked until resolved.
                   </p>
                 </div>
               </div>
@@ -850,7 +850,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                       <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-red-700 dark:text-red-300">
                         <span>❌ {item.title}</span>
                         <span className="font-mono-num text-[10px] text-slate-500">
-                          आप: {item.staffLabel} ≠ मालिक: {item.ownerLabel}
+                          You: {item.staffLabel} ≠ Owner: {item.ownerLabel}
                         </span>
                       </div>
                       <div className="mt-1.5 grid grid-cols-2 gap-1.5">
@@ -862,7 +862,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                         >
                           <Send className="h-3 w-3" />
                           <span>
-                            {sent ? 'रिव्यू भेजा ✓' : 'सुधार रिव्यू भेजें'}
+                            {sent ? 'Review Sent ✓' : 'Send Review'}
                           </span>
                         </button>
                         <button
@@ -871,7 +871,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                           className="flex min-h-[28px] items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           <Phone className="h-3 w-3 text-emerald-600" />
-                          <span>मालिक को कॉल</span>
+                          <span>Call Owner</span>
                         </button>
                       </div>
                     </div>
@@ -884,8 +884,8 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>
                 {isTodayLocked
-                  ? '✓ सभी डेटा मालिक से 100% मैच और लॉक है — कोई मिसमैच नहीं!'
-                  : '✓ आज का दिन Open है: राहुल बिना किसी Approval के अपनी हाज़िरी और Advance खुद लगा सकता है।'}
+                  ? '✓ All records match the Owner 100% and are locked — no mismatches!'
+                  : '✓ Today is Open: Rahul can mark his own attendance and advance entries without waiting for approval.'}
               </span>
             </div>
           )}
@@ -895,7 +895,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                 <CalendarDays className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>राहुल का कैलेंडर ({DEMO_MONTH_LABEL})</span>
+                <span>Rahul&apos;s Calendar ({DEMO_MONTH_LABEL})</span>
               </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
@@ -907,10 +907,10 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                 }`}
               >
                 {isStaffSystemLocked
-                  ? '❌ सिस्टम लॉक'
+                  ? '❌ Locked'
                   : isTodayLocked
-                    ? '🔒 लॉक (मैच)'
-                    : 'खुद मार्क करें'}
+                    ? '🔒 Locked (Matched)'
+                    : 'Self-Mark Open'}
               </span>
             </div>
 
@@ -947,14 +947,14 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             {/* Staff Independent Today Buttons (Disabled when System/Day Locked!) */}
             <div className="mt-2.5">
               <div className="mb-1 flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                <span>आज (14 दिसं) की खुद की हाज़िरी:</span>
+                <span>Today&apos;s Self Attendance (Dec 14):</span>
                 {(isStaffSystemLocked || isTodayLocked) && (
                   <span className="inline-flex items-center gap-0.5 text-red-600 dark:text-red-400">
                     <Lock className="h-2.5 w-2.5" />
                     <span>
                       {isStaffSystemLocked
-                        ? 'सिस्टम लॉक'
-                        : 'आज लॉक (सिर्फ़ मालिक बदलेंगे)'}
+                        ? 'System Locked'
+                        : 'Locked Today (Owner only)'}
                     </span>
                   </span>
                 )}
@@ -988,7 +988,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1 text-xs font-bold text-slate-900 dark:text-white">
                 <IndianRupee className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>राहुल का Advance व सैलरी हिसाब</span>
+                <span>Rahul&apos;s Advance & Salary Ledger</span>
               </span>
               {!isStaffSystemLocked && !isTodayLocked && (
                 <div className="flex items-center gap-1">
@@ -1020,7 +1020,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               >
                 <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300">
                   {salaryMismatch && <span className="font-black">❌</span>}
-                  <span>महीने की सैलरी</span>
+                  <span>Monthly Salary</span>
                 </span>
                 <span className="font-mono-num font-bold text-slate-900 dark:text-white">
                   {formatRs(staffEffectiveSalary)}
@@ -1036,7 +1036,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               >
                 <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300">
                   {advanceMismatch && <span className="font-black">❌</span>}
-                  <span>14 दिसं Advance (कुल {formatRs(staffEffectiveAdvance)})</span>
+                  <span>Dec 14 Advance (Total {formatRs(staffEffectiveAdvance)})</span>
                 </span>
                 <span className="font-mono-num font-bold text-red-600 dark:text-red-400">
                   {formatRs(
@@ -1047,7 +1047,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
 
               <div className="flex justify-between border-t border-dashed border-slate-200 px-2 pt-1.5 text-sm font-bold dark:border-slate-700">
                 <span className="text-slate-900 dark:text-white">
-                  कुल बाकी ({staffSummary.payableDays} दिन)
+                  Net Balance ({staffSummary.payableDays} days)
                 </span>
                 <span className="font-mono-num text-indigo-600 dark:text-indigo-400">
                   {formatRs(staffSummary.balance)}
@@ -1061,7 +1061,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             onClick={() => setStaffJoined(false)}
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
           >
-            स्टाफ़ Shop Code से कैसे जुड़ता है? (स्टेप देखें)
+            See how Staff joins with Shop Code
           </button>
         </div>
       )}
@@ -1076,7 +1076,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="दुकानदार और स्टाफ़ Data Lock लाइव डेमो"
+        aria-label="Owner and Staff Data Lock Live Demo"
         onClick={(e) => e.stopPropagation()}
         className="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-slate-50 p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-950"
       >
@@ -1086,31 +1086,31 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                स्वतंत्र हाज़िरी + रोज़ाना Data Lock सिस्टम (लाइव डेमो)
+              <h2 className="font-display text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-white">
+                Independent Attendance + Daily Data Lock (Live Demo)
               </h2>
               <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                सिर्फ़ डेमो · असली डेटा सुरक्षित
+                Demo Only · Live Data Untouched
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Data Lock से पहले कोई ❌ अलर्ट नहीं — मालिक के Data Lock दबाने (या भूलने पर Shop Close Auto-Lock) के बाद ही ❌ अलर्ट और सिस्टम लॉक चालू होता है
+              No alerts before Data Lock — mismatches and edit locks activate only after Owner locks the day or at 9:00 PM Shop Close Auto-Lock.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={handleResetDemo}
-              title="डेमो रीसेट करें"
+              title="Reset Demo"
               className="flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">रीसेट</span>
+              <span className="hidden sm:inline">Reset</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="बंद करें"
+              aria-label="Close"
               className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800"
             >
               <X className="h-5 w-5" />
@@ -1121,10 +1121,10 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
         {/* 4-Step How-It-Works Strip */}
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[
-            ['1', 'Data Lock होने तक दोनों अपनी एंट्री खुद करें (कोई ❌ अलर्ट या सिस्टम लॉक नहीं)'],
-            ['2', 'Owner / अधिकृत Manager Data Lock दबाएं — भूलने पर Shop Close (9 PM) पर Auto-Lock'],
-            ['3', 'लॉक के बाद फ़र्क़ होने या Owner के बदलने पर स्टाफ़ के फोन पर तुरंत ❌ Alert व System Lock'],
-            ['4', 'स्टाफ़ ❌ से रिव्यू भेजे या कॉल करे — मालिक के सुधारते ही ❌ हटकर सिस्टम अनलॉक हो जाता है'],
+            ['1', 'Until Data Lock, Owner and Staff record entries independently with no alerts'],
+            ['2', 'Owner / authorized Manager taps Data Lock — or Auto-Lock runs at Shop Close (9 PM)'],
+            ['3', 'Any difference after Lock triggers an instant red mismatch alert & edit lock for Staff'],
+            ['4', 'Staff sends a review or calls Owner — once resolved, alerts clear and account unlocks'],
           ].map(([num, text]) => (
             <div
               key={num}
@@ -1169,7 +1169,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             }`}
           >
             <Smartphone className="h-3.5 w-3.5" />
-            <span>मालिक का फोन</span>
+            <span>Owner&apos;s Phone</span>
             {ownerBadge && mobileView !== 'owner' && (
               <span className="h-2 w-2 rounded-full bg-amber-500" />
             )}
@@ -1190,7 +1190,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           >
             <Smartphone className="h-3.5 w-3.5" />
             <span>
-              स्टाफ़ का फोन {isStaffSystemLocked ? '(❌)' : ''}
+              Staff&apos;s Phone {isStaffSystemLocked ? '(❌)' : ''}
             </span>
             {staffBadge && mobileView !== 'staff' && (
               <span className="h-2 w-2 rounded-full bg-red-500" />
@@ -1211,7 +1211,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
         {/* Footer CTA */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            यही पूरा Data Lock + ❌ Mismatch सिस्टम अब असली Cloud Shop में भी चालू है!
+            This complete Data Lock & Mismatch Protection workflow is live in Cloud Shop Sync!
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -1219,7 +1219,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               onClick={onClose}
               className="min-h-[38px] rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
-              बंद करें
+              Close
             </button>
             {onStartRealGoogleLogin && (
               <button
@@ -1231,7 +1231,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                <span>असली Google Login करें</span>
+                <span>Sign in with Google</span>
               </button>
             )}
           </div>

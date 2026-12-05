@@ -112,14 +112,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [photoHint, setPhotoHint] = useState(
-    'फोटो न खुले तो नीचे से कोई निशान चुन लें'
+    'Or pick an avatar icon below if no photo is selected'
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const populateForm = (acct: Account | null) => {
     setPin('');
     setFormError('');
-    setPhotoHint('फोटो न खुले तो नीचे से कोई निशान चुन लें');
+    setPhotoHint('Or pick an avatar icon below if no photo is selected');
     setOwnerPhoneInput(ownerPhone || '');
     if (acct) {
       setEditId(acct.id);
@@ -163,14 +163,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setPhotoHint('फोटो पढ़ रहे हैं…');
+    setPhotoHint('Loading photo…');
     try {
       const dataUrl = await resizeSquareAvatar(file);
       setPhoto(dataUrl);
       setEmo('');
-      setPhotoHint('✔ फोटो मिल गई, अब सेव दबाएं');
+      setPhotoHint('✓ Photo ready — tap Save to apply');
     } catch {
-      setPhotoHint('✖ यह फोटो नहीं खुली, दूसरी चुनें');
+      setPhotoHint('✖ Could not load this image, please try another');
     }
   };
 
@@ -179,7 +179,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setFormError('');
     const trimmed = name.trim();
     if (!trimmed) {
-      setFormError('कृपया नाम लिखें');
+      setFormError('Please enter a name');
       return;
     }
 
@@ -192,13 +192,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       // Adding a staff member to a shop requires BOTH shopkeeper and staff 10-digit mobile numbers!
       if (!isValidMobileNumber(cleanOwnerPhone)) {
         setFormError(
-          'स्टाफ़ जोड़ने के लिए पहले दुकान मालिक का 10 अंकों का मोबाइल नंबर डालना अनिवार्य है'
+          'Please enter a valid 10-digit mobile number for the shop owner first'
         );
         return;
       }
       if (!isValidMobileNumber(cleanPhone)) {
         setFormError(
-          'दुकान में स्टाफ़ जोड़ने व वेरिफ़ाई करने के लिए स्टाफ़ का 10 अंकों का मोबाइल नंबर अनिवार्य है'
+          'A valid 10-digit staff mobile number is required to add and verify staff'
         );
         return;
       }
@@ -209,12 +209,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       );
       if (dupStaff) {
         setFormError(
-          `यह मोबाइल नंबर पहले से "${dupStaff.name}" के स्टाफ़ अकाउंट में जुड़ा है`
+          `This mobile number is already linked to "${dupStaff.name}"`
         );
         return;
       }
     } else if (phone.trim() && !isValidMobileNumber(cleanPhone)) {
-      setFormError('कृपया सही 10 अंकों का मोबाइल नंबर डालें');
+      setFormError('Please enter a valid 10-digit mobile number');
       return;
     }
 
@@ -237,7 +237,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         setMode('list');
       }
     } catch (err) {
-      setFormError((err as Error)?.message || 'सेव करने में समस्या आई');
+      setFormError((err as Error)?.message || 'Could not save account');
     } finally {
       setSaving(false);
     }
@@ -250,11 +250,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     const oName = newShopOwnerName.trim();
     const oPhone = normalizeMobileNumber(newShopOwnerPhone);
     if (!sName || !oName) {
-      setFormError('कृपया नई दुकान का नाम और मालिक का नाम दोनों लिखें');
+      setFormError('Please enter both shop name and owner name');
       return;
     }
     if (newShopOwnerPhone.trim() && !isValidMobileNumber(oPhone)) {
-      setFormError('मोबाइल नंबर डाल रहे हैं तो सही 10 अंकों का नंबर डालें');
+      setFormError('Please enter a valid 10-digit mobile number');
       return;
     }
     onCreateLocalShop?.({
@@ -290,24 +290,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-slate-900 dark:text-white">
+            <h3 className="font-display truncate text-base font-bold text-slate-900 dark:text-white">
               {mode === 'add'
-                ? 'दुकान में नया स्टाफ़ जोड़ें'
+                ? 'Add New Staff'
                 : mode === 'edit'
-                  ? 'प्रोफ़ाइल बदलें'
+                  ? 'Edit Profile'
                   : mode === 'newShop'
-                    ? 'दूसरी दुकान का अकाउंट बनाएं'
+                    ? 'Create Another Workplace'
                     : isStaffRole
-                      ? 'मेरा स्टाफ़ अकाउंट'
+                      ? 'My Staff Account'
                       : activeShopName
-                        ? `${activeShopName} — मालिक व स्टाफ़`
-                        : 'दुकान मालिक व स्टाफ़'}
+                        ? `${activeShopName} — Team`
+                        : 'Workplace & Team'}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label="Close"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
@@ -322,7 +322,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <div className="mt-3 space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/30">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200">
-                  आपकी दुकानें ({localShops.length})
+                  Your Workplaces ({localShops.length})
                 </span>
                 {onCreateLocalShop && (
                   <button
@@ -337,7 +337,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
                   >
                     <Plus className="h-3 w-3" />
-                    <span>दूसरी दुकान जोड़ें</span>
+                    <span>Add Shop</span>
                   </button>
                 )}
               </div>
@@ -369,8 +369,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           <div className="mt-4 space-y-2.5">
             {isStaffRole && (
               <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-[11px] leading-relaxed text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-200">
-                स्टाफ़ के रूप में आपका सिर्फ़ <strong>1 अकाउंट</strong> होता है।
-                आप पेंसिल आइकन से इसी का नाम, फ़ोटो या नंबर कभी भी बदल सकते हैं।
+                As staff, you have <strong>1 personal account</strong>. Tap the
+                edit button anytime to update your name, photo, or mobile number.
               </div>
             )}
 
@@ -442,12 +442,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             {isOwnerAcct ? (
                               <>
                                 <Crown className="h-2.5 w-2.5" />
-                                <span>मालिक</span>
+                                <span>Owner</span>
                               </>
                             ) : (
                               <>
                                 <UserCheck className="h-2.5 w-2.5" />
-                                <span>स्टाफ़</span>
+                                <span>Staff</span>
                               </>
                             )}
                           </span>
@@ -470,7 +470,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                               : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
-                          🔒 Encrypted — खोलने के लिए पासकोड डालें
+                          🔒 Encrypted — Enter passcode to unlock
                         </div>
                       ) : (
                         <div
@@ -496,7 +496,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                               }`}
                             >
                               <CheckCircle2 className="h-3 w-3" />
-                              <span>वेरिफ़ाइड</span>
+                              <span>Verified</span>
                             </span>
                           )}
                         </div>
@@ -513,7 +513,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           populateForm(acct);
                           setMode('edit');
                         }}
-                        aria-label={`${acct.name} संपादित करें`}
+                        aria-label={`Edit ${acct.name}`}
                         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
                           isCurrent
                             ? 'text-white/90 hover:bg-white/15'
@@ -534,7 +534,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                               setConfirmDeleteId(acct.id);
                             }
                           }}
-                          aria-label={`${acct.name} हटाएं`}
+                          aria-label={`Delete ${acct.name}`}
                           className={`flex h-10 shrink-0 items-center justify-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
                             isConfirming
                               ? 'bg-red-600 text-white'
@@ -543,7 +543,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                 : 'text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:text-slate-400 dark:hover:bg-slate-800'
                           }`}
                         >
-                          {isConfirming ? 'पक्का?' : <Trash2 className="h-4 w-4" />}
+                          {isConfirming ? 'Confirm?' : <Trash2 className="h-4 w-4" />}
                         </button>
                       )}
                     </>
@@ -554,7 +554,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         onSelectAccount(acct.id);
                         onClose();
                       }}
-                      aria-label={`${acct.name} लॉक है — खोलें`}
+                      aria-label={`Unlock ${acct.name}`}
                       className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <Lock className="h-4 w-4" />
@@ -575,7 +575,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>स्टाफ़ जोड़ें</span>
+                  <span>Add Staff</span>
                 </button>
               ) : (
                 <button
@@ -587,7 +587,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
                   <Store className="h-4 w-4" />
-                  <span>दुकान से जुड़ें</span>
+                  <span>Join Workplace</span>
                 </button>
               )}
               <button
@@ -599,7 +599,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
               >
                 <ShieldCheck className="h-4 w-4" />
-                <span>E2EE सुरक्षा</span>
+                <span>E2EE Security</span>
               </button>
             </div>
 
@@ -613,7 +613,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200"
               >
                 <Store className="h-4 w-4" />
-                <span>ऑनलाइन Shop Sync / पहले से बने स्टाफ़ को जोड़ें</span>
+                <span>Online Shop Sync / Link Existing Staff</span>
               </button>
             )}
 
@@ -626,7 +626,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
             >
               <Sparkles className="h-4 w-4" />
-              <span>Status / Reel लगाएं</span>
+              <span>Add Status / Reel</span>
             </button>
           </div>
         )}
@@ -635,19 +635,19 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         {mode === 'newShop' && !isCloudMode && !isStaffRole && (
           <form onSubmit={handleCreateLocalShopSubmit} className="mt-4 space-y-3">
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-3 text-xs leading-relaxed text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-200">
-              आपकी दूसरी दुकान के लिए अलग <strong>दुकान मालिक अकाउंट</strong> बनेगा,
-              जिसमें उस दुकान के अलग स्टाफ़, हाज़िरी और हिसाब रहेंगे।
+              Creates a separate <strong>Workplace Account</strong> with its own
+              staff roster, attendance log, and payroll records.
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                दूसरी दुकान का नाम <span className="text-red-500">*</span>
+                Workplace / Shop Name <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
                 value={newShopName}
                 onChange={(e) => setNewShopName(e.target.value)}
-                placeholder="जैसे: शर्मा गारमेंट्स — ब्रांच 2"
+                placeholder="e.g. Sharma Garments — Branch 2"
                 required
                 autoFocus
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -656,13 +656,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                इस दुकान के मालिक का नाम <span className="text-red-500">*</span>
+                Owner Name <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
                 value={newShopOwnerName}
                 onChange={(e) => setNewShopOwnerName(e.target.value)}
-                placeholder="जैसे: रमेश गुप्ता"
+                placeholder="e.g. Ramesh Gupta"
                 required
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
@@ -670,7 +670,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                मालिक का मोबाइल नंबर (अभी Optional, स्टाफ़ जोड़ते समय ज़रूरी)
+                Owner Mobile Number (Optional now, required when adding staff)
               </label>
               <input
                 type="tel"
@@ -678,7 +678,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 maxLength={14}
                 value={newShopOwnerPhone}
                 onChange={(e) => setNewShopOwnerPhone(e.target.value)}
-                placeholder="10 अंकों का मोबाइल नंबर"
+                placeholder="10-digit mobile number"
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
@@ -698,13 +698,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 }}
                 className="min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
-                वापस
+                Back
               </button>
               <button
                 type="submit"
                 className="min-h-[46px] rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
               >
-                दुकान बनाएं
+                Create Workplace
               </button>
             </div>
           </form>
@@ -717,13 +717,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
                 <div className="flex items-center gap-1.5 font-bold">
                   <Phone className="h-3.5 w-3.5 shrink-0" />
-                  <span>मोबाइल नंबर वेरिफ़िकेशन अनिवार्य है</span>
+                  <span>Mobile Number Verification Required</span>
                 </div>
                 <p className="mt-1 text-[11px]">
-                  दुकान से स्टाफ़ जोड़ते समय <strong>मालिक</strong> और{' '}
-                  <strong>स्टाफ़</strong> दोनों का 10 अंकों का मोबाइल नंबर ज़रूरी
-                  है। अगर स्टाफ़ ने पहले से खुद का अकाउंट बना रखा है, तो इसी नंबर
-                  से वेरिफ़ाई होकर वे आपकी शॉप से जुड़ जाएंगे।
+                  Both the <strong>owner</strong> and <strong>staff</strong>{' '}
+                  10-digit mobile numbers are required when linking staff to a
+                  workplace. Existing staff accounts link automatically via this
+                  number.
                 </p>
               </div>
             )}
@@ -745,7 +745,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
               <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 <ImagePlus className="h-4 w-4" />
-                <span>फोटो चुनें</span>
+                <span>Choose Photo</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -756,7 +756,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
               <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 <Camera className="h-4 w-4" />
-                <span>कैमरा</span>
+                <span>Camera</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -772,7 +772,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   onClick={() => setPhoto('')}
                   className="min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
                 >
-                  हटाएं
+                  Remove
                 </button>
               )}
             </div>
@@ -804,14 +804,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                {mode === 'add' ? 'स्टाफ़ का नाम' : 'नाम'}{' '}
+                {mode === 'add' ? 'Staff Name' : 'Full Name'}{' '}
                 <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={mode === 'add' ? 'जैसे: मोहन यादव' : 'आपका नाम'}
+                placeholder={mode === 'add' ? 'e.g. Mohan Yadav' : 'Your name'}
                 required
                 autoFocus
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -822,7 +822,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             {mode === 'add' && (
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  दुकान मालिक का मोबाइल नंबर (10 अंक){' '}
+                  Owner Mobile Number (10 digits){' '}
                   <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -831,7 +831,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   maxLength={14}
                   value={ownerPhoneInput}
                   onChange={(e) => setOwnerPhoneInput(e.target.value)}
-                  placeholder="मालिक का 10 अंकों का मोबाइल नंबर"
+                  placeholder="Owner 10-digit mobile number"
                   required
                   className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
@@ -841,8 +841,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 {mode === 'add'
-                  ? 'स्टाफ़ का मोबाइल नंबर (10 अंक)'
-                  : 'मोबाइल नंबर (Optional)'}{' '}
+                  ? 'Staff Mobile Number (10 digits)'
+                  : 'Mobile Number (Optional)'}{' '}
                 {mode === 'add' && <span className="text-red-500">*</span>}
               </label>
               <input
@@ -853,8 +853,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder={
                   mode === 'add'
-                    ? 'स्टाफ़ का 10 अंकों का मोबाइल नंबर (अनिवार्य)'
-                    : '10 अंकों का मोबाइल नंबर'
+                    ? 'Staff 10-digit mobile number (required)'
+                    : '10-digit mobile number'
                 }
                 required={mode === 'add'}
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -872,7 +872,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 />
                 {isCloudMode && (
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    स्टाफ़ अपने मोबाइल नंबर या इस Gmail से जुड़ते ही अपना डेटा खुद देख सकेगा।
+                    Staff can view their synced records as soon as they sign in with this mobile number or Gmail.
                   </p>
                 )}
               </div>
@@ -886,7 +886,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   maxLength={24}
                   value={pin}
                   onChange={(e) => setPin(e.target.value)}
-                  placeholder="Encryption Passcode (कम से कम 4 अंक/अक्षर — वैकल्पिक)"
+                  placeholder="Encryption Passcode (min 4 characters — optional)"
                   className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               ) : (
@@ -902,11 +902,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     <ShieldCheck className="h-4 w-4" />
                     <span>
                       {editingTarget?.e2ee?.enabled
-                        ? 'AES-256 E2EE Lock चालू है — बदलें'
-                        : 'Encryption Passcode / E2EE Lock लगाएं'}
+                        ? 'AES-256 E2EE Lock Active — Manage'
+                        : 'Enable Encryption Passcode / E2EE Lock'}
                     </span>
                   </span>
-                  <span>खोलें →</span>
+                  <span>Open →</span>
                 </button>
               ))}
 
@@ -929,7 +929,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 }}
                 className="min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
-                वापस
+                Back
               </button>
               <button
                 type="submit"
@@ -937,10 +937,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 className="min-h-[46px] rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
               >
                 {saving
-                  ? 'सेव हो रहा है…'
+                  ? 'Saving…'
                   : mode === 'add'
-                    ? 'स्टाफ़ जोड़ें'
-                    : 'सेव करें'}
+                    ? 'Add Staff'
+                    : 'Save Changes'}
               </button>
             </div>
           </form>

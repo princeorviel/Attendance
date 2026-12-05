@@ -3,7 +3,13 @@
 
 @layer base {
   :root {
-    font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+    --font-display: "Outfit", "DM Sans", system-ui, -apple-system, sans-serif;
+    --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   html,
@@ -12,13 +18,31 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
   .dark {
     color-scheme: dark;
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
   }
 }
 
 .font-mono-num {
-  font-family: "JetBrains Mono", "Plus Jakarta Sans", monospace;
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.015em;
+}
+
+.font-code {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 

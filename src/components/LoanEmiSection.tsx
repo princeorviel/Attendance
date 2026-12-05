@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Account, MoneyEntry } from '../types';
 import {
-  MONTH_NAMES_HI,
+  MONTH_NAMES,
   MonthCalculation,
   calculateLoanSummary,
   formatDisplayDate,
@@ -59,7 +59,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
   onNotify,
 }) => {
   const ymKey = makeYearMonthKey(year, monthIndex);
-  const currentMonthLabel = `${MONTH_NAMES_HI[monthIndex]} ${year}`;
+  const currentMonthLabel = `${MONTH_NAMES[monthIndex]} ${year}`;
 
   const loanSummary = useMemo(
     () => calculateLoanSummary(account, ymKey),
@@ -144,7 +144,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
     const cleanDate = isOldUnknown ? '' : newLoanDate || todayKey;
     const cleanNote =
       newLoanNote.trim() ||
-      (isOldUnknown ? 'पुराना Advance / बकाया' : 'बड़ा Advance / Loan');
+      (isOldUnknown ? 'Previous Balance / Loan' : 'Big Advance / Loan');
 
     onAddEntry({
       t: 'loan_add',
@@ -157,7 +157,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
     setNewLoanNote('');
     setShowAddLoan(false);
     notify(
-      `✓ ${formatRs(amt)} बड़ा Advance / Loan खाते में जुड़ गया (मासिक सैलरी माइनस नहीं हुई)`
+      `✓ Added ${formatRs(amt)} to Loan account (monthly salary stays unaffected)`
     );
   };
 
@@ -173,23 +173,23 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
       t: 'loan_repay',
       a: amt,
       d: todayKey,
-      n: cashRepayNote.trim() || 'नकद वापसी जमा',
+      n: cashRepayNote.trim() || 'Cash Repayment',
     });
     setCashRepayAmount('');
     setCashRepayNote('');
     setShowCashRepay(false);
-    notify(`✓ ${formatRs(amt)} नकद वापसी दर्ज — बड़ा Advance बकाया घट गया`);
+    notify(`✓ Recorded ${formatRs(amt)} cash repayment — loan balance reduced`);
   };
 
   const handleCutMonthEmi = () => {
     if (readOnlyFinance) return;
     if (loanSummary.remaining <= 0) {
-      notify('बड़ा Advance / Loan पूरा चुकता हो चुका है ✓');
+      notify('Loan / Big Advance is fully repaid ✓');
       return;
     }
     if (effectiveEmi <= 0) {
       notify(
-        `${currentMonthLabel} में किश्त छूट (₹0) रखी गई — सैलरी से कुछ नहीं कटा`
+        `EMI skipped (₹0) for ${currentMonthLabel} — no salary deduction applied`
       );
       return;
     }
@@ -210,14 +210,14 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
       a: effectiveEmi,
       d: emiDate,
       ym: ymKey,
-      n: `${currentMonthLabel} की सैलरी से किश्त (EMI)`,
+      n: `${currentMonthLabel} Salary EMI Deduction`,
     });
 
     const nextRem = Math.max(0, loanSummary.remaining - effectiveEmi);
     notify(
       nextRem === 0
-        ? `🎉 ${currentMonthLabel} की ${formatRs(effectiveEmi)} किश्त कटी — पूरा बड़ा Advance चुकता हो गया!`
-        : `✓ ${currentMonthLabel} से ${formatRs(effectiveEmi)} किश्त कटी · बाकी बकाया ${formatRs(nextRem)}`
+        ? `🎉 Deducted ${formatRs(effectiveEmi)} for ${currentMonthLabel} — loan is fully repaid!`
+        : `✓ Deducted ${formatRs(effectiveEmi)} for ${currentMonthLabel} · Remaining ${formatRs(nextRem)}`
     );
   };
 
@@ -237,7 +237,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
               <Wallet className="h-3.5 w-3.5 shrink-0" />
-              <span>बड़ा Advance / Loan बकाया</span>
+              <span>Loan / Big Advance Balance</span>
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono-num text-[28px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
@@ -245,18 +245,18 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               </span>
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 {loanSummary.totalLoanAdded === 0
-                  ? 'कोई बकाया नहीं'
+                  ? 'No active loan'
                   : loanSummary.remaining === 0
-                    ? 'पूरा चुकता ✓'
-                    : 'बाकी है'}
+                    ? 'Fully Paid ✓'
+                    : 'Remaining'}
               </span>
             </div>
           </div>
 
           <div className="shrink-0 text-right font-mono-num text-xs text-slate-500 dark:text-slate-400">
-            <div>कुल लिया: {formatRs(loanSummary.totalLoanAdded)}</div>
+            <div>Total Taken: {formatRs(loanSummary.totalLoanAdded)}</div>
             <div className="mt-0.5 font-semibold text-emerald-600 dark:text-emerald-400">
-              चुकाया: {formatRs(loanSummary.totalRepaid)} ({loanSummary.pct}%)
+              Repaid: {formatRs(loanSummary.totalRepaid)} ({loanSummary.pct}%)
             </div>
           </div>
         </div>
@@ -287,7 +287,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               }`}
             >
               <Plus className="h-4 w-4 shrink-0" />
-              <span>{showAddLoan ? 'फॉर्म बंद करें' : 'बड़ा Advance जोड़ें'}</span>
+              <span>{showAddLoan ? 'Close Form' : 'Add Loan / Advance'}</span>
             </button>
 
             <button
@@ -304,7 +304,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               }`}
             >
               <Coins className="h-4 w-4 shrink-0" />
-              <span>नकद वापसी जमा</span>
+              <span>Cash Repayment</span>
             </button>
           </div>
         ) : (
@@ -322,7 +322,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
             className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800"
           >
             <div className="text-xs font-bold text-slate-900 dark:text-white">
-              बड़ा Advance / Loan जोड़ें (नया या पुराना बकाया)
+              Add Loan / Big Advance (New or Previous Balance)
             </div>
 
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
@@ -335,7 +335,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
                 }`}
               >
-                नया (तारीख़ सहित)
+                New (With Date)
               </button>
               <button
                 type="button"
@@ -346,7 +346,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
                 }`}
               >
-                पुराना (तारीख़ याद नहीं)
+                Previous (No Date)
               </button>
             </div>
 
@@ -358,14 +358,14 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                 min={1}
                 value={newLoanAmount}
                 onChange={(e) => setNewLoanAmount(e.target.value)}
-                placeholder="रकम ₹ (जैसे 30000)"
+                placeholder="Amount ₹ (e.g. 30000)"
                 className="min-h-[44px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
               <input
                 type="text"
                 value={newLoanNote}
                 onChange={(e) => setNewLoanNote(e.target.value)}
-                placeholder="कारण (शादी, घर, इलाज…)"
+                placeholder="Reason (Home, Medical…)"
                 className="min-h-[44px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
@@ -374,7 +374,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               <div className="flex items-center gap-2.5">
                 <Calendar className="h-4 w-4 shrink-0 text-slate-400" />
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                  तारीख़:
+                  Date:
                 </span>
                 <input
                   type="date"
@@ -386,14 +386,14 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
             )}
 
             <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-              यह रकम अलग Loan खाते में जुड़ेगी — इस महीने की सैलरी माइनस नहीं होगी।
+              Tracked in a separate loan balance so this month&apos;s salary does not turn negative.
             </p>
 
             <button
               type="submit"
               className="min-h-[44px] w-full rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-amber-700"
             >
-              बड़ा Advance / Loan खाते में सेव करें
+              Save to Loan Account
             </button>
           </form>
         )}
@@ -405,7 +405,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
             className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800"
           >
             <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-              अलग से नकद वापसी जमा करें (सैलरी से नहीं कटेगा)
+              Record Direct Cash Repayment (Does not deduct from salary)
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <input
@@ -416,14 +416,14 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                 max={loanSummary.remaining}
                 value={cashRepayAmount}
                 onChange={(e) => setCashRepayAmount(e.target.value)}
-                placeholder={`रकम ₹ (अधिकतम ${loanSummary.remaining})`}
+                placeholder={`Amount ₹ (Max ${loanSummary.remaining})`}
                 className="min-h-[44px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
               <input
                 type="text"
                 value={cashRepayNote}
                 onChange={(e) => setCashRepayNote(e.target.value)}
-                placeholder="नोट (optional)"
+                placeholder="Note (optional)"
                 className="min-h-[44px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
@@ -431,7 +431,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               type="submit"
               className="min-h-[44px] w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-emerald-700"
             >
-              नकद वापसी जमा करें
+              Save Cash Repayment
             </button>
           </form>
         )}
@@ -443,13 +443,13 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
           <div className="min-w-0">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900 sm:text-base dark:text-white">
               <IndianRupee className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-              <span className="truncate">मासिक सैलरी व किश्त (EMI)</span>
+              <span className="truncate">Monthly Salary &amp; EMI</span>
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {currentMonthLabel}
               {loanSummary.monthEmiTotal > 0
-                ? ` · इस माह कटी ${formatRs(loanSummary.monthEmiTotal)}`
-                : ' · हर महीने अपनी मर्ज़ी से किश्त काटें'}
+                ? ` · Deducted ${formatRs(loanSummary.monthEmiTotal)} this month`
+                : ' · Choose a flexible EMI deduction each month'}
             </p>
           </div>
 
@@ -457,7 +457,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
-                aria-label="पिछला महीना"
+                aria-label="Previous month"
                 onClick={onPrevMonth}
                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
@@ -465,7 +465,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               </button>
               <button
                 type="button"
-                aria-label="अगला महीना"
+                aria-label="Next month"
                 onClick={onNextMonth}
                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
@@ -480,7 +480,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
           <div className="mt-4 border-t border-slate-100 pt-3.5 dark:border-slate-800">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                इस महीने सैलरी से किश्त (EMI)
+                Salary EMI Deduction This Month
               </span>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-slate-400">₹</span>
@@ -528,7 +528,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                     }`}
                   >
-                    {preset === 0 ? '₹0 (छूट)' : formatRs(preset)}
+                    {preset === 0 ? '₹0 (Skip)' : formatRs(preset)}
                   </button>
                 );
               })}
@@ -543,7 +543,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                         : 'bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-200'
                     }`}
                   >
-                    पूरा ({formatRs(loanSummary.remaining)})
+                    Full ({formatRs(loanSummary.remaining)})
                   </button>
                 )}
             </div>
@@ -554,7 +554,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
         <div className="mt-4 space-y-2 border-t border-slate-100 pt-3.5 text-xs sm:text-sm dark:border-slate-800">
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-300">
-              {currentMonthLabel} की कमाई
+              {currentMonthLabel} Earnings
             </span>
             <span className="font-mono-num font-semibold text-slate-900 dark:text-white">
               {formatRs(calculation.grossEarned)}
@@ -563,7 +563,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-300">
-              रोज़ाना Advance / Payment
+              Daily Advance / Payment
             </span>
             <span className="font-mono-num font-semibold text-red-600 dark:text-red-400">
               − {formatRs(regularDeductions)}
@@ -573,7 +573,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
           {calculation.totalLoanEmi > 0 && (
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-600 dark:text-slate-300">
-                इस माह पहले से कटी किश्त (EMI)
+                EMI Already Deducted This Month
               </span>
               <span className="font-mono-num font-semibold text-amber-700 dark:text-amber-400">
                 − {formatRs(calculation.totalLoanEmi)}
@@ -584,7 +584,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
           {loanSummary.remaining > 0 && (
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-amber-800 dark:text-amber-300">
-                अभी कटने वाली किश्त (EMI)
+                Planned EMI Deduction
               </span>
               <span className="font-mono-num font-bold text-amber-700 dark:text-amber-300">
                 − {formatRs(effectiveEmi)}
@@ -597,19 +597,19 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
         <div className="mt-3.5 flex items-center justify-between gap-3 rounded-xl bg-emerald-50/90 px-3.5 py-3 dark:bg-emerald-950/40">
           <div className="min-w-0">
             <div className="text-xs font-bold text-emerald-900 sm:text-sm dark:text-emerald-200">
-              हाथ में देय सैलरी (In-Hand)
+              Net In-Hand Salary
             </div>
             <div className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-300">
               {loanSummary.remaining > 0 ? (
                 <>
-                  किश्त के बाद Loan बाकी:{' '}
+                  Loan balance after EMI:{' '}
                   <strong className="font-mono-num">
                     {formatRs(remainingAfterCut)}
                   </strong>
-                  {estimatedMonthsLeft > 0 && ` (~${estimatedMonthsLeft} माह और)`}
+                  {estimatedMonthsLeft > 0 && ` (~${estimatedMonthsLeft} mo left)`}
                 </>
               ) : (
-                'कोई Loan बाकी नहीं — पूरी बकाया सैलरी हाथ में मिलेगी'
+                'No active loan — full net salary payable in hand'
               )}
             </div>
           </div>
@@ -635,8 +635,8 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>
                 {effectiveEmi > 0
-                  ? `${currentMonthLabel} की ${formatRs(effectiveEmi)} किश्त सैलरी से काटें`
-                  : `${currentMonthLabel} में किश्त छूट (₹0) रखें`}
+                  ? `Deduct ${formatRs(effectiveEmi)} EMI from ${currentMonthLabel}`
+                  : `Skip EMI (₹0) for ${currentMonthLabel}`}
               </span>
             </button>
           ) : (
@@ -649,7 +649,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               className="mt-3.5 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-100 sm:text-sm dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
             >
               <Plus className="h-4 w-4 shrink-0" />
-              <span>नया या पुराना बड़ा Advance जोड़ें</span>
+              <span>Add New or Previous Loan</span>
             </button>
           ))}
       </section>
@@ -658,16 +658,17 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
-            बड़ा Advance / Loan पासबुक
+            Loan &amp; EMI Passbook
           </h3>
           <span className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
-            {loanSummary.entries.length} एंट्री
+            {loanSummary.entries.length}{' '}
+            {loanSummary.entries.length === 1 ? 'entry' : 'entries'}
           </span>
         </div>
 
         {loanSummary.entries.length === 0 ? (
           <p className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
-            अभी कोई बड़ा Advance, Loan या किश्त दर्ज नहीं है
+            No loan, big advance, or EMI entries recorded yet
           </p>
         ) : (
           <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
@@ -678,11 +679,11 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                 const isConfirm = confirmDeleteId === entry.id;
                 const dateText =
                   entry.noDate || !entry.d
-                    ? 'तारीख़ याद नहीं · पुराना बकाया'
+                    ? 'Previous Balance · No Date'
                     : entry.t === 'loan_emi'
-                      ? `${formatDisplayDate(entry.d)} · सैलरी से किश्त`
+                      ? `${formatDisplayDate(entry.d)} · Salary EMI`
                       : entry.t === 'loan_repay'
-                        ? `${formatDisplayDate(entry.d)} · नकद वापसी`
+                        ? `${formatDisplayDate(entry.d)} · Cash Repayment`
                         : formatDisplayDate(entry.d);
 
                 return (
@@ -708,10 +709,10 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                         <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                           {entry.n ||
                             (isAdd
-                              ? 'बड़ा Advance / Loan'
+                              ? 'Big Advance / Loan'
                               : entry.t === 'loan_emi'
-                                ? 'मासिक किश्त (EMI)'
-                                : 'नकद वापसी')}
+                                ? 'Monthly EMI'
+                                : 'Cash Repayment')}
                         </div>
                         <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                           {dateText}
@@ -736,12 +737,12 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                             if (isConfirm) {
                               onDeleteEntry(entry.id);
                               setConfirmDeleteId(null);
-                              notify('एंट्री हटा दी गई');
+                              notify('Entry deleted');
                             } else {
                               setConfirmDeleteId(entry.id);
                             }
                           }}
-                          aria-label="एंट्री हटाएं"
+                          aria-label="Delete entry"
                           className={`flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg px-2 text-xs font-semibold transition-colors ${
                             isConfirm
                               ? 'bg-red-600 text-white'
@@ -749,7 +750,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                           }`}
                         >
                           {isConfirm ? (
-                            'हटाएं?'
+                            'Delete?'
                           ) : (
                             <Trash2 className="h-4 w-4" />
                           )}
@@ -786,24 +787,24 @@ export const LoanEmiModal: React.FC<LoanEmiModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="बड़ा Advance / Loan किश्त (EMI) खाता"
+        aria-label="Loan & EMI Account"
         onClick={(e) => e.stopPropagation()}
         className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-slate-50 p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-950"
       >
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-              {sectionProps.account.name} — बड़ा Advance / Loan (EMI)
+            <h2 className="font-display truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
+              {sectionProps.account.name} — Loan / Big Advance (EMI)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              पुराना या नया बड़ा Advance अलग खाते में रखें और हर महीने तय किश्त काटें
+              Track large advances separately and deduct flexible monthly EMIs
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label="Close"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />

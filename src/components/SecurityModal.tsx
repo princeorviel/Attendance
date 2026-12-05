@@ -76,14 +76,14 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
     if (passcode.trim().length < 4) {
       setFeedback({
         type: 'err',
-        msg: 'Passcode कम से कम 4 अक्षर या अंक का रखें',
+        msg: 'Passcode must be at least 4 characters or digits.',
       });
       return;
     }
     if (passcode.trim() !== confirmPasscode.trim()) {
       setFeedback({
         type: 'err',
-        msg: 'दोनों Passcode एक जैसे नहीं हैं',
+        msg: 'Passcodes do not match.',
       });
       return;
     }
@@ -98,12 +98,12 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
       setConfirmPasscode('');
       setFeedback({
         type: 'ok',
-        msg: 'AES-256-GCM End-to-End Encryption चालू हो गया!',
+        msg: 'AES-256-GCM End-to-End Encryption enabled!',
       });
     } catch (err) {
       setFeedback({
         type: 'err',
-        msg: (err as Error)?.message || 'Encryption सेट नहीं हो सका',
+        msg: (err as Error)?.message || 'Failed to enable encryption.',
       });
     } finally {
       setBusy(false);
@@ -121,12 +121,12 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
       setGeneratedRecoveryKey(recoveryKeyFormatted);
       setFeedback({
         type: 'ok',
-        msg: 'नई 64-अंकों की Recovery Key तैयार हो गई',
+        msg: 'New 64-character Recovery Key generated.',
       });
     } catch (err) {
       setFeedback({
         type: 'err',
-        msg: (err as Error)?.message || 'Recovery Key नहीं बन सकी',
+        msg: (err as Error)?.message || 'Could not generate Recovery Key.',
       });
     } finally {
       setBusy(false);
@@ -164,12 +164,12 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
       setGeneratedRecoveryKey('');
       setFeedback({
         type: 'ok',
-        msg: 'Passcode Lock हटा दिया गया है',
+        msg: 'Passcode Lock removed.',
       });
     } catch {
       setFeedback({
         type: 'err',
-        msg: 'Passcode गलत है — Lock नहीं हटाया जा सका',
+        msg: 'Incorrect Passcode — unable to remove lock.',
       });
     } finally {
       setBusy(false);
@@ -194,10 +194,10 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
       `Account: ${account.name}`,
       `Safety Code: ${account.e2ee?.fingerprint || ''}`,
       ``,
-      `64-Char Recovery Key (इसे किसी के साथ शेयर न करें):`,
+      `64-Char Recovery Key (Do NOT share with anyone):`,
       generatedRecoveryKey,
       ``,
-      `चेतावनी: Passcode भूल जाने पर केवल इसी Key से आपका डेटा अनलॉक होगा।`,
+      `WARNING: If you forget your passcode, only this Recovery Key can unlock your encrypted data.`,
     ].join('\n');
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -216,7 +216,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="End-to-End Encryption सुरक्षा"
+        aria-label="End-to-End Encryption Security"
         className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
@@ -229,14 +229,14 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
             ) : (
               <ShieldAlert className="h-5 w-5 text-amber-600 dark:text-amber-400" />
             )}
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              End-to-End Encryption सुरक्षा
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+              End-to-End Encryption
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label="Close"
             className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
@@ -253,13 +253,13 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
         >
           <div className="font-bold">
             {isEncrypted
-              ? `🔒 ${account.name} — AES-256-GCM Encrypted`
-              : `🔓 ${account.name} पर Passcode Lock सेट नहीं है`}
+              ? `${account.name} — AES-256-GCM Encrypted`
+              : `${account.name} does not have a Passcode Lock`}
           </div>
           <p className="mt-1 leading-relaxed opacity-90">
             {isEncrypted
-              ? 'इस खाते की हाज़िरी, सैलरी, लेन-देन और नंबर ज़ीरो-नॉलेज एन्क्रिप्शन से सुरक्षित हैं। बिना Passcode या Recovery Key के कोई दूसरा यूज़र इन्हें पढ़, बदल या डिलीट नहीं कर सकता।'
-              : 'Signal और WhatsApp की तरह अपने खाते पर Passcode Lock लगाएं ताकि कोई भी दूसरा व्यक्ति या यूज़र आपका डेटा देख या इस्तेमाल न कर पाए।'}
+              ? 'Attendance, salary, transactions, and contact details in this account are protected with zero-knowledge encryption. Nobody can view or edit them without your Passcode or Recovery Key.'
+              : 'Add a Passcode Lock to encrypt your records with AES-256-GCM so nobody else on this device can view or edit your data.'}
           </p>
         </div>
 
@@ -267,7 +267,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
         {isEncrypted && account.e2ee?.fingerprint && (
           <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/60">
             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              सुरक्षा कोड (Safety Number — SHA-256)
+              Safety Number (SHA-256)
             </div>
             <div className="mt-1.5 font-mono text-xs tracking-wider text-slate-800 leading-relaxed dark:text-slate-200">
               {account.e2ee.fingerprint}
@@ -280,10 +280,10 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
           <div className="mt-3 rounded-2xl border-2 border-indigo-500 bg-indigo-50 p-3.5 dark:border-indigo-400 dark:bg-indigo-950/50">
             <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900 dark:text-indigo-200">
               <KeyRound className="h-4 w-4 shrink-0" />
-              <span>आपकी 64-अंकों की Recovery Key (इसे अभी सुरक्षित रखें)</span>
+              <span>Your 64-Character Recovery Key (Save Now)</span>
             </div>
             <p className="mt-1 text-[11px] text-indigo-800 dark:text-indigo-300">
-              Passcode भूल जाने पर केवल इसी Key से आपका एन्क्रिप्टेड डेटा खुलेगा। इसे किसी दूसरे को न दें।
+              If you forget your passcode, only this key can unlock your encrypted data. Keep it strictly private.
             </p>
             <div className="mt-2 rounded-lg border border-indigo-200 bg-white p-2.5 font-mono text-[11px] font-semibold tracking-wide text-slate-900 break-all dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100">
               {generatedRecoveryKey}
@@ -297,12 +297,12 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
                 {copiedKey ? (
                   <>
                     <Check className="h-3.5 w-3.5" />
-                    <span>कॉपी हुआ</span>
+                    <span>Copied</span>
                   </>
                 ) : (
                   <>
                     <Copy className="h-3.5 w-3.5" />
-                    <span>Key कॉपी करें</span>
+                    <span>Copy Key</span>
                   </>
                 )}
               </button>
@@ -312,7 +312,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
                 className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Key सेव (.txt)</span>
+                <span>Save Key (.txt)</span>
               </button>
             </div>
           </div>
@@ -336,10 +336,10 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
               <div>
                 <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  Auto-Lock (टैब बदलने पर लॉक)
+                  Auto-Lock on Tab Switch
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  ऐप से बाहर जाते ही डेटा फिर से सील हो जाएगा
+                  Automatically seals your vault when you leave the app
                 </div>
               </div>
               <input
@@ -360,7 +360,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
                 className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
               >
                 <Lock className="h-3.5 w-3.5" />
-                <span>अभी लॉक करें</span>
+                <span>Lock Now</span>
               </button>
 
               <button
@@ -370,7 +370,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
                 className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
                 <KeyRound className="h-3.5 w-3.5" />
-                <span>नई Recovery Key</span>
+                <span>New Recovery Key</span>
               </button>
             </div>
           </div>
@@ -383,8 +383,8 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
         >
           <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
             {isEncrypted
-              ? 'नया Passcode बदलें (नई Encryption Key के साथ)'
-              : 'Encryption Passcode / PIN सेट करें'}
+              ? 'Change Passcode (Generates New Encryption Key)'
+              : 'Set Encryption Passcode / PIN'}
           </div>
 
           <div className="relative">
@@ -394,13 +394,13 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
               maxLength={24}
               value={passcode}
               onChange={(e) => setPasscode(e.target.value)}
-              placeholder="नया Passcode / PIN (कम से कम 4 अंक या शब्द)"
+              placeholder="New Passcode / PIN (min 4 characters)"
               className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 pr-10 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <button
               type="button"
               onClick={() => setShowPass((v) => !v)}
-              aria-label="Passcode दिखाएं/छुपाएं"
+              aria-label="Show or hide passcode"
               className="absolute top-1/2 right-2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               {showPass ? (
@@ -417,7 +417,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
             maxLength={24}
             value={confirmPasscode}
             onChange={(e) => setConfirmPasscode(e.target.value)}
-            placeholder="Passcode दोबारा डालें"
+            placeholder="Confirm Passcode"
             className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
 
@@ -429,10 +429,10 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
             <ShieldCheck className="h-4 w-4" />
             <span>
               {busy
-                ? 'Encrypt हो रहा है…'
+                ? 'Encrypting…'
                 : isEncrypted
-                  ? 'Passcode व Encryption अपडेट करें'
-                  : 'Encryption Lock चालू करें'}
+                  ? 'Update Passcode & Encryption'
+                  : 'Enable Encryption Lock'}
             </span>
           </button>
         </form>
@@ -447,7 +447,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
               >
                 <Unlock className="h-3.5 w-3.5" />
-                <span>Passcode Lock हटाएं</span>
+                <span>Remove Passcode Lock</span>
               </button>
             ) : (
               <form onSubmit={handleDisableEncryption} className="space-y-2">
@@ -455,7 +455,7 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
                   type="password"
                   value={disablePasscode}
                   onChange={(e) => setDisablePasscode(e.target.value)}
-                  placeholder="Lock हटाने के लिए मौजूदा Passcode डालें"
+                  placeholder="Enter current Passcode to remove lock"
                   className="min-h-[40px] w-full rounded-xl border border-red-200 bg-red-50/40 px-3 py-2 text-xs text-slate-900 focus:border-red-500 focus:outline-none dark:border-red-900 dark:bg-red-950/30 dark:text-slate-100"
                 />
                 <div className="flex gap-2">
@@ -464,14 +464,14 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
                     onClick={() => setShowDisableBox(false)}
                     className="min-h-[38px] flex-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
                   >
-                    रद्द करें
+                    Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={busy}
                     className="min-h-[38px] flex-1 rounded-lg bg-red-600 text-xs font-semibold text-white hover:bg-red-700"
                   >
-                    Lock हटाएं
+                    Remove Lock
                   </button>
                 </div>
               </form>

@@ -98,7 +98,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
 
   return (
     <aside
-      aria-label="विज्ञापन"
+      aria-label="Advertisement"
       className={
         isCompactBanner
           ? `h-[52px] max-h-[52px] w-full overflow-hidden rounded-xl border border-slate-200/70 bg-white/85 text-center dark:border-slate-800/80 dark:bg-slate-900/70 ${className}`
@@ -111,7 +111,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     >
       {!isCompactBanner && !isCardBanner && (
         <div className="mb-1 text-[10px] font-medium tracking-wide text-slate-400 dark:text-slate-500">
-          विज्ञापन · Ad
+          Sponsored · Ad
         </div>
       )}
       <ins

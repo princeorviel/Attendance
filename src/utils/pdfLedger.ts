@@ -216,7 +216,7 @@ export function generateLedgerPdfBlob(
   scope: 'month' | 'all'
 ): Blob {
   const fontStack =
-    '"Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif';
+    '"Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif';
   const pages: HTMLCanvasElement[] = [];
   let current = createPageCanvas();
   pages.push(current.canvas);
@@ -256,8 +256,8 @@ export function generateLedgerPdfBlob(
   ctx.textAlign = 'right';
   const periodLabel =
     scope === 'month'
-      ? `${MONTH_NAMES[monthIndex]} ${year} (${formatDisplayDate(upToDate)} तक)`
-      : `पूरा लेजर (${formatDisplayDate(todayKey)} तक)`;
+      ? `${MONTH_NAMES[monthIndex]} ${year} (up to ${formatDisplayDate(upToDate)})`
+      : `Full Account Ledger (up to ${formatDisplayDate(todayKey)})`;
   ctx.fillText(periodLabel, PAGE_W - MARGIN_X, y);
   ctx.textAlign = 'left';
 
@@ -282,7 +282,7 @@ export function generateLedgerPdfBlob(
     // Section 1: Attendance Summary
     ctx.fillStyle = '#0f172a';
     ctx.font = `700 23px ${fontStack}`;
-    ctx.fillText('1. हाज़िरी सारांश (Attendance Summary)', MARGIN_X, y);
+    ctx.fillText('1. Attendance Summary', MARGIN_X, y);
     y += 18;
 
     const statDefs: Array<{
@@ -294,8 +294,8 @@ export function generateLedgerPdfBlob(
       { label: 'Present', val: calc.counts.P, color: '#16a34a', bg: '#f0fdf4' },
       { label: 'Absent', val: calc.counts.A, color: '#dc2626', bg: '#fef2f2' },
       { label: 'Leave', val: calc.counts.L, color: '#d97706', bg: '#fffbeb' },
-      { label: 'Half', val: calc.counts.H, color: '#7c3aed', bg: '#f5f3ff' },
-      { label: 'छुट्टी', val: calc.counts.O, color: '#475569', bg: '#f8fafc' },
+      { label: 'Half Day', val: calc.counts.H, color: '#7c3aed', bg: '#f5f3ff' },
+      { label: 'Holiday', val: calc.counts.O, color: '#475569', bg: '#f8fafc' },
     ];
     const boxGap = 14;
     const boxW = (CONTENT_W - boxGap * 4) / 5;
@@ -375,7 +375,7 @@ export function generateLedgerPdfBlob(
       ctx.fillStyle = txtColor;
       ctx.font = `700 18px ${fontStack}`;
       ctx.textAlign = 'center';
-      const label = `${d} ${s === 'O' ? 'छु' : s || '·'}`;
+      const label = `${d} ${s === 'O' ? 'OFF' : s || '·'}`;
       ctx.fillText(label, cx + cellW / 2, cy + 28);
       ctx.textAlign = 'left';
     }
@@ -386,7 +386,7 @@ export function generateLedgerPdfBlob(
     ensureSpace(340);
     ctx.fillStyle = '#0f172a';
     ctx.font = `700 23px ${fontStack}`;
-    ctx.fillText('2. सैलरी व हिसाब विवरण (Hisab Statement)', MARGIN_X, y);
+    ctx.fillText('2. Salary & Account Statement', MARGIN_X, y);
     y += 18;
 
     const statementRows: Array<{
@@ -401,8 +401,8 @@ export function generateLedgerPdfBlob(
       statementRows.push({
         label:
           calc.openingBalance > 0
-            ? 'पिछला बाकी (Carry Forward)'
-            : 'पिछला एडवांस / बकाया (Carry Forward)',
+            ? 'Previous Balance (Carry Forward)'
+            : 'Previous Advance / Dues (Carry Forward)',
         value:
           calc.openingBalance > 0
             ? `+ ${formatRs(calc.openingBalance)}`
@@ -414,20 +414,20 @@ export function generateLedgerPdfBlob(
 
     if (calc.salary > 0) {
       statementRows.push({
-        label: `महीने की सैलरी (÷ ${calc.totalWorkingDays} दिन)`,
+        label: `Monthly Salary (÷ ${calc.divisorDays} days)`,
         value: formatRs(calc.salary),
       });
       statementRows.push({
-        label: `${calc.workingDaysUpToDate} दिन (रविवार छोड़कर) × ${formatRs(calc.perDayRate)}`,
-        value: formatRs(calc.perDayRate * calc.workingDaysUpToDate),
+        label: `${calc.baseDaysUpToDate} base days × ${formatRs(calc.perDayRate)}`,
+        value: formatRs(calc.perDayRate * calc.baseDaysUpToDate),
       });
       statementRows.push({
-        label: `Absent ${calc.counts.A} दिन × ${formatRs(calc.perDayRate)}`,
+        label: `Absent ${calc.counts.A} day(s) × ${formatRs(calc.perDayRate)}`,
         value: `− ${formatRs(calc.perDayRate * calc.counts.A)}`,
         color: '#dc2626',
       });
       statementRows.push({
-        label: `Leave ${calc.counts.L} + Half ${calc.counts.H} + बिना entry ${calc.unmarkedDays} दिन`,
+        label: `Leave ${calc.counts.L} + Half ${calc.counts.H}${calc.unmarkedDays > 0 ? ` + Unmarked ${calc.unmarkedDays}` : ''} day(s)`,
         value: `− ${formatRs(
           calc.perDayRate *
             (calc.counts.L + calc.counts.H * 0.5 + calc.unmarkedDays)
@@ -435,34 +435,34 @@ export function generateLedgerPdfBlob(
         color: '#dc2626',
       });
       statementRows.push({
-        label: `इस महीने की कमाई (${calc.payableDays} दिन)`,
+        label: `Month Earnings (${calc.payableDays} payable days)`,
         value: formatRs(calc.grossEarned),
         bold: true,
       });
     }
 
     statementRows.push({
-      label: 'Advance लिया',
+      label: 'Advance Taken',
       value: `− ${formatRs(calc.totalAdvance)}`,
       color: '#dc2626',
     });
     if (calc.totalLoanEmi > 0) {
       statementRows.push({
-        label: 'बड़े Advance / Loan की किश्त (EMI)',
+        label: 'Loan EMI Deducted',
         value: `− ${formatRs(calc.totalLoanEmi)}`,
         color: '#b45309',
       });
     }
     statementRows.push({
-      label: 'Payment मिली',
+      label: 'Payment Received',
       value: `− ${formatRs(calc.totalPayment)}`,
       color: '#16a34a',
     });
     statementRows.push({
       label:
         Math.round(calc.openingBalance) !== 0
-          ? 'कुल बाकी (पिछले हिसाब सहित)'
-          : 'बाकी (इस तारीख तक)',
+          ? 'Net Payable Balance (incl. Carry Forward)'
+          : 'Net Payable Balance',
       value: formatRs(calc.netBalance),
       color: calc.netBalance < 0 ? '#dc2626' : '#4338ca',
       bold: true,
@@ -470,7 +470,7 @@ export function generateLedgerPdfBlob(
     });
     if (calc.loanTotalAdded > 0) {
       statementRows.push({
-        label: 'बड़ा Advance / Loan शेष बकाया',
+        label: 'Loan Balance Remaining',
         value: formatRs(calc.loanRemaining),
         color: '#b45309',
         bold: true,
@@ -516,7 +516,7 @@ export function generateLedgerPdfBlob(
     const drawMoneyTableHeader = () => {
       ctx.fillStyle = '#0f172a';
       ctx.font = `700 23px ${fontStack}`;
-      ctx.fillText('3. Advance / Payment लेजर (Transaction Ledger)', MARGIN_X, y);
+      ctx.fillText('3. Transaction Ledger (Advance / Payment)', MARGIN_X, y);
       y += 16;
 
       ctx.fillStyle = '#f1f5f9';
@@ -525,11 +525,11 @@ export function generateLedgerPdfBlob(
       ctx.fillStyle = '#334155';
       ctx.font = `700 18px ${fontStack}`;
       ctx.fillText('#', MARGIN_X + 16, y + 29);
-      ctx.fillText('तारीख', MARGIN_X + 74, y + 29);
-      ctx.fillText('प्रकार', MARGIN_X + 240, y + 29);
-      ctx.fillText('नोट', MARGIN_X + 410, y + 29);
+      ctx.fillText('Date', MARGIN_X + 74, y + 29);
+      ctx.fillText('Type', MARGIN_X + 240, y + 29);
+      ctx.fillText('Note', MARGIN_X + 410, y + 29);
       ctx.textAlign = 'right';
-      ctx.fillText('रकम', PAGE_W - MARGIN_X - 16, y + 29);
+      ctx.fillText('Amount', PAGE_W - MARGIN_X - 16, y + 29);
       ctx.textAlign = 'left';
       y += 46;
     };
@@ -540,7 +540,7 @@ export function generateLedgerPdfBlob(
     if (entries.length === 0) {
       ctx.fillStyle = '#64748b';
       ctx.font = `500 19px ${fontStack}`;
-      ctx.fillText('इस महीने कोई Advance / Payment एंट्री नहीं है।', MARGIN_X + 16, y + 32);
+      ctx.fillText('No Advance or Payment entries recorded this month.', MARGIN_X + 16, y + 32);
       y += 48;
     } else {
       entries.forEach((m, idx) => {
@@ -555,7 +555,7 @@ export function generateLedgerPdfBlob(
 
         ctx.fillStyle = '#0f172a';
         ctx.fillText(
-          m.d ? formatDisplayDate(m.d) : m.ym || 'पुराना बकाया',
+          m.d ? formatDisplayDate(m.d) : m.ym || 'Prior Balance',
           MARGIN_X + 74,
           y + 28
         );
@@ -611,7 +611,7 @@ export function generateLedgerPdfBlob(
     const drawMonthlyHeader = () => {
       ctx.fillStyle = '#0f172a';
       ctx.font = `700 23px ${fontStack}`;
-      ctx.fillText('1. महीने-वार हिसाब सारांश (Monthly Summary)', MARGIN_X, y);
+      ctx.fillText('1. Monthly Summary', MARGIN_X, y);
       y += 16;
 
       ctx.fillStyle = '#f1f5f9';
@@ -619,13 +619,13 @@ export function generateLedgerPdfBlob(
       ctx.fill();
       ctx.fillStyle = '#334155';
       ctx.font = `700 18px ${fontStack}`;
-      ctx.fillText('महीना', MARGIN_X + 16, y + 29);
-      ctx.fillText('हाज़िरी (P/A/L/H)', MARGIN_X + 230, y + 29);
+      ctx.fillText('Month', MARGIN_X + 16, y + 29);
+      ctx.fillText('Attendance (P/A/L/H)', MARGIN_X + 230, y + 29);
       ctx.textAlign = 'right';
-      ctx.fillText('कमाई', MARGIN_X + 635, y + 29);
+      ctx.fillText('Earned', MARGIN_X + 635, y + 29);
       ctx.fillText('Advance', MARGIN_X + 790, y + 29);
       ctx.fillText('Payment', MARGIN_X + 940, y + 29);
-      ctx.fillText('कुल बाकी', PAGE_W - MARGIN_X - 16, y + 29);
+      ctx.fillText('Balance', PAGE_W - MARGIN_X - 16, y + 29);
       ctx.textAlign = 'left';
       y += 46;
     };
@@ -691,7 +691,7 @@ export function generateLedgerPdfBlob(
     ctx.fill();
     ctx.fillStyle = '#0f172a';
     ctx.font = `700 22px ${fontStack}`;
-    ctx.fillText('मौजूदा कुल बाकी (Closing Balance)', MARGIN_X + 16, y + 33);
+    ctx.fillText('Closing Balance', MARGIN_X + 16, y + 33);
     ctx.textAlign = 'right';
     ctx.fillStyle = running < 0 ? '#dc2626' : '#4338ca';
     ctx.fillText(formatRs(running), PAGE_W - MARGIN_X - 16, y + 33);
@@ -706,7 +706,7 @@ export function generateLedgerPdfBlob(
       ctx.fill();
       ctx.fillStyle = '#92400e';
       ctx.font = `700 20px ${fontStack}`;
-      ctx.fillText('बड़ा Advance / Loan शेष बकाया', MARGIN_X + 16, y + 30);
+      ctx.fillText('Loan Balance Remaining', MARGIN_X + 16, y + 30);
       ctx.textAlign = 'right';
       ctx.fillText(formatRs(allLoan.remaining), PAGE_W - MARGIN_X - 16, y + 30);
       ctx.textAlign = 'left';
@@ -720,7 +720,7 @@ export function generateLedgerPdfBlob(
     const drawAllMoneyHeader = () => {
       ctx.fillStyle = '#0f172a';
       ctx.font = `700 23px ${fontStack}`;
-      ctx.fillText('2. सभी Advance / Payment एंट्री (Full Ledger)', MARGIN_X, y);
+      ctx.fillText('2. Full Transaction Ledger', MARGIN_X, y);
       y += 16;
 
       ctx.fillStyle = '#f1f5f9';
@@ -729,11 +729,11 @@ export function generateLedgerPdfBlob(
       ctx.fillStyle = '#334155';
       ctx.font = `700 18px ${fontStack}`;
       ctx.fillText('#', MARGIN_X + 16, y + 29);
-      ctx.fillText('तारीख', MARGIN_X + 74, y + 29);
-      ctx.fillText('प्रकार', MARGIN_X + 240, y + 29);
-      ctx.fillText('नोट', MARGIN_X + 410, y + 29);
+      ctx.fillText('Date', MARGIN_X + 74, y + 29);
+      ctx.fillText('Type', MARGIN_X + 240, y + 29);
+      ctx.fillText('Note', MARGIN_X + 410, y + 29);
       ctx.textAlign = 'right';
-      ctx.fillText('रकम', PAGE_W - MARGIN_X - 16, y + 29);
+      ctx.fillText('Amount', PAGE_W - MARGIN_X - 16, y + 29);
       ctx.textAlign = 'left';
       y += 46;
     };
@@ -744,7 +744,7 @@ export function generateLedgerPdfBlob(
     if (allMoney.length === 0) {
       ctx.fillStyle = '#64748b';
       ctx.font = `500 19px ${fontStack}`;
-      ctx.fillText('कोई Advance / Payment एंट्री दर्ज नहीं है।', MARGIN_X + 16, y + 32);
+      ctx.fillText('No Advance or Payment entries recorded.', MARGIN_X + 16, y + 32);
       y += 48;
     } else {
       allMoney.forEach((m, idx) => {
@@ -759,7 +759,7 @@ export function generateLedgerPdfBlob(
 
         ctx.fillStyle = '#0f172a';
         ctx.fillText(
-          m.noDate || !m.d ? 'पुराना बकाया' : formatDisplayDate(m.d),
+          m.noDate || !m.d ? 'Prior Balance' : formatDisplayDate(m.d),
           MARGIN_X + 74,
           y + 28
         );
@@ -810,13 +810,13 @@ export function generateLedgerPdfBlob(
     pctx.fillStyle = '#64748b';
     pctx.font = `500 16px ${fontStack}`;
     pctx.fillText(
-      `Attendance App  ·  तारीख: ${formatDisplayDate(todayKey)}`,
+      `Attendance & Payroll  ·  Date: ${formatDisplayDate(todayKey)}`,
       MARGIN_X,
       PAGE_H - 34
     );
     pctx.textAlign = 'right';
     pctx.fillText(
-      `पृष्ठ ${idx + 1} / ${totalPages}`,
+      `Page ${idx + 1} / ${totalPages}`,
       PAGE_W - MARGIN_X,
       PAGE_H - 34
     );

@@ -662,7 +662,7 @@ export default function App() {
     return [
       {
         id: 'shop_1',
-        name: 'मेरी दुकान',
+        name: 'My Shop',
         ownerPhone: ownerAcct?.ph || '',
         ownerAccountId: ownerAcct?.id || 'a1',
       },
@@ -975,9 +975,11 @@ export default function App() {
     dateKey: string,
     advance: number,
     payment: number,
-    note = ''
+    advNote = '',
+    payNote = ''
   ): MoneyEntry[] => {
-    const trimmedNote = note.trim();
+    const trimmedAdvNote = advNote.trim();
+    const trimmedPayNote = payNote.trim();
     const existingAdv = money.filter((m) => m.d === dateKey && m.t === 'adv');
     const existingPay = money.filter((m) => m.d === dateKey && m.t === 'pay');
     const existingAdvSum = existingAdv.reduce((sum, m) => sum + m.a, 0);
@@ -997,7 +999,7 @@ export default function App() {
       if (
         existingAdv.length > 0 &&
         Math.abs(existingAdvSum - advance) < 0.001 &&
-        (!trimmedNote || trimmedNote === existingAdvNotes)
+        trimmedAdvNote === existingAdvNotes
       ) {
         filtered.push(...existingAdv);
       } else {
@@ -1006,7 +1008,7 @@ export default function App() {
           t: 'adv',
           a: advance,
           d: dateKey,
-          n: trimmedNote || existingAdvNotes,
+          n: trimmedAdvNote,
         });
       }
     }
@@ -1014,7 +1016,7 @@ export default function App() {
       if (
         existingPay.length > 0 &&
         Math.abs(existingPaySum - payment) < 0.001 &&
-        (!trimmedNote || trimmedNote === existingPayNotes)
+        trimmedPayNote === existingPayNotes
       ) {
         filtered.push(...existingPay);
       } else {
@@ -1023,7 +1025,7 @@ export default function App() {
           t: 'pay',
           a: payment,
           d: dateKey,
-          n: trimmedNote || existingPayNotes,
+          n: trimmedPayNote,
         });
       }
     }
@@ -1035,8 +1037,12 @@ export default function App() {
     status: AttendanceStatus,
     note: string,
     advance: number,
-    payment: number
+    payment: number,
+    advNote?: string,
+    payNote?: string
   ) => {
+    const resolvedAdvNote = advNote !== undefined ? advNote : note;
+    const resolvedPayNote = payNote !== undefined ? payNote : note;
     if (isCloudActive && shop) {
       if (isCloudStaff) {
         if (
@@ -1060,7 +1066,8 @@ export default function App() {
           dateKey,
           advance,
           payment,
-          note
+          resolvedAdvNote,
+          resolvedPayNote
         );
         void saveStaffSelfData(shop.shopId, currentAccount.id, {
           selfDays: nextSelfDays,
@@ -1087,7 +1094,8 @@ export default function App() {
             dateKey,
             advance,
             payment,
-            note
+            resolvedAdvNote,
+            resolvedPayNote
           );
         }
         void saveOwnerStaffPatch(shop.shopId, currentAccount.id, patch);
@@ -1102,7 +1110,14 @@ export default function App() {
         ...acct.days,
         [dateKey]: { ...acct.days[dateKey], s: status, n: note },
       },
-      money: applyMoneyForDate(acct.money, dateKey, advance, payment, note),
+      money: applyMoneyForDate(
+        acct.money,
+        dateKey,
+        advance,
+        payment,
+        resolvedAdvNote,
+        resolvedPayNote
+      ),
     }));
     setSelectedDateKey(null);
   };
@@ -1111,8 +1126,12 @@ export default function App() {
     dateKey: string,
     note: string,
     advance: number,
-    payment: number
+    payment: number,
+    advNote?: string,
+    payNote?: string
   ) => {
+    const resolvedAdvNote = advNote !== undefined ? advNote : note;
+    const resolvedPayNote = payNote !== undefined ? payNote : note;
     if (isCloudActive && shop) {
       if (isCloudStaff) {
         if (
@@ -1136,7 +1155,8 @@ export default function App() {
           dateKey,
           advance,
           payment,
-          note
+          resolvedAdvNote,
+          resolvedPayNote
         );
         void saveStaffSelfData(shop.shopId, currentAccount.id, {
           selfDays: nextSelfDays,
@@ -1166,7 +1186,8 @@ export default function App() {
           dateKey,
           advance,
           payment,
-          note
+          resolvedAdvNote,
+          resolvedPayNote
         );
       }
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, patch);
@@ -1183,7 +1204,14 @@ export default function App() {
       return {
         ...acct,
         days: nextDays,
-        money: applyMoneyForDate(acct.money, dateKey, advance, payment, note),
+        money: applyMoneyForDate(
+          acct.money,
+          dateKey,
+          advance,
+          payment,
+          resolvedAdvNote,
+          resolvedPayNote
+        ),
       };
     });
     setSelectedDateKey(null);
@@ -1595,26 +1623,26 @@ export default function App() {
       id: Date.now() + Math.floor(Math.random() * 1000),
     };
     if (!Number.isFinite(cleanEntry.a) || cleanEntry.a <= 0) {
-      return { ok: false, error: 'कृपया सही रकम (₹) दर्ज करें' };
+      return { ok: false, error: 'Please enter a valid amount (₹)' };
     }
     if (isCloudActive && shop) {
       if (!currentAccount?.id || currentAccount.id === 'cloud_loading') {
         return {
           ok: false,
-          error: 'अकाउंट लोड हो रहा है, कृपया कुछ सेकंड बाद फिर कोशिश करें',
+          error: 'Account is still loading. Please try again in a few seconds.',
         };
       }
       if (isCloudStaff) {
         if (isStaffSystemLocked) {
           return {
             ok: false,
-            error: '🔒 डेटा मिसमैच के कारण अभी एंट्री लॉक है',
+            error: '🔒 Entries are locked due to a data mismatch',
           };
         }
         if (isDateLockedForShop(shop, cleanEntry.d, todayKey, nowHHMM)) {
           return {
             ok: false,
-            error: '🔒 यह तारीख़ लॉक है — मालिक से संपर्क करें',
+            error: '🔒 This date is locked — please contact the owner',
           };
         }
         const prevSelfMoney = currentAccount.selfMoney || [];
@@ -1638,7 +1666,7 @@ export default function App() {
         return { ok: true };
       }
       if (!effectivePermissions.canManageMoney) {
-        return { ok: false, error: '🔒 आपको लेन-देन जोड़ने की अनुमति नहीं है' };
+        return { ok: false, error: '🔒 You do not have permission to add transactions' };
       }
       const prevMoney = currentAccount.money || [];
       const nextMoney = [...prevMoney, cleanEntry];
@@ -1714,6 +1742,67 @@ export default function App() {
     updateCurrentAccount((acct) => ({
       ...acct,
       money: (acct.money || []).filter((m) => m.id !== id),
+    }));
+  };
+
+  const handleUpdateLedgerEntry = (id: number, note: string) => {
+    const cleanNote = note.trim();
+    if (isCloudActive && shop) {
+      if (isCloudStaff) {
+        if (isStaffSystemLocked) return;
+        const prevSelfMoney = currentAccount.selfMoney || [];
+        const target = prevSelfMoney.find((m) => m.id === id);
+        if (
+          !target ||
+          isDateLockedForShop(shop, target.d, todayKey, nowHHMM)
+        ) {
+          return;
+        }
+        const nextSelfMoney = prevSelfMoney.map((m) =>
+          m.id === id ? { ...m, n: cleanNote } : m
+        );
+        const targetId = currentAccount.id;
+        setShopAccounts((prev) =>
+          prev.map((a) =>
+            a.id === targetId ? { ...a, selfMoney: nextSelfMoney } : a
+          )
+        );
+        void saveStaffSelfData(shop.shopId, targetId, {
+          selfMoney: nextSelfMoney,
+        }).catch((err) => {
+          console.error('Failed to update staff ledger entry:', err);
+          setShopAccounts((prev) =>
+            prev.map((a) =>
+              a.id === targetId ? { ...a, selfMoney: prevSelfMoney } : a
+            )
+          );
+        });
+        return;
+      }
+      if (!effectivePermissions.canManageMoney) return;
+      const prevMoney = currentAccount.money || [];
+      const nextMoney = prevMoney.map((m) =>
+        m.id === id ? { ...m, n: cleanNote } : m
+      );
+      const targetId = currentAccount.id;
+      setShopAccounts((prev) =>
+        prev.map((a) => (a.id === targetId ? { ...a, money: nextMoney } : a))
+      );
+      void saveOwnerStaffPatch(shop.shopId, targetId, {
+        money: nextMoney,
+      }).catch((err) => {
+        console.error('Failed to update owner ledger entry:', err);
+        setShopAccounts((prev) =>
+          prev.map((a) => (a.id === targetId ? { ...a, money: prevMoney } : a))
+        );
+      });
+      return;
+    }
+    updateCurrentAccount((acct) => ({
+      ...acct,
+      money: (acct.money || []).map((m) =>
+        m.id === id ? { ...m, n: cleanNote } : m
+      ),
     }));
   };
 
@@ -1819,7 +1908,7 @@ export default function App() {
       toDate: targetDate,
       reason:
         note.trim() ||
-        `${mismatch.title}: मेरा=${mismatch.staffDisplay}, मालिक=${mismatch.ownerDisplay}`,
+        `${mismatch.title}: Staff=${mismatch.staffDisplay}, Owner=${mismatch.ownerDisplay}`,
     });
   };
 
@@ -1852,8 +1941,8 @@ export default function App() {
         firebaseUser.uid,
         member.displayName || firebaseUser.displayName || 'Owner',
         mode === 'accept_staff'
-          ? 'मालिक ने स्टाफ़ के हिसाब से सुधार दिया'
-          : 'मालिक ने अपना डेटा पक्का कर मैच किया'
+          ? 'Owner updated the record to match staff entry'
+          : 'Owner confirmed and matched the shop record'
       );
     }
   };
@@ -1923,7 +2012,7 @@ export default function App() {
           prev.accts.find((a) => a.id === prev.cur) || prev.accts[0];
         const newShop: LocalShop = {
           id: shopId,
-          name: savedWorkplace || 'मेरी दुकान',
+          name: savedWorkplace || 'My Shop',
           ownerPhone: normalizeMobileNumber(ownerAcct?.ph) || ownerAcct?.ph || '',
           ownerAccountId: ownerAcct?.id || 'a1',
         };
@@ -2100,7 +2189,7 @@ export default function App() {
 
     if (mode === 'add') {
       if (effectiveUserType !== 'shopkeeper') {
-        throw new Error('स्टाफ़ केवल अपना एक ही अकाउंट रख सकता है');
+        throw new Error('Staff members can only maintain a single personal account');
       }
       const cleanOwnerPh = normalizeMobileNumber(
         payload.ownerPhone || activeOwnerPhone
@@ -2108,12 +2197,12 @@ export default function App() {
       const cleanStaffPh = normalizeMobileNumber(payload.ph);
       if (!isValidMobileNumber(cleanOwnerPh)) {
         throw new Error(
-          'स्टाफ़ जोड़ने से पहले दुकान मालिक का 10 अंकों का मोबाइल नंबर डालना अनिवार्य है'
+          "Please enter the shop owner's 10-digit mobile number before adding staff"
         );
       }
       if (!isValidMobileNumber(cleanStaffPh)) {
         throw new Error(
-          'दुकान में स्टाफ़ जोड़ने के लिए स्टाफ़ का 10 अंकों का मोबाइल नंबर अनिवार्य है'
+          "A valid 10-digit mobile number is required to add a staff member"
         );
       }
 
@@ -2546,7 +2635,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
         <div className="flex items-center gap-2 text-sm font-medium">
           <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          <span>Encrypted Vault खुल रहा है…</span>
+          <span>Unlocking Encrypted Vault…</span>
         </div>
       </div>
     );
@@ -2581,7 +2670,7 @@ export default function App() {
           ? [
               {
                 id: initialShopId,
-                name: workplace.trim() || 'मेरी दुकान',
+                name: workplace.trim() || 'My Shop',
                 ownerPhone: cleanPhone,
                 ownerAccountId: firstId,
               },
@@ -2725,6 +2814,7 @@ export default function App() {
           onClearDayMoney={handleClearDayMoney}
           onClearDayStatus={handleClearDayStatus}
           onAddLedgerEntry={handleAddLedgerEntry}
+          onUpdateLedgerEntry={handleUpdateLedgerEntry}
           onDeleteLedgerEntry={handleDeleteLedgerEntry}
           onUpdateProfile={handleUpdateStaffProfile}
           onToggleTheme={() =>
@@ -2750,6 +2840,13 @@ export default function App() {
           accountIndex={currentAccountIndex}
           onOpenStoryComposer={(mode) => openStoryComposer(mode)}
           onOpenStoryViewer={() => setStoryViewerAccountId(currentAccount.id)}
+          onOpenLegal={(tab) => setLegalTab(tab)}
+          onOpenSecurity={
+            !isCloudActive ? () => setSecurityModalOpen(true) : undefined
+          }
+          hasEncryptionEnabled={Boolean(
+            currentAccount.e2ee?.enabled || currentAccount.pin
+          )}
           dataLockBanner={dataLockBannerNode}
           accountMismatches={currentAccountMismatches}
           mismatchedDates={mismatchedDateSet}
@@ -2764,14 +2861,14 @@ export default function App() {
       <div className="border-b border-indigo-200/80 bg-indigo-50/90 dark:border-indigo-900/80 dark:bg-indigo-950/60">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3 px-4 py-1.5 text-xs">
           <span className="truncate font-medium text-indigo-950 dark:text-indigo-200">
-            पुराना Owner/Shop डिज़ाइन
+            Classic Owner / Shop View
           </span>
           <button
             type="button"
             onClick={() => setUiMode(true)}
             className="min-h-[30px] shrink-0 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
           >
-            Staff-Based मोड देखें
+            Switch to Staff View
           </button>
         </div>
       </div>
@@ -2779,7 +2876,7 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-2 px-3">
           {/* Zone 1: Brand Wordmark */}
-          <span className="whitespace-nowrap shrink-0 text-base font-bold tracking-tight text-slate-900 dark:text-white">
+          <span className="font-display whitespace-nowrap shrink-0 text-base font-bold tracking-tight text-slate-900 dark:text-white">
             Attendance
           </span>
 
@@ -2825,7 +2922,7 @@ export default function App() {
                       className="mb-1 flex min-h-[44px] w-full items-center gap-3 rounded-xl bg-indigo-50 px-3 py-2 text-left text-sm font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-950"
                     >
                       <Eye className="h-4 w-4 shrink-0" />
-                      <span className="flex-1">Status / Reels देखें</span>
+                      <span className="flex-1">View Status / Reels</span>
                       <span className="font-mono-num text-xs">
                         {getLiveStories(currentAccount).length}
                       </span>
@@ -2841,7 +2938,7 @@ export default function App() {
                     className="flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
                   >
                     <ImagePlus className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <span>फोटो Status लगाएं</span>
+                    <span>Post Photo Status</span>
                   </button>
 
                   <button
@@ -2853,7 +2950,7 @@ export default function App() {
                     className="flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
                   >
                     <Clapperboard className="h-4 w-4 shrink-0 text-pink-600 dark:text-pink-400" />
-                    <span>वीडियो / Reel लगाएं</span>
+                    <span>Post Video / Reel</span>
                   </button>
 
                   <button
@@ -2865,7 +2962,7 @@ export default function App() {
                     className="flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
                   >
                     <Type className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                    <span>टेक्स्ट Status लगाएं</span>
+                    <span>Post Text Status</span>
                   </button>
 
                   <div className="mt-1.5 border-t border-slate-100 pt-1.5 dark:border-slate-800">
@@ -2881,7 +2978,7 @@ export default function App() {
                       <span className="flex-1 truncate">
                         {isCloudActive && shop
                           ? `${shop.name} (${cloudRole})`
-                          : 'Shop टीम / Follow / Privacy'}
+                          : 'Shop Team & Privacy'}
                       </span>
                     </button>
 
@@ -2898,8 +2995,8 @@ export default function App() {
                           <ShieldCheck className="h-4 w-4 shrink-0" />
                           <span className="flex-1">
                             {currentAccount.e2ee?.enabled
-                              ? 'E2EE Encryption चालू है'
-                              : 'Encryption Lock लगाएं'}
+                              ? 'E2EE Encryption Active'
+                              : 'Enable Encryption Lock'}
                           </span>
                         </button>
 
@@ -2914,7 +3011,7 @@ export default function App() {
                             className="flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                           >
                             <Lock className="h-3.5 w-3.5 shrink-0" />
-                            <span>अभी Account लॉक करें</span>
+                            <span>Lock Account Now</span>
                           </button>
                         )}
                       </>
@@ -2928,7 +3025,7 @@ export default function App() {
                   ) && (
                     <div className="mt-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
                       <div className="px-3 pb-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        अन्य Staff के Status
+                        Other Staff Statuses
                       </div>
                       <div className="flex flex-wrap gap-2 px-2 pb-1">
                         {storyViewerAccounts.map((acct, idx) => {
@@ -2970,13 +3067,13 @@ export default function App() {
                   setProfileMenuOpen(false);
                   openShopTeam('team');
                 }}
-                aria-label="अपनी Shop बनाएं या जुड़ें"
-                title="Shop लॉगिन / बनाएं / जुड़ें"
+                aria-label="Create or join a shop"
+                title="Shop Login / Create / Join"
                 className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-indigo-700 transition-colors hover:bg-indigo-100 sm:h-10 sm:px-3 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 dark:hover:bg-indigo-950"
               >
                 <Store className="h-4 w-4 shrink-0" />
                 <span className="text-xs font-semibold">
-                  {firebaseUser ? 'मेरी Shop' : 'Shop लॉगिन'}
+                  {firebaseUser ? 'My Shop' : 'Shop Login'}
                 </span>
               </button>
             )}
@@ -2988,13 +3085,13 @@ export default function App() {
                   setProfileMenuOpen(false);
                   openShopTeam('team');
                 }}
-                aria-label="Shop टीम, Follow व Data Share"
-                title="Shop टीम / Follow / Share"
+                aria-label="Shop Team, Follow and Data Share"
+                title="Shop Team / Follow / Share"
                 className="inline-flex h-9 w-9 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 sm:h-10 sm:w-auto sm:px-3 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 dark:hover:bg-indigo-950"
               >
                 <Store className="h-4 w-4" />
                 <span className="hidden sm:inline text-xs font-semibold">
-                  टीम / Share
+                  Team / Share
                 </span>
               </button>
             ) : (
@@ -3004,13 +3101,13 @@ export default function App() {
                   setProfileMenuOpen(false);
                   setAccountModal({ open: true, mode: 'add' });
                 }}
-                aria-label="नया Staff / Account जोड़ें"
-                title="नया Staff जोड़ें"
+                aria-label="Add new staff or account"
+                title="Add Staff"
                 className="inline-flex h-9 w-9 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 sm:h-10 sm:w-auto sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <UserPlus className="h-4 w-4" />
                 <span className="hidden sm:inline text-xs font-semibold">
-                  Staff जोड़ें
+                  Add Staff
                 </span>
               </button>
             )}
@@ -3023,7 +3120,7 @@ export default function App() {
                 setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
               }
               aria-label={
-                theme === 'dark' ? 'लाइट मोड चालू करें' : 'डार्क मोड चालू करें'
+                theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
               }
               title={theme === 'dark' ? 'Day Mode' : 'Night Mode'}
               className="inline-flex h-9 w-9 items-center justify-center shrink-0 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 sm:h-10 sm:w-10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
@@ -3049,10 +3146,10 @@ export default function App() {
               </div>
               <div className="min-w-0">
                 <div className="font-bold text-slate-900 dark:text-white">
-                  100% प्राइवेट Shop अकाउंट — हर दुकान का डेटा अलग व सुरक्षित
+                  100% Private Shop Account — Isolated &amp; Secure Data
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  किसी अन्य शॉपकीपर या स्टाफ़ को आपकी Shop का नाम या डेटा कभी नहीं दिखता।
+                  Other shopkeepers or staff can never view your shop name or records.
                 </div>
               </div>
             </div>
@@ -3063,7 +3160,7 @@ export default function App() {
             >
               <Store className="h-3.5 w-3.5" />
               <span>
-                {firebaseUser ? 'अपनी Shop खोलें' : 'Shop बनाएं / Staff जुड़ें'}
+                {firebaseUser ? 'Open My Shop' : 'Create Shop / Join Staff'}
               </span>
             </button>
           </div>
@@ -3075,7 +3172,7 @@ export default function App() {
               <Store className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
               {userShops.length > 1 ? (
                 <select
-                  aria-label="Branch / Shop चुनें"
+                  aria-label="Select branch or shop"
                   value={shop.shopId}
                   onChange={(e) => {
                     void handleSwitchShopWorkspace(e.target.value);
@@ -3098,8 +3195,8 @@ export default function App() {
               </span>
               <span className="text-slate-600 dark:text-slate-300">
                 {isCloudStaff
-                  ? '· केवल आपका निजी डेटा (बाकी साथी सुरक्षित)'
-                  : `· ${activeAccounts.length} स्टाफ़ अकाउंट सक्रिय`}
+                  ? '· Private personal records only'
+                  : `· ${activeAccounts.length} active staff account(s)`}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -3112,7 +3209,7 @@ export default function App() {
                 <span>
                   {userShops.length > 1
                     ? `Shops (${userShops.length})`
-                    : 'Shop / टीम'}
+                    : 'Shop / Team'}
                 </span>
               </button>
               <button
@@ -3122,7 +3219,7 @@ export default function App() {
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>
-                  App में भेजें
+                  Send In-App
                   {receivedSharesCount > 0 ? ` (${receivedSharesCount})` : ''}
                 </span>
               </button>
@@ -3323,9 +3420,9 @@ export default function App() {
                 }
                 readOnlyHint={
                   isStaffSystemLocked
-                    ? '🔒 डेटा मिसमैच के कारण सिस्टम लॉक है — पहले मालिक से मैच कराएं'
+                    ? '🔒 System locked due to a data mismatch — please reconcile with the owner first'
                     : cloudRole === 'manager'
-                      ? 'Manager अधिकार सीमित — Owner से अनुमति लें'
+                      ? 'Manager permissions restricted — request access from the owner'
                       : undefined
                 }
                 salaryMismatch={
@@ -3345,6 +3442,11 @@ export default function App() {
                 onChangeSalaryRule={handleChangeSalaryRule}
                 onShareLedger={() => setLedgerShareOpen(true)}
                 onOpenLoanAccount={() => setLoanModalOpen(true)}
+                onOpenTransactions={() => {
+                  document
+                    .getElementById('ledger-section')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
                 onJumpToMonthYear={handleJumpToMonthYear}
               />
             </div>
@@ -3364,9 +3466,9 @@ export default function App() {
                 }
                 readOnlyHint={
                   isStaffSystemLocked
-                    ? '🔒 डेटा मिसमैच के कारण Advance/Payment लॉक है — मालिक से मैच कराएं'
+                    ? '🔒 Advance & Payment entries are locked due to a data mismatch — reconcile with the owner'
                     : cloudRole === 'manager'
-                      ? 'Advance व Payment का अधिकार इस Manager के लिए बंद है — Owner से अनुमति लें।'
+                      ? 'Advance and Payment management is disabled for this Manager — request permission from the owner.'
                       : undefined
                 }
                 moneyMismatches={currentAccountMismatches.filter(
@@ -3394,9 +3496,9 @@ export default function App() {
                 }
                 readOnlyHint={
                   isStaffSystemLocked
-                    ? '🔒 डेटा मिसमैच के कारण बड़ा Advance/Loan लॉक है — मालिक से मैच कराएं'
+                    ? '🔒 Loan / EMI entries are locked due to a data mismatch — reconcile with the owner'
                     : cloudRole === 'manager'
-                      ? 'Advance व Loan का अधिकार इस Manager के लिए बंद है — Owner से अनुमति लें।'
+                      ? 'Advance and Loan management is disabled for this Manager — request permission from the owner.'
                       : undefined
                 }
                 onAddEntry={handleAddLedgerEntry}
@@ -3457,7 +3559,7 @@ export default function App() {
               onClick={() => setLegalTab('about')}
               className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
             >
-              ऐप के बारे में
+              About
             </button>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
               ·
@@ -3467,7 +3569,7 @@ export default function App() {
               onClick={() => setLegalTab('privacy')}
               className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
             >
-              प्राइवेसी पॉलिसी
+              Privacy Policy
             </button>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
               ·
@@ -3477,7 +3579,7 @@ export default function App() {
               onClick={() => setLegalTab('terms')}
               className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
             >
-              नियम व शर्तें
+              Terms of Use
             </button>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
               ·
@@ -3487,18 +3589,18 @@ export default function App() {
               onClick={() => setLegalTab('contact')}
               className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
             >
-              संपर्क
+              Contact
             </button>
           </div>
           <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
-            Attendance — हाज़िरी व सैलरी हिसाब
+            Attendance — Workforce &amp; Payroll Ledger
           </p>
         </footer>
       </main>
 
       {/* Always-On Mobile Bottom Navigation Bar (Desktop mode off) */}
       <nav
-        aria-label="मुख्य नेविगेशन"
+        aria-label="Main navigation"
         className="fixed inset-x-0 bottom-0 z-30 select-none border-t border-slate-200 bg-white/95 backdrop-blur-md pb-safe dark:border-slate-800 dark:bg-slate-900/95"
       >
         <div className="mx-auto grid h-14 max-w-lg grid-cols-4">
@@ -3512,7 +3614,7 @@ export default function App() {
             }`}
           >
             <CalendarDays className="h-5 w-5" />
-            <span>हाज़िरी</span>
+            <span>Attendance</span>
           </button>
 
           <button
@@ -3525,7 +3627,7 @@ export default function App() {
             }`}
           >
             <IndianRupee className="h-5 w-5" />
-            <span>हिसाब</span>
+            <span>Salary</span>
           </button>
 
           <button
@@ -3538,7 +3640,7 @@ export default function App() {
             }`}
           >
             <Store className="h-5 w-5" />
-            <span>{isCloudActive ? 'Shop / टीम' : 'Shop'}</span>
+            <span>{isCloudActive ? 'Shop / Team' : 'Shop'}</span>
             {receivedSharesCount > 0 && (
               <span className="absolute top-1.5 right-4 h-2 w-2 rounded-full bg-indigo-600" />
             )}
@@ -3969,9 +4071,9 @@ export default function App() {
         }
         readOnlyHint={
           isStaffSystemLocked
-            ? '🔒 डेटा मिसमैच के कारण बड़ा Advance/Loan लॉक है — मालिक से मैच कराएं'
+            ? '🔒 Loan / EMI entries are locked due to a data mismatch — reconcile with the owner'
             : cloudRole === 'manager'
-              ? 'Advance व Loan का अधिकार इस Manager के लिए बंद है — Owner से अनुमति लें।'
+              ? 'Advance and Loan management is disabled for this Manager — request permission from the owner.'
               : undefined
         }
         onAddEntry={handleAddLedgerEntry}
@@ -4039,12 +4141,12 @@ export default function App() {
           >
             <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
               <ShieldCheck className="h-5 w-5" />
-              <h3 className="text-base font-bold">
-                {recoveryNotice.accountName} — Encryption चालू है
+              <h3 className="font-display text-base font-bold">
+                {recoveryNotice.accountName} — Encryption Enabled
               </h3>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              यह आपकी <strong>64-अंकों की Recovery Key</strong> है। Passcode भूलने पर केवल इसी से डेटा खुलेगा, इसे कहीं सुरक्षित लिख या कॉपी कर लें:
+              This is your <strong>64-character Recovery Key</strong>. If you ever forget your passcode, this is the only way to unlock your data. Copy and store it somewhere safe:
             </p>
             <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3 font-mono text-xs font-semibold text-indigo-950 break-all dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-100">
               {recoveryNotice.key}
@@ -4059,14 +4161,14 @@ export default function App() {
                 }}
                 className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
-                Key कॉपी करें
+                Copy Key
               </button>
               <button
                 type="button"
                 onClick={() => setRecoveryNotice(null)}
                 className="min-h-[42px] rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
               >
-                मैंने सेव कर ली
+                I Saved It
               </button>
             </div>
           </div>

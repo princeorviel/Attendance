@@ -179,10 +179,10 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
     try {
       await navigator.clipboard.writeText(statementText);
       setCopied(true);
-      showTempStatus('लेजर विवरण कॉपी हो गया');
+      showTempStatus('Ledger statement copied');
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      showTempStatus('कृपया टेक्स्ट चुनकर कॉपी करें');
+      showTempStatus('Please select and copy the text manually');
     }
   };
 
@@ -222,9 +222,9 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
       triggerDownload(pdfBlob, pdfFileName);
       try {
         await navigator.clipboard.writeText(statementText);
-        showTempStatus('PDF फ़ाइल डाउनलोड हो गई और विवरण कॉपी हो गया');
+        showTempStatus('PDF downloaded and statement copied to clipboard');
       } catch {
-        showTempStatus('PDF फ़ाइल डाउनलोड हो गई — अब शेयर कर सकते हैं');
+        showTempStatus('PDF downloaded — ready to share');
       }
     } finally {
       setBusy(false);
@@ -243,7 +243,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
         scope
       );
       triggerDownload(pdfBlob, pdfFileName);
-      showTempStatus('PDF Document डाउनलोड हो गया');
+      showTempStatus('PDF document downloaded');
     } finally {
       setBusy(false);
     }
@@ -260,7 +260,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
     );
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     triggerDownload(blob, `${safeFileName}-ledger-${scope}.csv`);
-    showTempStatus('CSV फ़ाइल डाउनलोड हो गई');
+    showTempStatus('CSV file downloaded');
   };
 
   const handlePrintDocument = () => {
@@ -317,13 +317,13 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
 
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
             Account Ledger Document
           </h3>
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label="Close"
             className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
@@ -341,7 +341,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
-            इस महीने का हिसाब
+            This Month
           </button>
           <button
             type="button"
@@ -352,7 +352,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
-            पूरा अकाउंट लेजर
+            Full Account Ledger
           </button>
         </div>
 
@@ -376,8 +376,8 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                 </div>
                 <div className="font-mono-num text-[11px] text-slate-600">
                   {scope === 'month'
-                    ? `${MONTH_NAMES[monthIndex]} ${year} (${formatDisplayDate(upToDate)} तक)`
-                    : `पूरा लेजर (${formatDisplayDate(todayKey)} तक)`}
+                    ? `${MONTH_NAMES[monthIndex]} ${year} (Up to ${formatDisplayDate(upToDate)})`
+                    : `Complete Ledger (Up to ${formatDisplayDate(todayKey)})`}
                 </div>
               </div>
             </div>
@@ -413,14 +413,14 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                     <div className="font-mono-num font-bold text-slate-700">
                       {monthCalc.counts.O}
                     </div>
-                    <div className="text-[10px] text-slate-600">छुट्टी</div>
+                    <div className="text-[10px] text-slate-600">Holiday</div>
                   </div>
                 </div>
 
                 <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 px-3">
                   {Math.round(monthCalc.openingBalance) !== 0 && (
                     <div className="flex justify-between py-1.5">
-                      <span>पिछला हिसाब (Carry Forward)</span>
+                      <span>Opening Balance (Carry Forward)</span>
                       <span
                         className={`font-mono-num font-semibold ${
                           monthCalc.openingBalance > 0
@@ -437,13 +437,13 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                   {monthCalc.salary > 0 && (
                     <>
                       <div className="flex justify-between py-1.5">
-                        <span>महीने की सैलरी</span>
+                        <span>Monthly Salary</span>
                         <span className="font-mono-num">
                           {formatRs(monthCalc.salary)}
                         </span>
                       </div>
                       <div className="flex justify-between py-1.5">
-                        <span>कमाई ({monthCalc.payableDays} दिन)</span>
+                        <span>Gross Earnings ({monthCalc.payableDays} days)</span>
                         <span className="font-mono-num font-semibold">
                           {formatRs(monthCalc.grossEarned)}
                         </span>
@@ -451,34 +451,34 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                     </>
                   )}
                   <div className="flex justify-between py-1.5">
-                    <span>Advance लिया</span>
+                    <span>Advance Taken</span>
                     <span className="font-mono-num text-red-600">
                       − {formatRs(monthCalc.totalAdvance)}
                     </span>
                   </div>
                   {monthCalc.totalLoanEmi > 0 && (
                     <div className="flex justify-between py-1.5">
-                      <span>बड़े Advance / Loan किश्त (EMI)</span>
+                      <span>Loan EMI Deduction</span>
                       <span className="font-mono-num text-amber-700">
                         − {formatRs(monthCalc.totalLoanEmi)}
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between py-1.5">
-                    <span>Payment मिली</span>
+                    <span>Payment Received</span>
                     <span className="font-mono-num text-emerald-700">
                       − {formatRs(monthCalc.totalPayment)}
                     </span>
                   </div>
                   <div className="flex justify-between bg-indigo-50/70 px-1 py-2 font-bold">
-                    <span>कुल बाकी</span>
+                    <span>Net Payable</span>
                     <span className="font-mono-num text-indigo-700">
                       {formatRs(monthCalc.netBalance)}
                     </span>
                   </div>
                   {monthCalc.loanTotalAdded > 0 && (
                     <div className="flex justify-between bg-amber-50/70 px-1 py-1.5 font-semibold text-amber-900">
-                      <span>बड़ा Advance / Loan बकाया</span>
+                      <span>Loan / Big Advance Balance</span>
                       <span className="font-mono-num">
                         {formatRs(monthCalc.loanRemaining)}
                       </span>
@@ -488,20 +488,20 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
 
                 <div>
                   <div className="mb-1 font-bold text-slate-800">
-                    Advance / Payment / EMI एंट्री ({monthEntries.length})
+                    Advance / Payment / EMI Entries ({monthEntries.length})
                   </div>
                   {monthEntries.length === 0 ? (
                     <div className="text-[11px] text-slate-500">
-                      इस महीने कोई लेन-देन एंट्री नहीं
+                      No transaction entries for this month
                     </div>
                   ) : (
                     <table className="w-full border-collapse text-[11px]">
                       <thead>
                         <tr className="bg-slate-100 text-left text-slate-600">
-                          <th className="p-1.5">तारीख</th>
-                          <th className="p-1.5">प्रकार</th>
-                          <th className="p-1.5">नोट</th>
-                          <th className="p-1.5 text-right">रकम</th>
+                          <th className="p-1.5">Date</th>
+                          <th className="p-1.5">Type</th>
+                          <th className="p-1.5">Note</th>
+                          <th className="p-1.5 text-right">Amount</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
@@ -539,11 +539,11 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                 <table className="w-full border-collapse text-[11px]">
                   <thead>
                     <tr className="bg-slate-100 text-left text-slate-600">
-                      <th className="p-1.5">महीना</th>
-                      <th className="p-1.5 text-right">कमाई</th>
+                      <th className="p-1.5">Month</th>
+                      <th className="p-1.5 text-right">Earned</th>
                       <th className="p-1.5 text-right">Adv</th>
                       <th className="p-1.5 text-right">Pay</th>
-                      <th className="p-1.5 text-right">बाकी</th>
+                      <th className="p-1.5 text-right">Balance</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -567,7 +567,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                   </tbody>
                 </table>
                 <div className="flex justify-between rounded-lg bg-indigo-50 px-3 py-2 font-bold">
-                  <span>मौजूदा कुल बाकी</span>
+                  <span>Current Total Balance</span>
                   <span className="font-mono-num text-indigo-700">
                     {formatRs(allMonthsRows.total)}
                   </span>
@@ -589,7 +589,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900 dark:text-indigo-200">
                 <Send className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>इसी App में Staff को भेजें (In-App Send)</span>
+                <span>Send to Staff In-App</span>
               </div>
               {inAppShareContext.isCloudActive && (
                 <button
@@ -600,7 +600,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                   }}
                   className="text-[11px] font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
                 >
-                  Inbox देखें →
+                  Open Inbox →
                 </button>
               )}
             </div>
@@ -616,7 +616,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                     {recipients.map((r) => (
                       <option key={r.staffId} value={r.staffId}>
                         {r.name} ({r.roleLabel})
-                        {r.uid ? ' · ऐप से जुड़ा है' : ` · ${r.email}`}
+                        {r.uid ? ' · Connected' : ` · ${r.email}`}
                       </option>
                     ))}
                   </select>
@@ -633,19 +633,19 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                         const title = `${account.name} — ${
                           scope === 'month'
                             ? `${MONTH_NAMES[monthIndex]} ${year}`
-                            : 'पूरा लेजर'
-                        } हिसाब`;
+                            : 'Complete Ledger'
+                        } Statement`;
                         await inAppShareContext.onSendToStaff(
                           target,
                           title,
                           statementText
                         );
                         showTempStatus(
-                          `✓ ${target.name} को इसी App में भेज दिया गया`
+                          `✓ Sent to ${target.name} in-app`
                         );
                       } catch (err) {
                         showTempStatus(
-                          (err as Error)?.message || 'App में नहीं भेजा जा सका'
+                          (err as Error)?.message || 'Failed to send in-app'
                         );
                       } finally {
                         setInAppSending(false);
@@ -654,13 +654,13 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                     className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    <span>{inAppSending ? 'भेज रहे हैं…' : 'App में भेजें'}</span>
+                    <span>{inAppSending ? 'Sending…' : 'Send In-App'}</span>
                   </button>
                 </div>
               ) : (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                    सीधे App में भेजने के लिए Staff का Gmail जोड़ें या उन्हें Shop Code से जोड़ें।
+                    Add staff Gmail or connect them via Shop Code to send statements directly in-app.
                   </p>
                   <button
                     type="button"
@@ -671,14 +671,14 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
                   >
                     <Store className="h-3.5 w-3.5" />
-                    <span>Shop टीम खोलें</span>
+                    <span>Open Shop Team</span>
                   </button>
                 </div>
               )
             ) : (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                  Staff को यहीं App के अंदर हिसाब भेजने के लिए Shop Team चालू करें।
+                  Enable Shop Team to send payroll statements directly to staff inside the app.
                 </p>
                 <button
                   type="button"
@@ -689,7 +689,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
                   <Store className="h-3.5 w-3.5" />
-                  <span>App में भेजने के लिए खोलें</span>
+                  <span>Set Up Shop Team</span>
                 </button>
               </div>
             )}
@@ -704,7 +704,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
           className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
         >
           <Share2 className="h-4 w-4" />
-          <span>Document शेयर / डाउनलोड करें (PDF + विवरण)</span>
+          <span>Share / Download Document (PDF + Summary)</span>
         </button>
 
         {/* Secondary Document Export Actions */}
@@ -725,7 +725,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
             className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <Printer className="h-3.5 w-3.5" />
-            <span>प्रिंट</span>
+            <span>Print</span>
           </button>
 
           <button
@@ -745,12 +745,12 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5 text-emerald-600" />
-                <span>कॉपी</span>
+                <span>Copied</span>
               </>
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5" />
-                <span>कॉपी</span>
+                <span>Copy</span>
               </>
             )}
           </button>

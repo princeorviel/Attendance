@@ -1,5 +1,14 @@
-import React, { useEffect } from 'react';
-import { BookOpen, FileText, Mail, ShieldCheck, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  Copy,
+  FileText,
+  Mail,
+  ShieldCheck,
+  User,
+  X,
+} from 'lucide-react';
 
 export type LegalTab = 'about' | 'privacy' | 'terms' | 'contact';
 
@@ -14,10 +23,10 @@ const CONTACT_EMAIL =
   'princeorviel@gmail.com';
 
 const TABS: { id: LegalTab; label: string; icon: React.ReactNode }[] = [
-  { id: 'about', label: 'ऐप के बारे में', icon: <BookOpen className="h-3.5 w-3.5" /> },
-  { id: 'privacy', label: 'प्राइवेसी पॉलिसी', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-  { id: 'terms', label: 'नियम व शर्तें', icon: <FileText className="h-3.5 w-3.5" /> },
-  { id: 'contact', label: 'संपर्क', icon: <Mail className="h-3.5 w-3.5" /> },
+  { id: 'about', label: 'About', icon: <BookOpen className="h-3.5 w-3.5" /> },
+  { id: 'privacy', label: 'Privacy Policy', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+  { id: 'terms', label: 'Terms of Use', icon: <FileText className="h-3.5 w-3.5" /> },
+  { id: 'contact', label: 'Contact', icon: <Mail className="h-3.5 w-3.5" /> },
 ];
 
 export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
@@ -25,6 +34,8 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
   onChangeTab,
   onClose,
 }) => {
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
   useEffect(() => {
     if (!activeTab) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -44,7 +55,7 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="ऐप की जानकारी व नीतियाँ"
+        aria-label="App Information and Policies"
         className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
@@ -53,17 +64,17 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              Attendance — हाज़िरी व सैलरी हिसाब
+            <h2 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white">
+              Attendance & Payroll Ledger
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              उपयोग गाइड, प्राइवेसी पॉलिसी, नियम व संपर्क जानकारी
+              Product Guide, Privacy Policy, Terms of Use & Support
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="बंद करें"
+            aria-label="Close"
             className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" />
@@ -99,57 +110,60 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
           {activeTab === 'about' && (
             <>
               <section className="space-y-2">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Attendance ऐप क्या है?
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  About Attendance & Payroll Ledger
                 </h3>
                 <p>
-                  <strong>Attendance — हाज़िरी व सैलरी हिसाब</strong> दुकानदारों, छोटे व्यापारियों,
-                  ऑफ़िस मैनेजरों और स्टाफ़ के लिए बनाया गया एक सरल, तेज़ और सुरक्षित डिजिटल
-                  हाज़िरी रजिस्टर व सैलरी कैलकुलेटर है। यह हिंदी और अंग्रेज़ी दोनों भाषाओं के
-                  उपयोगकर्ताओं के लिए आसान बनाया गया है और इंटरनेट न होने पर भी ऑफ़लाइन काम करता है।
+                  <strong>Attendance & Payroll Ledger</strong> is a fast, reliable, and secure
+                  digital attendance register and salary management platform built for shop
+                  owners, small businesses, office managers, and staff. It works seamlessly
+                  both online and offline.
                 </p>
               </section>
 
               <section className="space-y-2">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  मुख्य सुविधाएँ (Key Features)
+                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  Key Features
                 </h3>
                 <ul className="list-disc space-y-1.5 pl-5">
                   <li>
-                    <strong>दैनिक हाज़िरी कैलेंडर:</strong> एक टैप में Present, Absent, Leave,
-                    Half Leave और छुट्टी (Holiday) दर्ज करें।
+                    <strong>Daily Attendance Calendar:</strong> Mark Present, Absent, Leave,
+                    Half Day, and Holiday entries in a single tap.
                   </li>
                   <li>
-                    <strong>ऑटोमैटिक सैलरी व हिसाब कैलकुलेटर:</strong> महीने के दिनों के अनुसार
-                    प्रति-दिन सैलरी, एडवांस (Advance), भुगतान (Payment) और पिछले महीने का
-                    कैरी-फ़ॉरवर्ड बैलेंस अपने-आप जुड़ता है।
+                    <strong>Automated Payroll & Ledger:</strong> Automatically calculates
+                    per-day pay, advances, salary payments, and monthly carry-forward
+                    balances with zero manual math.
                   </li>
                   <li>
-                    <strong>मल्टी-ब्रांच Shop और टीम मैनेजमेंट:</strong> Google लॉगिन से क्लाउड
-                    सिंक चालू करें, एक से ज़्यादा Shops/Branches मैनेज करें और Manager को सीमित
-                    अधिकार दें।
+                    <strong>Multi-Branch Shop & Team Sync:</strong> Enable cloud sync with
+                    Google Sign-In, manage multiple shops or branches, and delegate limited
+                    permissions to managers.
                   </li>
                   <li>
-                    <strong>Staff Self-Service:</strong> स्टाफ़ अपने फ़ोन से GPS लोकेशन व सेल्फ़ी के
-                    साथ Punch-In/Out और छुट्टी का अनुरोध भेज सकता है।
+                    <strong>Staff Self-Service:</strong> Staff members can submit GPS-tagged
+                    and selfie-verified punch-in/out logs and leave requests from their own
+                    device.
                   </li>
                   <li>
-                    <strong>PDF / प्रिंट और बैकअप:</strong> किसी भी महीने की सैलरी पर्ची और
-                    लेजर PDF या WhatsApp पर शेयर करें और एन्क्रिप्टेड बैकअप सुरक्षित रखें।
+                    <strong>PDF Export & Encrypted Backups:</strong> Share clean monthly
+                    salary slips and transaction statements via PDF or WhatsApp, and store
+                    encrypted backups safely.
                   </li>
                 </ul>
               </section>
 
               <section className="space-y-2">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  सैलरी की गणना कैसे होती है?
+                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  How Salary Is Calculated
                 </h3>
                 <p>
-                  प्रत्येक दिन की दर (Per-day rate) महीने की कुल सैलरी को उस महीने के कुल दिनों
-                  से भाग देकर निकाली जाती है। <strong>Present</strong> और <strong>छुट्टी</strong> पर
-                  पूरा दिन, <strong>Half Leave</strong> पर आधा दिन (0.5), तथा <strong>Absent / Leave</strong>{' '}
-                  पर शून्य दिन गिने जाते हैं। इसके बाद पिछले महीने का बकाया जोड़कर और इस महीने का
-                  एडवांस/पेमेंट घटाकर शुद्ध देय राशि (Net Payable) दिखाई जाती है।
+                  By default, the per-day salary rate is calculated using your selected payroll
+                  rule (such as Fixed 26 Days, Calendar Days, or Fixed 30 Days). Absent days
+                  deduct a full day&apos;s rate, Half Days deduct half a day, and paid holidays
+                  remain intact. Any opening carry-forward balance is added, and advances or
+                  payments recorded during the month are deducted to show your exact Net Payable
+                  balance.
                 </p>
               </section>
             </>
@@ -158,64 +172,65 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
           {activeTab === 'privacy' && (
             <>
               <section className="space-y-2">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Privacy Policy (गोपनीयता नीति)
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Privacy Policy
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Last Updated: November 2026
+                  Last Updated: December 2026
                 </p>
                 <p>
-                  आपकी और आपके स्टाफ़ के डेटा की सुरक्षा हमारी सर्वोच्च प्राथमिकता है। यह नीति
-                  बताती है कि <strong>Attendance — हाज़िरी व सैलरी हिसाब</strong> कौन सा डेटा
-                  सहेजता है और उसका उपयोग कैसे होता है।
-                </p>
-              </section>
-
-              <section className="space-y-2">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  1. लोकल और क्लाउड डेटा संग्रहण
-                </h4>
-                <p>
-                  ऑफ़लाइन मोड में आपकी हाज़िरी, सैलरी और एडवांस का सारा हिसाब केवल आपके डिवाइस के
-                  ब्राउज़र स्टोरेज (Local Storage) में सुरक्षित रहता है। यदि आप स्वेच्छा से{' '}
-                  <strong>Google Login (Cloud Shop Sync)</strong> चालू करते हैं, तो आपका नाम, ईमेल
-                  और Shop डेटा Google Firebase (Authentication व Firestore) पर एन्क्रिप्टेड कनेक्शन
-                  के साथ सहेजा जाता है।
+                  Protecting your privacy and your team&apos;s records is our highest priority.
+                  This policy explains what data <strong>Attendance & Payroll Ledger</strong>{' '}
+                  stores and how it is used.
                 </p>
               </section>
 
               <section className="space-y-2">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  2. मल्टी-शॉपकीपर प्राइवेसी (Strict Isolation)
+                <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  1. Local & Cloud Data Storage
                 </h4>
                 <p>
-                  प्रत्येक Shopkeeper की Shop, स्टाफ़ सूची, हाज़िरी और सैलरी हिसाब पूरी तरह अलग
-                  रहते हैं। किसी भी अन्य Shopkeeper या बाहरी व्यक्ति को आपकी Shop या स्टाफ़ का डेटा
-                  दिखाई नहीं देता। एक Shop के भीतर भी प्रत्येक Staff सदस्य को केवल अपना निजी हिसाब
-                  देखने की अनुमति होती है।
+                  In offline mode, all attendance logs, salary calculations, and advance
+                  entries remain exclusively in your device&apos;s local browser storage. If
+                  you optionally enable <strong>Google Sign-In (Cloud Shop Sync)</strong>, your
+                  name, email address, and shop records are synced securely over encrypted
+                  connections using Google Firebase (Authentication and Firestore).
                 </p>
               </section>
 
               <section className="space-y-2">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  3. कैमरा और लोकेशन (GPS) अनुमतियाँ
+                <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  2. Multi-Business Isolation
                 </h4>
                 <p>
-                  कैमरा और GPS लोकेशन का उपयोग केवल तभी किया जाता है जब स्टाफ़ स्वयं सेल्फ़ी या
-                  लोकेशन के साथ Punch-In/Out अनुरोध भेजता है या प्रोफ़ाइल फ़ोटो अपलोड करता है।
-                  बैकग्राउंड में कोई लोकेशन ट्रैक नहीं की जाती।
+                  Every shop owner&apos;s workspace, staff roster, attendance register, and
+                  payroll ledger are strictly isolated. No external shop owner or unauthorized
+                  user can access your workspace. Within a shop, each staff member can view
+                  only their own personal account.
                 </p>
               </section>
 
               <section className="space-y-2">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  4. विज्ञापन (Google AdSense) और कुकीज़
+                <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  3. Camera & Location (GPS) Permissions
                 </h4>
                 <p>
-                  इस वेबसाइट को सभी उपयोगकर्ताओं के लिए मुफ़्त रखने हेतु हम{' '}
-                  <strong>Google AdSense</strong> या तृतीय-पक्ष विज्ञापन नेटवर्क का उपयोग कर सकते हैं।
-                  Google जैसे तृतीय-पक्ष विक्रेता आपकी इस या अन्य वेबसाइटों की विज़िट के आधार पर
-                  उपयोगी विज्ञापन दिखाने के लिए कुकीज़ (Cookies) का उपयोग करते हैं। आप किसी भी समय{' '}
+                  Camera and GPS permissions are accessed only when a user actively submits a
+                  punch-in/out selfie, attaches location verification, or uploads a profile
+                  photo. Background location tracking is never performed.
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  4. Advertising (Google AdSense) & Cookies
+                </h4>
+                <p>
+                  To keep this service free for everyone, we may display ads served by{' '}
+                  <strong>Google AdSense</strong> or third-party ad networks. Third-party
+                  vendors, including Google, use cookies to serve relevant ads based on your
+                  visits to this and other websites. You may opt out of personalized
+                  advertising at any time via{' '}
                   <a
                     href="https://adssettings.google.com"
                     target="_blank"
@@ -223,19 +238,31 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
                     className="font-medium text-indigo-600 underline hover:text-indigo-700 dark:text-indigo-400"
                   >
                     Google Ads Settings
-                  </a>{' '}
-                  पर जाकर पर्सनलाइज़्ड विज्ञापन बंद कर सकते हैं।
+                  </a>
+                  .
                 </p>
               </section>
 
               <section className="space-y-2">
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                  5. डेटा डिलीट करने का अधिकार
+                <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  5. Local End-to-End Encryption (Optional)
                 </h4>
                 <p>
-                  आप किसी भी समय ऐप के अंदर <strong>Shop व टीम → Danger Zone</strong> में जाकर अपनी
-                  किसी भी Shop या अपनी पूरी Shopkeeper ID और उससे जुड़ा सारा क्लाउड डेटा स्थायी रूप
-                  से डिलीट कर सकते हैं।
+                  You can optionally enable passcode-protected AES-GCM encryption lock on
+                  local accounts so sensitive attendance and salary records stay unreadable
+                  without your passcode or 64-character recovery key.
+                </p>
+              </section>
+
+              <section className="space-y-2">
+                <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  6. Right to Delete Data
+                </h4>
+                <p>
+                  You can permanently delete any individual shop or your entire cloud account
+                  and associated data at any time from inside the app under{' '}
+                  <strong>Shop &amp; Team → Danger Zone</strong>, or clear local browser data
+                  at any time.
                 </p>
               </section>
             </>
@@ -244,32 +271,33 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
           {activeTab === 'terms' && (
             <>
               <section className="space-y-2">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Terms of Use (उपयोग की शर्तें)
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Terms of Use
                 </h3>
                 <p>
-                  इस ऐप या वेबसाइट का उपयोग करके आप नीचे दी गई शर्तों से सहमत होते हैं:
+                  By using this application or website, you agree to the following terms:
                 </p>
               </section>
 
               <ul className="list-disc space-y-2 pl-5">
                 <li>
-                  <strong>सटीकता व सत्यापन:</strong> यह ऐप हाज़िरी और सैलरी गणना में सहायता के
-                  लिए बनाया गया है। अंतिम सैलरी भुगतान से पहले अपने रिकॉर्ड और गणना की जाँच करना
-                  Shop Owner / उपयोगकर्ता की ज़िम्मेदारी है।
+                  <strong>Accuracy & Verification:</strong> This app is designed to assist with
+                  attendance tracking and payroll computation. Shop owners and users remain
+                  responsible for reviewing and verifying records before releasing final
+                  salary disbursements.
                 </li>
                 <li>
-                  <strong>बैकअप की ज़िम्मेदारी:</strong> लोकल (ऑफ़लाइन) मोड में ब्राउज़र डेटा या
-                  फ़ोन रीसेट होने पर लोकल रिकॉर्ड मिट सकते हैं। नियमित रूप से Backup सेक्शन से बैकअप
-                  फ़ाइल सेव करने या Cloud Shop Sync चालू करने की सलाह दी जाती है।
+                  <strong>Backup Responsibility:</strong> In local (offline) mode, clearing
+                  browser data or resetting your device may erase stored records. We recommend
+                  exporting regular backups or enabling Cloud Shop Sync.
                 </li>
                 <li>
-                  <strong>उचित उपयोग:</strong> इस सेवा का उपयोग किसी अवैध गतिविधि, अनधिकृत डेटा
-                  एक्सेस या सिस्टम को नुकसान पहुँचाने के लिए नहीं किया जा सकता।
+                  <strong>Acceptable Use:</strong> You may not use this service for unlawful
+                  activity, unauthorized data access, or actions that disrupt system integrity.
                 </li>
                 <li>
-                  <strong>सेवा में बदलाव:</strong> हम समय-समय पर ऐप के फ़ीचर्स, डिज़ाइन और नीतियों
-                  में सुधार कर सकते हैं।
+                  <strong>Service Updates:</strong> We may update features, interface design,
+                  and policies from time to time to improve reliability and user experience.
                 </li>
               </ul>
             </>
@@ -278,30 +306,84 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
           {activeTab === 'contact' && (
             <>
               <section className="space-y-2">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  संपर्क करें (Contact & Support)
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  Developer Contact &amp; Support
                 </h3>
                 <p>
-                  यदि आपको ऐप के उपयोग, डेटा प्राइवेसी, अकाउंट सहायता या किसी सुझाव के संबंध में हमसे
-                  संपर्क करना हो, तो आप नीचे दिए गए ईमेल पर संदेश भेज सकते हैं:
+                  Need help with your attendance ledger, cloud sync, privacy request, bug
+                  report, or feature suggestion? Reach out directly to the developer below.
                 </p>
               </section>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/60">
-                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Support Email
+              <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-slate-50/70 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-950/60">
+                <div className="flex items-center gap-3 p-4">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+                    <User className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Developer
+                    </div>
+                    <div className="text-sm font-bold text-slate-900 dark:text-white">
+                      Prince Orviel
+                    </div>
+                  </div>
                 </div>
-                <a
-                  href={`mailto:${CONTACT_EMAIL}`}
-                  className="mt-1 inline-flex items-center gap-2 text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                >
-                  <Mail className="h-4 w-4" />
-                  <span>{CONTACT_EMAIL}</span>
-                </a>
-                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                  सामान्य उत्तर समय: 24–48 कार्य घंटे।
-                </p>
+
+                <div className="p-4">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Support &amp; Privacy Email
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <a
+                      href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Attendance & Payroll Ledger — Support')}`}
+                      className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                    >
+                      <Mail className="h-4 w-4 shrink-0" />
+                      <span className="break-all">{CONTACT_EMAIL}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard
+                          ?.writeText(CONTACT_EMAIL)
+                          .then(() => {
+                            setCopiedEmail(true);
+                            window.setTimeout(() => setCopiedEmail(false), 2000);
+                          })
+                          .catch(() => {});
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      {copiedEmail ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                    Typical response time: 24–48 business hours.
+                  </p>
+                </div>
               </div>
+
+              <section className="space-y-1.5">
+                <h4 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  How We Can Help
+                </h4>
+                <ul className="list-disc space-y-1 pl-5 text-xs text-slate-600 dark:text-slate-300">
+                  <li>Bug reports &amp; payroll calculation queries</li>
+                  <li>Cloud Shop Sync &amp; account deletion requests</li>
+                  <li>Data privacy inquiries &amp; feedback for upcoming updates</li>
+                </ul>
+              </section>
             </>
           )}
         </div>

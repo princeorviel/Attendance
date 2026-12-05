@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   Lock,
   LogIn,
+  LogOut,
   MessageCircle,
   Moon,
   Phone,
@@ -365,6 +366,9 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     createInitialLockedDays
   );
   const [shopClosedAutoLock, setShopClosedAutoLock] = useState(false);
+  const [punchedOutMap, setPunchedOutMap] = useState<Record<string, string>>(
+    {}
+  );
 
   const [sentReviewIds, setSentReviewIds] = useState<Record<string, boolean>>(
     {}
@@ -376,7 +380,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     Record<string, string>
   >({});
   const [syncLog, setSyncLog] = useState<string>(
-    'Shop "Sharma Electronics" loaded with 5 staff! Tap "Lock Today’s Data" or "Test 9 PM Auto-Lock" to test Data Lock & Mismatch across all 5 staff.'
+    'Shop "Sharma Electronics" (5 Staff) loaded! Have half of present staff press Punch Out to detect shop closing → Data Lock activates 30 min later.'
   );
   const [ownerBadge, setOwnerBadge] = useState(false);
   const [staffBadge, setStaffBadge] = useState(false);
@@ -388,6 +392,27 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
   };
 
   const isTodayLocked = isDayLocked(DEMO_TODAY);
+
+  // Smart Shop Closing Detection: when >= 50% of present staff punch out -> 30-min Auto Data Lock
+  const presentStaffIds = useMemo(
+    () =>
+      staffList
+        .filter((st) => {
+          const m = st.staffCal[DEMO_TODAY] || st.ownerCal[DEMO_TODAY] || '';
+          return m === 'P' || m === 'H';
+        })
+        .map((st) => st.id),
+    [staffList]
+  );
+  const punchedOutPresentIds = useMemo(
+    () => presentStaffIds.filter((id) => Boolean(punchedOutMap[id])),
+    [presentStaffIds, punchedOutMap]
+  );
+  const closingThreshold =
+    presentStaffIds.length > 0 ? Math.ceil(presentStaffIds.length / 2) : 0;
+  const isClosingDetected =
+    presentStaffIds.length > 0 &&
+    punchedOutPresentIds.length >= closingThreshold;
 
   const mismatchesByStaff = useMemo(() => {
     const map: Record<string, DemoMismatch[]> = {};
@@ -495,13 +520,52 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     setSelectedStaffId('st-rahul');
     setLockedDays(createInitialLockedDays());
     setShopClosedAutoLock(false);
+    setPunchedOutMap({});
     setSentReviewIds({});
     setSentReviewNotes({});
     setDraftReviewNotes({});
     setOwnerBadge(false);
     setStaffBadge(false);
     setSyncLog(
-      'Demo reset — All 5 staff restored to fresh Dec 14 data. Tap "Lock Today’s Data" to test full shop lock.'
+      'Demo reset — All 5 staff restored. Have half of present staff Punch Out to trigger Shop Closing → +30 min Auto Data Lock.'
+    );
+  };
+
+  const handleStaffPunchOut = (staffId: string) => {
+    if (isTodayLocked) return;
+    if (punchedOutMap[staffId]) return;
+    const target = staffList.find((s) => s.id === staffId);
+    if (!target) return;
+    const nextMap = { ...punchedOutMap, [staffId]: '8:10 PM' };
+    setPunchedOutMap(nextMap);
+    const nextOutCount = presentStaffIds.filter((id) => Boolean(nextMap[id])).length;
+    setOwnerBadge(true);
+    if (presentStaffIds.length > 0 && nextOutCount >= closingThreshold) {
+      setSyncLog(
+        `🔔 ${target.name} punched out (${nextOutCount}/${presentStaffIds.length} present staff out) — Shop Closing Detected! Auto Data Lock scheduled in 30 min (8:40 PM).`
+      );
+    } else {
+      setSyncLog(
+        `👋 ${target.name} punched out (${nextOutCount}/${presentStaffIds.length} present). Need ${closingThreshold} punch-outs to detect shop closing.`
+      );
+    }
+  };
+
+  const handlePunchOutHalfStaff = () => {
+    if (isTodayLocked) return;
+    const nextMap = { ...punchedOutMap };
+    let count = presentStaffIds.filter((id) => Boolean(nextMap[id])).length;
+    for (const id of presentStaffIds) {
+      if (count >= closingThreshold) break;
+      if (!nextMap[id]) {
+        nextMap[id] = count === 0 ? '8:05 PM' : '8:10 PM';
+        count += 1;
+      }
+    }
+    setPunchedOutMap(nextMap);
+    setOwnerBadge(true);
+    setSyncLog(
+      `🔔 ${count}/${presentStaffIds.length} present staff punched out — Shop Closing Detected! Tap "+30 Min → Auto-Lock" to activate Data Lock.`
     );
   };
 
@@ -518,6 +582,10 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
   };
 
   const handleToggleShopCloseAutoLock = () => {
+    if (!shopClosedAutoLock && !isClosingDetected) {
+      handlePunchOutHalfStaff();
+      return;
+    }
     const next = !shopClosedAutoLock;
     setShopClosedAutoLock(next);
     if (next) {
@@ -526,12 +594,13 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
         hasPreLockDifferences(st)
       ).length;
       setSyncLog(
-        `🌙 9:00 PM Shop Close Auto-Lock triggered for all 5 staff — ${diffCount} staff locked with mismatches!`
+        `🔒 30 minutes elapsed after half of present staff punched out — Smart Auto Data Lock activated! ${diffCount} staff locked with mismatches.`
       );
     } else {
       setLockedDays((prev) => ({ ...prev, [DEMO_TODAY]: false }));
+      setPunchedOutMap({});
       setSyncLog(
-        '☀️ Shop is Open again (before Data Lock) — all 5 staff accounts unlocked.'
+        '☀️ Shop is Open again (before Punch-Out Closing) — all 5 staff accounts unlocked.'
       );
     }
   };
@@ -861,14 +930,16 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             ? totalShopMismatches > 0
               ? `🔒 Locked · ${lockedStaffCount} Staff Mismatch`
               : '🔒 All 5 Matched ✓'
-            : '🔓 Open (Auto-Lock: 9 PM)'}
+            : isClosingDetected
+              ? '🔔 Closing · Lock in 30m'
+              : `🔓 Open · Out ${punchedOutPresentIds.length}/${presentStaffIds.length}`}
         </span>
       </div>
 
       <div className="space-y-3 p-3.5">
-        {/* Per-Day Data Lock Action Bar (Applies to ALL 5 Staff) */}
+        {/* Smart Punch-Out Closing & Per-Day Data Lock Action Bar */}
         <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5 dark:border-indigo-900/70 dark:bg-indigo-950/30">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1 text-xs font-bold text-indigo-950 dark:text-indigo-100">
               {isTodayLocked ? (
                 <Lock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -879,12 +950,29 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                 Dec 14 (All 5 Staff):{' '}
                 {isTodayLocked
                   ? shopClosedAutoLock && !lockedDays[DEMO_TODAY]
-                    ? '9 PM Auto-Lock ✓'
+                    ? 'Smart Auto-Locked (+30m) ✓'
                     : 'Locked by Owner ✓'
-                  : 'Open (No alerts yet)'}
+                  : isClosingDetected
+                    ? 'Closing Detected · 30m Timer'
+                    : 'Open (Watching Punch-Outs)'}
               </span>
             </span>
           </div>
+
+          <div
+            className={`mt-1.5 rounded-lg px-2 py-1 text-[10px] font-semibold ${
+              isClosingDetected && !isTodayLocked
+                ? 'border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+                : 'bg-white/80 text-slate-600 dark:bg-slate-900/70 dark:text-slate-300'
+            }`}
+          >
+            {isTodayLocked
+              ? `Present staff punched out: ${punchedOutPresentIds.length}/${presentStaffIds.length} · Data Lock active.`
+              : isClosingDetected
+                ? `🔔 ${punchedOutPresentIds.length}/${presentStaffIds.length} present staff punched out (≥50%) → Shop closing detected! Auto Data Lock activates after 30 min.`
+                : `Present today: ${presentStaffIds.length} · Punched out: ${punchedOutPresentIds.length} (needs ${closingThreshold} punch-outs to trigger +30 min Auto-Lock).`}
+          </div>
+
           <div className="mt-2 grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -894,7 +982,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             >
               <Lock className="h-3.5 w-3.5 shrink-0" />
               <span>
-                {isTodayLocked ? 'Locked All 5 ✓' : 'Lock Today’s Data'}
+                {isTodayLocked ? 'Locked All 5 ✓' : 'Lock Now'}
               </span>
             </button>
             <button
@@ -903,14 +991,24 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               className={`flex min-h-[36px] items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition-colors ${
                 shopClosedAutoLock
                   ? 'border-slate-700 bg-slate-800 text-amber-300'
-                  : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300'
+                  : isClosingDetected
+                    ? 'border-amber-400 bg-amber-500 text-white hover:bg-amber-600'
+                    : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300'
               }`}
             >
-              <Moon className="h-3.5 w-3.5 shrink-0" />
+              {shopClosedAutoLock ? (
+                <Moon className="h-3.5 w-3.5 shrink-0" />
+              ) : isClosingDetected ? (
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <LogOut className="h-3.5 w-3.5 shrink-0" />
+              )}
               <span>
                 {shopClosedAutoLock
-                  ? '9:00 PM Auto-Lock ✓'
-                  : 'Test 9 PM Auto-Lock'}
+                  ? 'Re-Open Shop'
+                  : isClosingDetected
+                    ? '+30 Min → Auto-Lock'
+                    : `Punch Out ${closingThreshold} Staff`}
               </span>
             </button>
           </div>
@@ -1420,6 +1518,30 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                   );
                 })}
               </div>
+
+              {presentStaffIds.includes(activeStaff.id) && (
+                <button
+                  type="button"
+                  disabled={
+                    isStaffSystemLocked ||
+                    isTodayLocked ||
+                    Boolean(punchedOutMap[activeStaff.id])
+                  }
+                  onClick={() => handleStaffPunchOut(activeStaff.id)}
+                  className={`mt-2 flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-65 ${
+                    punchedOutMap[activeStaff.id]
+                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900'
+                  }`}
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {punchedOutMap[activeStaff.id]
+                      ? `Punched Out (${punchedOutMap[activeStaff.id]}) ✓`
+                      : `Punch Out (${activeStaff.name.split(' ')[0]})`}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
 

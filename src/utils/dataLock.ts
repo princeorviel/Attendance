@@ -18,11 +18,53 @@ import {
 } from './hazri';
 
 export const DEFAULT_SHOP_CLOSE_TIME = '21:00';
+export const SMART_CLOSING_DELAY_MINUTES = 30;
+
+export interface SmartClosingStatus {
+  presentCount: number;
+  punchedOutCount: number;
+  threshold: number;
+  closingDetected: boolean;
+  triggeredAtHHMM: string | null;
+  autoLockAtHHMM: string | null;
+  minutesRemaining: number;
+  isAutoLockReady: boolean;
+}
 
 export function getNowHHMM(date = new Date()): string {
   const h = String(date.getHours()).padStart(2, '0');
   const m = String(date.getMinutes()).padStart(2, '0');
   return `${h}:${m}`;
+}
+
+export function parseTimeToMinutes(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const m24 = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(trimmed);
+  if (m24) {
+    return Number(m24[1]) * 60 + Number(m24[2]);
+  }
+  const m12 = /^(\d{1,2}):([0-5]\d)\s*(AM|PM)$/i.exec(trimmed);
+  if (m12) {
+    let h = Number(m12[1]);
+    const min = Number(m12[2]);
+    const mer = m12[3].toUpperCase();
+    if (h < 1 || h > 12) return null;
+    if (mer === 'AM') {
+      if (h === 12) h = 0;
+    } else {
+      if (h !== 12) h += 12;
+    }
+    return h * 60 + min;
+  }
+  return null;
+}
+
+export function minutesToHHMM(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 export function formatTime12Hr(hhmm: string | undefined): string {
@@ -39,23 +81,123 @@ export function isValidHHMM(val: string): boolean {
 }
 
 /**
+ * Detects shop closing automatically when roughly half (>= 50%) of today's
+ * present staff members have pressed Punch Out, and schedules Data Lock
+ * activation 30 minutes after that threshold is reached.
+ */
+export function computeSmartClosingStatus(
+  staffAccounts: Account[] | null | undefined,
+  todayKey: string,
+  nowHHMM: string,
+  ownerUid?: string,
+  delayMinutes = SMART_CLOSING_DELAY_MINUTES
+): SmartClosingStatus {
+  const empty: SmartClosingStatus = {
+    presentCount: 0,
+    punchedOutCount: 0,
+    threshold: 0,
+    closingDetected: false,
+    triggeredAtHHMM: null,
+    autoLockAtHHMM: null,
+    minutesRemaining: 0,
+    isAutoLockReady: false,
+  };
+  if (!Array.isArray(staffAccounts) || staffAccounts.length === 0 || !todayKey) {
+    return empty;
+  }
+
+  let presentCount = 0;
+  const punchOutMinutes: number[] = [];
+
+  for (const acct of staffAccounts) {
+    if (acct.roleLabel === 'owner' || (ownerUid && acct.linkedUid === ownerUid)) {
+      continue;
+    }
+    const selfDay = acct.selfDays?.[todayKey];
+    const ownerDay = acct.days?.[todayKey];
+    const status = selfDay?.s || ownerDay?.s || '';
+    const hasIn = Boolean(selfDay?.inTime || ownerDay?.inTime);
+    const isPresent = status === 'P' || status === 'H' || (hasIn && status !== 'A' && status !== 'L');
+    if (!isPresent) continue;
+
+    presentCount += 1;
+    const outStr = selfDay?.outTime || ownerDay?.outTime;
+    const outMin = parseTimeToMinutes(outStr);
+    if (outMin !== null) {
+      punchOutMinutes.push(outMin);
+    }
+  }
+
+  if (presentCount === 0) return empty;
+
+  const threshold = Math.max(1, Math.ceil(presentCount / 2));
+  const punchedOutCount = punchOutMinutes.length;
+
+  if (punchedOutCount < threshold) {
+    return {
+      presentCount,
+      punchedOutCount,
+      threshold,
+      closingDetected: false,
+      triggeredAtHHMM: null,
+      autoLockAtHHMM: null,
+      minutesRemaining: 0,
+      isAutoLockReady: false,
+    };
+  }
+
+  punchOutMinutes.sort((a, b) => a - b);
+  const triggerMin = punchOutMinutes[threshold - 1];
+  const autoLockMin = Math.min(23 * 60 + 59, triggerMin + delayMinutes);
+  const nowMin = parseTimeToMinutes(nowHHMM) ?? 0;
+  const minutesRemaining = Math.max(0, autoLockMin - nowMin);
+  const isAutoLockReady = nowMin >= autoLockMin;
+
+  return {
+    presentCount,
+    punchedOutCount,
+    threshold,
+    closingDetected: true,
+    triggeredAtHHMM: minutesToHHMM(triggerMin),
+    autoLockAtHHMM: minutesToHHMM(autoLockMin),
+    minutesRemaining,
+    isAutoLockReady,
+  };
+}
+
+/**
  * Returns whether a given dateKey (YYYY-MM-DD) is locked for a shop.
- * A date is locked ONLY when:
+ * A date is locked when:
  * 1) Owner or an authorized Manager explicitly locks it in `shop.lockedDates[dateKey]`, OR
- * 2) Owner/Manager forgets to lock and Shop Close time arrives (`nowHHMM >= shop.shopCloseTime`
- *    for today, or past dates >= `lockStartDate`).
- * Until then, NO mismatch alert or staff system lock is triggered.
+ * 2) Half (>= 50%) of today's present staff have punched out AND 30 minutes have passed
+ *    (Smart Shop Closing Auto-Lock), OR
+ * 3) Fallback Shop Close time arrives (`nowHHMM >= shop.shopCloseTime` for today,
+ *    or past dates >= `lockStartDate`).
  */
 export function isDateLockedForShop(
   shop: ShopDoc | null | undefined,
   dateKey: string,
   todayKey: string,
-  nowHHMM: string
+  nowHHMM: string,
+  staffAccounts?: Account[]
 ): boolean {
   if (!shop || !dateKey) return false;
   if (shop.lockedDates && shop.lockedDates[dateKey]) {
     return true;
   }
+
+  if (dateKey === todayKey && staffAccounts && staffAccounts.length > 0) {
+    const smart = computeSmartClosingStatus(
+      staffAccounts,
+      todayKey,
+      nowHHMM,
+      shop.ownerUid
+    );
+    if (smart.isAutoLockReady) {
+      return true;
+    }
+  }
+
   const closeTime = isValidHHMM(shop.shopCloseTime || '')
     ? (shop.shopCloseTime as string)
     : DEFAULT_SHOP_CLOSE_TIME;

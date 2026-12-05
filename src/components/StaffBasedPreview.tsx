@@ -969,25 +969,50 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <span>{isTodayPresent ? 'Present ✓' : 'Mark Present'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={
-                    todayDisabledForStaff ||
-                    Boolean(readOnlyAttendance && !isStaffCloud)
-                  }
-                  onClick={() => {
-                    onPunchOutToday();
-                    showToast('Punch Out time saved');
-                  }}
-                  className={`touch-manipulation flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
-                    isTodayPresent && !hasPunchedOut
-                      ? 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
-                      : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <LogOut className="h-4 w-4 shrink-0 opacity-80" />
-                  <span>{hasPunchedOut ? `Out ${todayRecord?.outTime}` : 'Punch Out'}</span>
-                </button>
+                {userType !== 'staff' &&
+                cloudRole !== 'staff' &&
+                account.roleLabel === 'owner' ? (
+                  <button
+                    type="button"
+                    disabled={
+                      todayDisabledForStaff ||
+                      Boolean(readOnlyAttendance && !isStaffCloud)
+                    }
+                    onClick={() => {
+                      onQuickTodayStatus('A');
+                      setShowLeaveQuick(false);
+                      showToast('Marked Absent for today');
+                    }}
+                    className={`touch-manipulation flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
+                      todayRecord?.s === 'A'
+                        ? 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300'
+                        : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <X className="h-4 w-4 shrink-0 text-red-500" />
+                    <span>{todayRecord?.s === 'A' ? 'Absent ✓' : 'Mark Absent'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={
+                      todayDisabledForStaff ||
+                      Boolean(readOnlyAttendance && !isStaffCloud)
+                    }
+                    onClick={() => {
+                      onPunchOutToday();
+                      showToast('Punch Out time saved');
+                    }}
+                    className={`touch-manipulation flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
+                      isTodayPresent && !hasPunchedOut
+                        ? 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
+                        : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <LogOut className="h-4 w-4 shrink-0 opacity-80" />
+                    <span>{hasPunchedOut ? `Out ${todayRecord?.outTime}` : 'Punch Out'}</span>
+                  </button>
+                )}
               </div>
 
               {/* Secondary Quick Actions (Calm Structural Surfaces) */}
@@ -2479,15 +2504,21 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </section>
               )}
 
-              {/* Quiet Attribution Footer (Hidden 5-tap Developer Sandbox trigger) */}
+              {/* Quiet Attribution Footer (Developer Sandbox trigger active only for verified developer) */}
               <footer className="px-2 pt-0.5 pb-2 text-center text-[11px] text-slate-400 dark:text-slate-500">
-                <button
-                  type="button"
-                  onClick={handleDeveloperFooterTap}
-                  className="select-none bg-transparent p-1 text-inherit focus:outline-none"
-                >
-                  Developed by Prince Orviel
-                </button>
+                {onOpenDeveloperDemo ? (
+                  <button
+                    type="button"
+                    onClick={handleDeveloperFooterTap}
+                    className="select-none bg-transparent p-1 text-inherit focus:outline-none"
+                  >
+                    Developed by Prince Orviel
+                  </button>
+                ) : (
+                  <span className="inline-block select-none p-1">
+                    Developed by Prince Orviel
+                  </span>
+                )}
               </footer>
             </div>
           );

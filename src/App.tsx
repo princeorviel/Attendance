@@ -140,6 +140,7 @@ import {
   buildMismatchResolutionPatch,
   buildStaffEffectiveAccount,
   computeAccountMismatches,
+  computeSmartClosingStatus,
   getNowHHMM,
   isDateLockedForShop,
   mismatchToRequestStatus,
@@ -304,26 +305,7 @@ export default function App() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [ledgerShareOpen, setLedgerShareOpen] = useState(false);
   const [shopTeamOpen, setShopTeamOpen] = useState(false);
-  const [devDemoOpen, setDevDemoOpen] = useState<boolean>(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      return params.get('devdemo') === '1';
-    } catch {
-      return false;
-    }
-  });
   const [loanModalOpen, setLoanModalOpen] = useState(false);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        setDevDemoOpen((v) => !v);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
   const [shopTeamInitialTab, setShopTeamInitialTab] = useState<
     'team' | 'share'
   >('team');
@@ -332,6 +314,47 @@ export default function App() {
   // Multi-user Shop Cloud State (Firebase Auth + Firestore RBAC)
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+
+  const isDevPreviewHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname.startsWith('ais-dev-'));
+  const isVerifiedDeveloper = Boolean(
+    firebaseUser?.emailVerified &&
+      (firebaseUser.email || '').trim().toLowerCase() ===
+        'princeorviel@gmail.com'
+  );
+  const canAccessDeveloperSandbox = isDevPreviewHost || isVerifiedDeveloper;
+
+  const [devDemoOpen, setDevDemoOpen] = useState<boolean>(() => {
+    if (!isDevPreviewHost) return false;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('devdemo') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (!canAccessDeveloperSandbox) {
+      setDevDemoOpen(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'd'
+      ) {
+        e.preventDefault();
+        setDevDemoOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canAccessDeveloperSandbox]);
   const [shop, setShop] = useState<ShopDoc | null>(null);
   const [member, setMember] = useState<ShopMemberDoc | null>(null);
   const [userShops, setUserShops] = useState<UserShopSummary[]>([]);
@@ -855,6 +878,16 @@ export default function App() {
     shopAccounts,
     currentAccount,
   ]);
+
+  const smartClosingStatus = useMemo(() => {
+    if (!isCloudActive || !shop || isCloudStaff) return null;
+    return computeSmartClosingStatus(
+      shopAccounts,
+      todayKey,
+      nowHHMM,
+      shop.ownerUid
+    );
+  }, [isCloudActive, shop, isCloudStaff, shopAccounts, todayKey, nowHHMM]);
 
   const currentAccountMismatches = useMemo<DataMismatchItem[]>(() => {
     if (!isCloudActive || !shop) return [];
@@ -1805,6 +1838,52 @@ export default function App() {
         (effectivePermissions.canMarkAttendance ||
           effectivePermissions.canApproveRequests)));
 
+  const smartAutoLockedRef = useRef<string>('');
+  useEffect(() => {
+    if (
+      !isCloudActive ||
+      !shop ||
+      !firebaseUser ||
+      !canLockShopData ||
+      !smartClosingStatus?.isAutoLockReady
+    ) {
+      return;
+    }
+    if (shop.lockedDates?.[todayKey]) return;
+    const guardKey = `${shop.shopId}_${todayKey}`;
+    if (smartAutoLockedRef.current === guardKey) return;
+    smartAutoLockedRef.current = guardKey;
+
+    void lockShopDate(
+      shop,
+      todayKey,
+      firebaseUser.uid,
+      'Smart Closing Auto-Lock',
+      true
+    )
+      .then((nextLocked) => {
+        setShop((prev) =>
+          prev && prev.shopId === shop.shopId
+            ? {
+                ...prev,
+                lockedDates: nextLocked,
+                lockStartDate: prev.lockStartDate || todayKey,
+              }
+            : prev
+        );
+      })
+      .catch(() => {
+        smartAutoLockedRef.current = '';
+      });
+  }, [
+    isCloudActive,
+    shop,
+    firebaseUser,
+    canLockShopData,
+    smartClosingStatus?.isAutoLockReady,
+    todayKey,
+  ]);
+
   // Per-Day Data Lock & Mismatch Resolution Handlers
   const handleLockShopDate = async (dateKey: string) => {
     if (!canLockShopData || !shop || !firebaseUser || !member) {
@@ -2698,7 +2777,9 @@ export default function App() {
           }
           onExitPreview={() => setUiMode(false)}
           onOpenShopConnect={() => openShopTeam('team')}
-          onOpenDeveloperDemo={() => setDevDemoOpen(true)}
+          onOpenDeveloperDemo={
+            canAccessDeveloperSandbox ? () => setDevDemoOpen(true) : undefined
+          }
           onOpenLoanAccount={() => setLoanModalOpen(true)}
           onSaveDefaultLoanEmi={handleSaveDefaultLoanEmi}
           accountsCount={activeAccounts.length}
@@ -3616,7 +3697,7 @@ export default function App() {
         dataLockPanel={ownerDataLockPanel}
       />
 
-      {devDemoOpen && (
+      {canAccessDeveloperSandbox && devDemoOpen && (
         <CloudShopDemoModal
           isOpen={devDemoOpen}
           onClose={() => setDevDemoOpen(false)}

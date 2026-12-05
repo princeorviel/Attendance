@@ -26,7 +26,9 @@ import {
 } from '../types';
 import {
   DEFAULT_SHOP_CLOSE_TIME,
+  SMART_CLOSING_DELAY_MINUTES,
   computeAccountMismatches,
+  computeSmartClosingStatus,
   formatTime12Hr,
   isDateExplicitlyLocked,
   isDateLockedForShop,
@@ -160,13 +162,27 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
   const isStaff = role === 'staff';
   const isOwner = role === 'owner';
   const closeTime = shop.shopCloseTime || DEFAULT_SHOP_CLOSE_TIME;
-  const isTodayLocked = isDateLockedForShop(shop, todayKey, todayKey, nowHHMM);
+  const smartClosing = useMemo(
+    () =>
+      !isStaff
+        ? computeSmartClosingStatus(staffAccounts, todayKey, nowHHMM, shop.ownerUid)
+        : null,
+    [isStaff, staffAccounts, todayKey, nowHHMM, shop.ownerUid]
+  );
+  const isTodayLocked = isDateLockedForShop(
+    shop,
+    todayKey,
+    todayKey,
+    nowHHMM,
+    !isStaff ? staffAccounts : undefined
+  );
   const isTodayExplicit = isDateExplicitlyLocked(shop, todayKey);
   const isSelectedLockDateLocked = isDateLockedForShop(
     shop,
     lockDateInput,
     todayKey,
-    nowHHMM
+    nowHHMM,
+    !isStaff ? staffAccounts : undefined
   );
 
   // Staff's own mismatches
@@ -506,9 +522,15 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
               >
                 {isTodayLocked
                   ? isTodayExplicit
-                    ? 'Locked Today'
-                    : 'Auto-Locked (Shop Close)'
-                  : 'Open Today'}
+                    ? shop.lockedDates?.[todayKey]?.auto
+                      ? 'Smart Auto-Locked (+30m)'
+                      : 'Locked Today'
+                    : smartClosing?.isAutoLockReady
+                      ? 'Smart Auto-Locked (+30m)'
+                      : 'Auto-Locked (Fallback Time)'
+                  : smartClosing?.closingDetected
+                    ? `Closing · Auto-Lock in ${smartClosing.minutesRemaining}m`
+                    : 'Open Today'}
               </span>
               {totalOwnerMismatchCount > 0 && (
                 <span className="rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -517,8 +539,8 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
               )}
             </div>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              Mismatch alerts and staff locks apply once locked (or auto-locked at shop close{' '}
-              <strong>{formatTime12Hr(closeTime)}</strong>).
+              Auto-locks <strong>{SMART_CLOSING_DELAY_MINUTES} min</strong> after half of present staff punch out
+              {' '}(fallback: <strong>{formatTime12Hr(closeTime)}</strong>).
               {isOwner && onUpdateCloseTime && (
                 <button
                   type="button"
@@ -528,10 +550,36 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                   }}
                   className="ml-1.5 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                 >
-                  {showTimeEditor ? 'Close' : 'Change Time'}
+                  {showTimeEditor ? 'Close' : 'Change Fallback'}
                 </button>
               )}
             </p>
+            {smartClosing && smartClosing.presentCount > 0 && !isTodayLocked && (
+              <div
+                className={`mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-semibold ${
+                  smartClosing.closingDetected
+                    ? 'border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <Clock className="h-3 w-3 shrink-0" />
+                {smartClosing.closingDetected ? (
+                  <span>
+                    Shop Closing Detected ({smartClosing.punchedOutCount}/{smartClosing.presentCount} present punched out at{' '}
+                    {formatTime12Hr(smartClosing.triggeredAtHHMM || undefined)}) · Auto-Lock at{' '}
+                    <strong>{formatTime12Hr(smartClosing.autoLockAtHHMM || undefined)}</strong>
+                    {smartClosing.minutesRemaining > 0
+                      ? ` (${smartClosing.minutesRemaining} min left)`
+                      : ''}
+                  </span>
+                ) : (
+                  <span>
+                    Punch-Out Watch: {smartClosing.punchedOutCount}/{smartClosing.presentCount} present punched out (needs{' '}
+                    {smartClosing.threshold} to start 30-min Auto-Lock)
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

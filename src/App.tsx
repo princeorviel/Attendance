@@ -23,6 +23,7 @@ import {
   Type,
   UserCircle2,
   UserPlus,
+  Wallet,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import { AccountModal } from './components/AccountModal';
@@ -39,16 +40,12 @@ import {
 } from './components/LedgerShareModal';
 import { LegalInfoModal, LegalTab } from './components/LegalInfoModal';
 import {
-  AppShareDownloadButton,
   OfflineIndicator,
-  PWAInstallBanner,
   PWAUpdateToast,
 } from './components/PWAComponents';
-import { PinLockScreen } from './components/PinLockScreen';
-import { SecurityModal } from './components/SecurityModal';
 import { CloudShopDemoModal } from './components/CloudShopDemoModal';
 import { DataLockStatusCard } from './components/DataLockStatusCard';
-import { LoanEmiModal, LoanEmiSection } from './components/LoanEmiSection';
+import { LoanEmiModal } from './components/LoanEmiSection';
 import { ShopTeamModal } from './components/ShopTeamModal';
 import { StaffBasedPreview } from './components/StaffBasedPreview';
 import { StaffSelfServiceCard } from './components/StaffSelfServiceCard';
@@ -74,11 +71,6 @@ import {
   UserAccountType,
   UserShopSummary,
 } from './types';
-import {
-  reencryptAccountVault,
-  sealAccountWithNewPasscode,
-  stripPrivateFields,
-} from './utils/cryptoVault';
 import { WelcomeSetupModal } from './components/WelcomeSetupModal';
 import {
   DEFAULT_26_SALARY_RULE,
@@ -89,6 +81,7 @@ import {
   applySalaryRuleToSalMap,
   buildLedgerStatementText,
   calculateMonthSummary,
+  formatRs,
   formatTimeShort,
   getFallbackRoot,
   getLiveStories,
@@ -297,16 +290,11 @@ export default function App() {
     };
   }, [resetToCurrentMonth]);
 
-  const [unlockedIds, setUnlockedIds] = useState<Record<string, boolean>>({});
-  const [sessionMasterKeys, setSessionMasterKeys] = useState<
-    Record<string, Uint8Array>
-  >({});
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [accountModal, setAccountModal] = useState<{
     open: boolean;
     mode: 'list' | 'add' | 'edit';
   }>({ open: false, mode: 'list' });
-  const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [storyComposerOpen, setStoryComposerOpen] = useState(false);
   const [storyComposerMode, setStoryComposerMode] =
     useState<StoryMediaType>('photo');
@@ -316,15 +304,29 @@ export default function App() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [ledgerShareOpen, setLedgerShareOpen] = useState(false);
   const [shopTeamOpen, setShopTeamOpen] = useState(false);
-  const [cloudDemoOpen, setCloudDemoOpen] = useState(false);
+  const [devDemoOpen, setDevDemoOpen] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('devdemo') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [loanModalOpen, setLoanModalOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setDevDemoOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [shopTeamInitialTab, setShopTeamInitialTab] = useState<
     'team' | 'share'
   >('team');
-  const [recoveryNotice, setRecoveryNotice] = useState<{
-    accountName: string;
-    key: string;
-  } | null>(null);
   const [, setViewedStoryIds] = useState<Record<string, boolean>>({});
 
   // Multi-user Shop Cloud State (Firebase Auth + Firestore RBAC)
@@ -344,16 +346,7 @@ export default function App() {
   const [selectedCloudStaffId, setSelectedCloudStaffId] = useState<string>('');
   const [nowHHMM, setNowHHMM] = useState<string>(() => getNowHHMM());
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
-  const [staffPreviewMode, setStaffPreviewMode] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('meri_hazri_ui_mode');
-      if (saved === 'owner') return false;
-      if (saved === 'staff') return true;
-    } catch {
-      // ignore
-    }
-    return true;
-  });
+  const [staffPreviewMode, setStaffPreviewMode] = useState<boolean>(true);
 
   const setUiMode = (isStaff: boolean) => {
     setStaffPreviewMode(isStaff);
@@ -468,9 +461,13 @@ export default function App() {
         // ignore storage errors
       }
 
+      const unlockedAccts = migratedAccts.map((a) =>
+        a.pin || a.e2ee ? { ...a, pin: '', e2ee: undefined } : a
+      );
+
       setRoot({
         ...loaded,
-        accts: migratedAccts,
+        accts: unlockedAccts,
         defaultSalaryRule: resolvedDefault,
       });
       setHydrated(true);
@@ -481,47 +478,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Persist encrypted root state to localStorage
+  // Persist local root state to localStorage
   useEffect(() => {
     if (!hydrated) return;
-    void saveRootAsync(root, sessionMasterKeys);
-  }, [root, hydrated, sessionMasterKeys]);
-
-  // Auto-lock E2EE accounts with autoLock enabled when leaving tab/app
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (!document.hidden) return;
-      const autoLockIds = root.accts
-        .filter((a) => a.e2ee?.enabled && a.e2ee.autoLock && unlockedIds[a.id])
-        .map((a) => a.id);
-      if (autoLockIds.length === 0) return;
-
-      void (async () => {
-        const updatedAccts = await Promise.all(
-          root.accts.map(async (a) => {
-            if (!autoLockIds.includes(a.id)) return a;
-            const mk = sessionMasterKeys[a.id];
-            const reenc = mk ? await reencryptAccountVault(a, mk) : a;
-            return stripPrivateFields(reenc);
-          })
-        );
-        setRoot((prev) => ({ ...prev, accts: updatedAccts }));
-        setSessionMasterKeys((prev) => {
-          const next = { ...prev };
-          autoLockIds.forEach((id) => delete next[id]);
-          return next;
-        });
-        setUnlockedIds((prev) => {
-          const next = { ...prev };
-          autoLockIds.forEach((id) => delete next[id]);
-          return next;
-        });
-      })();
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () =>
-      document.removeEventListener('visibilitychange', handleVisibility);
-  }, [root.accts, unlockedIds, sessionMasterKeys]);
+    void saveRootAsync(root, {});
+  }, [root, hydrated]);
 
   // Firebase Auth listener + load active shop workspace (strictly clears prior user state on switch)
   useEffect(() => {
@@ -953,13 +914,6 @@ export default function App() {
       defaultSalaryRule,
     ]
   );
-
-  const isLocked =
-    !isCloudActive &&
-    Boolean(
-      (currentAccount.e2ee?.enabled || currentAccount.pin) &&
-        !unlockedIds[currentAccount.id]
-    );
 
   const updateCurrentAccount = (updater: (acct: Account) => Account) => {
     setRoot((prev) => ({
@@ -1958,33 +1912,6 @@ export default function App() {
     setUpToDate(todayKey);
   };
 
-  const handleLockAccountNow = async (accountId: string) => {
-    if (isCloudActive) return;
-    const target = root.accts.find((a) => a.id === accountId);
-    if (!target || (!target.e2ee?.enabled && !target.pin)) return;
-    const mk = sessionMasterKeys[accountId];
-    const reencrypted =
-      target.e2ee?.enabled && mk
-        ? await reencryptAccountVault(target, mk)
-        : target;
-    setRoot((prev) => ({
-      ...prev,
-      accts: prev.accts.map((a) =>
-        a.id === accountId ? stripPrivateFields(reencrypted) : a
-      ),
-    }));
-    setSessionMasterKeys((prev) => {
-      const next = { ...prev };
-      delete next[accountId];
-      return next;
-    });
-    setUnlockedIds((prev) => {
-      const next = { ...prev };
-      delete next[accountId];
-      return next;
-    });
-  };
-
   const handleChangeUserType = (nextType: UserAccountType) => {
     if (isCloudActive) return;
     if (nextType === 'shopkeeper') {
@@ -2098,7 +2025,6 @@ export default function App() {
         accts: [...prev.accts, ownerAcct],
       };
     });
-    setUnlockedIds((prev) => ({ ...prev, [newOwnerId]: true }));
     setUpToDate(todayKey);
   };
 
@@ -2111,7 +2037,6 @@ export default function App() {
       em: string;
       photo: string;
       emo: string;
-      passcode?: string;
       ownerPhone?: string;
     }
   ) => {
@@ -2251,42 +2176,9 @@ export default function App() {
         });
       };
 
-      if (payload.passcode) {
-        try {
-          const {
-            sealedAccount,
-            masterKeyBytes,
-            recoveryKeyFormatted,
-          } = await sealAccountWithNewPasscode(
-            baseAcct,
-            payload.passcode,
-            false
-          );
-          setSessionMasterKeys((prev) => ({
-            ...prev,
-            [newId]: masterKeyBytes,
-          }));
-          setUnlockedIds((prev) => ({ ...prev, [newId]: true }));
-          applyLocalStaffAdd(sealedAccount);
-          setRecoveryNotice({
-            accountName: payload.name,
-            key: recoveryKeyFormatted,
-          });
-          setUpToDate(todayKey);
-          return;
-        } catch {
-          // fallback if WebCrypto fails
-        }
-      }
-
       applyLocalStaffAdd(baseAcct);
-      setUnlockedIds((prev) => ({ ...prev, [newId]: true }));
       setUpToDate(todayKey);
     } else if (payload.id) {
-      const target = root.accts.find((a) => a.id === payload.id);
-      if (target && (target.e2ee?.enabled || target.pin) && !unlockedIds[target.id]) {
-        return; // Cannot edit a locked account
-      }
       const cleanPh = normalizeMobileNumber(payload.ph) || payload.ph.trim();
       setRoot((prev) => ({
         ...prev,
@@ -2332,23 +2224,8 @@ export default function App() {
     if (root.accts.length < 2) return;
     const target = root.accts.find((a) => a.id === id);
     if (!target || target.roleLabel === 'owner') return;
-    if ((target.e2ee?.enabled || target.pin) && !unlockedIds[id]) {
-      setRoot((prev) => ({ ...prev, cur: id }));
-      setAccountModal({ open: false, mode: 'list' });
-      return;
-    }
     target.stories?.forEach((s) => {
       if (s.mediaId) void deleteMediaBlob(s.mediaId);
-    });
-    setSessionMasterKeys((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    setUnlockedIds((prev) => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
     });
     setRoot((prev) => {
       const remaining = prev.accts.filter((a) => a.id !== id);
@@ -2577,10 +2454,8 @@ export default function App() {
         stories: d.stories || [],
       }));
     }
-    return root.accts.filter(
-      (a) => !(a.e2ee?.enabled || a.pin) || unlockedIds[a.id]
-    );
-  }, [isCloudActive, shopDirectory, root.accts, unlockedIds]);
+    return root.accts;
+  }, [isCloudActive, shopDirectory, root.accts]);
 
   const defaultCloudShareText = useMemo(
     () =>
@@ -2634,8 +2509,8 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-500 dark:bg-slate-950 dark:text-slate-400">
         <div className="flex items-center gap-2 text-sm font-medium">
-          <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          <span>Unlocking Encrypted Vault…</span>
+          <CalendarDays className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <span>Loading Attendance…</span>
         </div>
       </div>
     );
@@ -2730,6 +2605,7 @@ export default function App() {
         requests={shopRequests}
         onLockDate={handleLockShopDate}
         onSendMismatchReview={handleSendMismatchReview}
+        onContactDeveloper={() => setLegalTab('contact')}
       />
     ) : null;
 
@@ -2822,7 +2698,7 @@ export default function App() {
           }
           onExitPreview={() => setUiMode(false)}
           onOpenShopConnect={() => openShopTeam('team')}
-          onOpenCloudDemo={() => setCloudDemoOpen(true)}
+          onOpenDeveloperDemo={() => setDevDemoOpen(true)}
           onOpenLoanAccount={() => setLoanModalOpen(true)}
           onSaveDefaultLoanEmi={handleSaveDefaultLoanEmi}
           accountsCount={activeAccounts.length}
@@ -2841,13 +2717,8 @@ export default function App() {
           onOpenStoryComposer={(mode) => openStoryComposer(mode)}
           onOpenStoryViewer={() => setStoryViewerAccountId(currentAccount.id)}
           onOpenLegal={(tab) => setLegalTab(tab)}
-          onOpenSecurity={
-            !isCloudActive ? () => setSecurityModalOpen(true) : undefined
-          }
-          hasEncryptionEnabled={Boolean(
-            currentAccount.e2ee?.enabled || currentAccount.pin
-          )}
           dataLockBanner={dataLockBannerNode}
+          ownerDataLockPanel={ownerDataLockPanel}
           accountMismatches={currentAccountMismatches}
           mismatchedDates={mismatchedDateSet}
           lockedDates={lockedDateSet}
@@ -2858,261 +2729,40 @@ export default function App() {
         />
       ) : (
         <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <div className="border-b border-indigo-200/80 bg-indigo-50/90 dark:border-indigo-900/80 dark:bg-indigo-950/60">
-        <div className="mx-auto flex max-w-lg items-center justify-between gap-3 px-4 py-1.5 text-xs">
-          <span className="truncate font-medium text-indigo-950 dark:text-indigo-200">
-            Classic Owner / Shop View
-          </span>
-          <button
-            type="button"
-            onClick={() => setUiMode(true)}
-            className="min-h-[30px] shrink-0 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
-          >
-            Switch to Staff View
-          </button>
-        </div>
-      </div>
-      {/* Mobile-Only Top Bar (Desktop mode off) */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-2 px-3">
-          {/* Zone 1: Brand Wordmark */}
-          <span className="font-display whitespace-nowrap shrink-0 text-base font-bold tracking-tight text-slate-900 dark:text-white">
+      {/* Clean Single-Row Shopkeeper Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="mx-auto flex h-13 max-w-lg items-center justify-between gap-2 px-4">
+          <span className="font-display shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-white">
             Attendance
           </span>
 
-          {/* Zone 3: Top-Right Account Pill, Add Staff, Share/Download & Day/Night */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <div className="relative flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-1 py-0.5 sm:px-1.5 sm:py-1 dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleAccountNameClick}
+              title="Switch staff"
+              className="touch-manipulation inline-flex min-h-[38px] max-w-[148px] items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-900 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            >
               <Avatar
                 account={currentAccount}
                 index={currentAccountIndex}
                 size="sm"
-                showAddBadge
-                onClick={() => setProfileMenuOpen((v) => !v)}
               />
+              <span className="truncate">{currentAccount.name}</span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            </button>
+
+            {!(isCloudStaff || (isCloudActive && !effectivePermissions.canManageStaff)) && (
               <button
                 type="button"
-                onClick={() => {
-                  setProfileMenuOpen(false);
-                  handleAccountNameClick();
-                }}
-                className="inline-flex min-h-[30px] max-w-[68px] items-center gap-0.5 whitespace-nowrap rounded-lg px-1 py-1 text-xs font-semibold text-slate-900 transition-colors hover:bg-slate-200/60 sm:min-h-[32px] sm:max-w-[140px] sm:gap-1 sm:px-1.5 sm:text-sm dark:text-slate-100 dark:hover:bg-slate-700/60"
-              >
-                <span className="truncate">{currentAccount.name}</span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              </button>
-
-            {profileMenuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setProfileMenuOpen(false)}
-                />
-                <div
-                  role="menu"
-                  className="absolute top-12 right-0 z-50 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900"
-                >
-                  {getLiveStories(currentAccount).length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileMenuOpen(false);
-                        setStoryViewerAccountId(currentAccount.id);
-                      }}
-                      className="mb-1 flex min-h-[44px] w-full items-center gap-3 rounded-xl bg-indigo-50 px-3 py-2 text-left text-sm font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-950"
-                    >
-                      <Eye className="h-4 w-4 shrink-0" />
-                      <span className="flex-1">View Status / Reels</span>
-                      <span className="font-mono-num text-xs">
-                        {getLiveStories(currentAccount).length}
-                      </span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      openStoryComposer('photo');
-                    }}
-                    className="flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <ImagePlus className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <span>Post Photo Status</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      openStoryComposer('reel');
-                    }}
-                    className="flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <Clapperboard className="h-4 w-4 shrink-0 text-pink-600 dark:text-pink-400" />
-                    <span>Post Video / Reel</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      openStoryComposer('text');
-                    }}
-                    className="flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <Type className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                    <span>Post Text Status</span>
-                  </button>
-
-                  <div className="mt-1.5 border-t border-slate-100 pt-1.5 dark:border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileMenuOpen(false);
-                        openShopTeam('team');
-                      }}
-                      className="flex min-h-[42px] w-full items-center gap-3 rounded-xl bg-indigo-50/70 px-3 py-2 text-left text-sm font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-950"
-                    >
-                      <Store className="h-4 w-4 shrink-0" />
-                      <span className="flex-1 truncate">
-                        {isCloudActive && shop
-                          ? `${shop.name} (${cloudRole})`
-                          : 'Shop Team & Privacy'}
-                      </span>
-                    </button>
-
-                    {!isCloudActive && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProfileMenuOpen(false);
-                            setSecurityModalOpen(true);
-                          }}
-                          className="mt-1 flex min-h-[42px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
-                        >
-                          <ShieldCheck className="h-4 w-4 shrink-0" />
-                          <span className="flex-1">
-                            {currentAccount.e2ee?.enabled
-                              ? 'E2EE Encryption Active'
-                              : 'Enable Encryption Lock'}
-                          </span>
-                        </button>
-
-                        {(currentAccount.e2ee?.enabled ||
-                          currentAccount.pin) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setProfileMenuOpen(false);
-                              void handleLockAccountNow(currentAccount.id);
-                            }}
-                            className="flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-1.5 text-left text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                          >
-                            <Lock className="h-3.5 w-3.5 shrink-0" />
-                            <span>Lock Account Now</span>
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-
-                  {storyViewerAccounts.some(
-                    (a) =>
-                      a.id !== currentAccount.id &&
-                      getLiveStories(a).length > 0
-                  ) && (
-                    <div className="mt-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
-                      <div className="px-3 pb-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        Other Staff Statuses
-                      </div>
-                      <div className="flex flex-wrap gap-2 px-2 pb-1">
-                        {storyViewerAccounts.map((acct, idx) => {
-                          if (
-                            acct.id === currentAccount.id ||
-                            getLiveStories(acct).length === 0
-                          ) {
-                            return null;
-                          }
-                          return (
-                            <button
-                              key={acct.id}
-                              type="button"
-                              onClick={() => {
-                                setProfileMenuOpen(false);
-                                setStoryViewerAccountId(acct.id);
-                              }}
-                              className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                            >
-                              <Avatar account={acct} index={idx} size="sm" />
-                              <span className="max-w-[80px] truncate">
-                                {acct.name}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-            </div>
-
-            {!isCloudActive && (
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileMenuOpen(false);
-                  openShopTeam('team');
-                }}
-                aria-label="Create or join a shop"
-                title="Shop Login / Create / Join"
-                className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-indigo-700 transition-colors hover:bg-indigo-100 sm:h-10 sm:px-3 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 dark:hover:bg-indigo-950"
-              >
-                <Store className="h-4 w-4 shrink-0" />
-                <span className="text-xs font-semibold">
-                  {firebaseUser ? 'My Shop' : 'Shop Login'}
-                </span>
-              </button>
-            )}
-
-            {isCloudStaff || (isCloudActive && !effectivePermissions.canManageStaff) ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileMenuOpen(false);
-                  openShopTeam('team');
-                }}
-                aria-label="Shop Team, Follow and Data Share"
-                title="Shop Team / Follow / Share"
-                className="inline-flex h-9 w-9 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 sm:h-10 sm:w-auto sm:px-3 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 dark:hover:bg-indigo-950"
-              >
-                <Store className="h-4 w-4" />
-                <span className="hidden sm:inline text-xs font-semibold">
-                  Team / Share
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileMenuOpen(false);
-                  setAccountModal({ open: true, mode: 'add' });
-                }}
-                aria-label="Add new staff or account"
+                onClick={() => setAccountModal({ open: true, mode: 'add' })}
+                aria-label="Add Staff"
                 title="Add Staff"
-                className="inline-flex h-9 w-9 items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 sm:h-10 sm:w-auto sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
               >
                 <UserPlus className="h-4 w-4" />
-                <span className="hidden sm:inline text-xs font-semibold">
-                  Add Staff
-                </span>
               </button>
             )}
-
-            <AppShareDownloadButton />
 
             <button
               type="button"
@@ -3122,8 +2772,7 @@ export default function App() {
               aria-label={
                 theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
               }
-              title={theme === 'dark' ? 'Day Mode' : 'Night Mode'}
-              className="inline-flex h-9 w-9 items-center justify-center shrink-0 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 sm:h-10 sm:w-10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="touch-manipulation inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/90 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               {theme === 'dark' ? (
                 <Sun className="h-4 w-4 text-amber-400" />
@@ -3135,97 +2784,61 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content (Mobile-only layout, Desktop mode off) */}
-      <main className="mx-auto max-w-lg px-4 pt-4 pb-24">
-        <PWAInstallBanner />
-        {!isCloudActive && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
-                <ShieldCheck className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-bold text-slate-900 dark:text-white">
-                  100% Private Shop Account — Isolated &amp; Secure Data
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Other shopkeepers or staff can never view your shop name or records.
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => openShopTeam('team')}
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
-            >
-              <Store className="h-3.5 w-3.5" />
-              <span>
-                {firebaseUser ? 'Open My Shop' : 'Create Shop / Join Staff'}
-              </span>
-            </button>
-          </div>
-        )}
-        {/* Cloud Shop Banner (only when inside a multi-user Shop) */}
-        {isCloudActive && shop && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-xs dark:border-indigo-900 dark:bg-indigo-950/40">
-            <div className="flex flex-wrap items-center gap-2">
-              <Store className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-              {userShops.length > 1 ? (
+      {/* Main Content */}
+      <main className="mx-auto max-w-lg px-4 pt-3 pb-24">
+        {/* Compact Shopkeeper Workspace Strip */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex min-w-0 items-center gap-2">
+            <Store className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <div className="min-w-0">
+              {isCloudActive && shop && userShops.length > 1 ? (
                 <select
-                  aria-label="Select branch or shop"
+                  aria-label="Select shop"
                   value={shop.shopId}
                   onChange={(e) => {
                     void handleSwitchShopWorkspace(e.target.value);
                   }}
-                  className="max-w-[200px] rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-indigo-800 dark:bg-slate-900 dark:text-white"
+                  className="max-w-[160px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-bold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
                   {userShops.map((item) => (
                     <option key={item.shop.shopId} value={item.shop.shopId}>
-                      {item.shop.name} ({item.role})
+                      {item.shop.name}
                     </option>
                   ))}
                 </select>
               ) : (
-                <span className="font-bold text-slate-900 dark:text-white">
-                  {shop.name}
+                <span className="block truncate font-bold text-slate-900 dark:text-white">
+                  {isCloudActive && shop
+                    ? shop.name
+                    : activeLocalShop?.name || 'Shopkeeper Dashboard'}
                 </span>
               )}
-              <span className="rounded bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-700 dark:bg-slate-900 dark:text-indigo-300">
-                {cloudRole}
-              </span>
-              <span className="text-slate-600 dark:text-slate-300">
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                 {isCloudStaff
-                  ? '· Private personal records only'
-                  : `· ${activeAccounts.length} active staff account(s)`}
+                  ? 'Personal records'
+                  : `${activeAccounts.length} staff`}
               </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openShopTeam('team')}
-                className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
-              >
-                <Store className="h-3.5 w-3.5" />
-                <span>
-                  {userShops.length > 1
-                    ? `Shops (${userShops.length})`
-                    : 'Shop / Team'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openShopTeam('share')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                <Send className="h-3.5 w-3.5" />
-                <span>
-                  Send In-App
-                  {receivedSharesCount > 0 ? ` (${receivedSharesCount})` : ''}
-                </span>
-              </button>
             </div>
           </div>
-        )}
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => openShopTeam('team')}
+              className="touch-manipulation inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>{isCloudActive ? 'Team' : 'Shop Sync'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUiMode(true)}
+              className="touch-manipulation inline-flex min-h-[34px] items-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              Simple View
+            </button>
+          </div>
+        </div>
 
         {/* Per-Day Data Lock & Red Mismatch Alert Card */}
         {dataLockBannerNode}
@@ -3482,45 +3095,23 @@ export default function App() {
                 onShareLedger={() => setLedgerShareOpen(true)}
               />
 
-              <LoanEmiSection
-                account={displayAccount}
-                year={year}
-                monthIndex={monthIndex}
-                todayKey={todayKey}
-                upToDate={effectiveUpToDate}
-                calculation={calculation}
-                readOnlyFinance={
-                  isCloudStaff
-                    ? isStaffSystemLocked
-                    : isCloudActive && !effectivePermissions.canManageMoney
-                }
-                readOnlyHint={
-                  isStaffSystemLocked
-                    ? '🔒 Loan / EMI entries are locked due to a data mismatch — reconcile with the owner'
-                    : cloudRole === 'manager'
-                      ? 'Advance and Loan management is disabled for this Manager — request permission from the owner.'
-                      : undefined
-                }
-                onAddEntry={handleAddLedgerEntry}
-                onDeleteEntry={handleDeleteLedgerEntry}
-                onSaveDefaultEmi={handleSaveDefaultLoanEmi}
-                onPrevMonth={() => {
-                  if (monthIndex === 0) {
-                    setMonthIndex(11);
-                    setYear((y) => y - 1);
-                  } else {
-                    setMonthIndex((m) => m - 1);
-                  }
-                }}
-                onNextMonth={() => {
-                  if (monthIndex === 11) {
-                    setMonthIndex(0);
-                    setYear((y) => y + 1);
-                  } else {
-                    setMonthIndex((m) => m + 1);
-                  }
-                }}
-              />
+              <button
+                type="button"
+                onClick={() => setLoanModalOpen(true)}
+                className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border border-amber-200/90 bg-amber-50/75 px-4 py-2.5 text-left transition-colors hover:bg-amber-100/75 active:scale-[0.99] dark:border-amber-900/70 dark:bg-amber-950/35 dark:hover:bg-amber-950/60"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                  <span className="truncate text-xs font-bold text-amber-950 dark:text-amber-200">
+                    {calculation.loanTotalAdded > 0
+                      ? `Loan / Big Advance · Balance ${formatRs(calculation.loanRemaining)}`
+                      : 'Loan / Big Advance (EMI Account)'}
+                  </span>
+                </span>
+                <span className="shrink-0 whitespace-nowrap text-xs font-bold text-amber-800 dark:text-amber-300">
+                  {calculation.loanRemaining > 0 ? 'EMI / Open →' : 'Add →'}
+                </span>
+              </button>
             </div>
 
             <div
@@ -3529,7 +3120,7 @@ export default function App() {
             >
               <BackupCard
                 rootState={root}
-                sessionMasterKeys={sessionMasterKeys}
+                sessionMasterKeys={{}}
                 onRestore={(restored) => {
                   const nextDefault = restored.defaultSalaryRule
                     ? saveDefaultSalaryRule(restored.defaultSalaryRule)
@@ -3537,10 +3128,11 @@ export default function App() {
                   setDefaultSalaryRule(nextDefault);
                   setRoot({
                     ...restored,
+                    accts: restored.accts.map((a) =>
+                      a.pin || a.e2ee ? { ...a, pin: '', e2ee: undefined } : a
+                    ),
                     defaultSalaryRule: nextDefault,
                   });
-                  setUnlockedIds({});
-                  setSessionMasterKeys({});
                   setUpToDate(todayKey);
                 }}
               />
@@ -3551,35 +3143,15 @@ export default function App() {
         {/* Dedicated bottom horizontal banner ad slot */}
         <AdBanner variant="banner" format="horizontal" className="mt-4" />
 
-        {/* Quiet Footer with About, Privacy Policy, Terms & Contact links */}
-        <footer className="mt-6 border-t border-slate-200/80 pt-4 pb-2 text-center text-xs text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
-            <button
-              type="button"
-              onClick={() => setLegalTab('about')}
-              className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
-            >
-              About
-            </button>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
-              ·
-            </span>
+        {/* Quiet Footer */}
+        <footer className="mt-6 border-t border-slate-200/80 pt-3.5 pb-2 text-center text-xs text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
+          <div className="flex items-center justify-center gap-x-3">
             <button
               type="button"
               onClick={() => setLegalTab('privacy')}
               className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
             >
-              Privacy Policy
-            </button>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
-              ·
-            </span>
-            <button
-              type="button"
-              onClick={() => setLegalTab('terms')}
-              className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
-            >
-              Terms of Use
+              Privacy &amp; Terms
             </button>
             <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
               ·
@@ -3589,12 +3161,9 @@ export default function App() {
               onClick={() => setLegalTab('contact')}
               className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
             >
-              Contact
+              Developer Contact
             </button>
           </div>
-          <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
-            Attendance — Workforce &amp; Payroll Ledger
-          </p>
         </footer>
       </main>
 
@@ -3740,7 +3309,6 @@ export default function App() {
         initialMode={accountModal.mode}
         accounts={activeAccounts}
         currentAccount={currentAccount}
-        unlockedIds={unlockedIds}
         cloudRole={cloudRole}
         canManageStaff={canCreateNewAccount}
         userType={effectiveUserType}
@@ -3767,7 +3335,6 @@ export default function App() {
             setStoryComposerOpen(true);
           }
         }}
-        onOpenSecurity={() => setSecurityModalOpen(true)}
         onOpenShopTeam={() => openShopTeam('team')}
       />
 
@@ -4049,11 +3616,19 @@ export default function App() {
         dataLockPanel={ownerDataLockPanel}
       />
 
-      <CloudShopDemoModal
-        isOpen={cloudDemoOpen}
-        onClose={() => setCloudDemoOpen(false)}
-        onStartRealGoogleLogin={() => openShopTeam('team')}
-      />
+      {devDemoOpen && (
+        <CloudShopDemoModal
+          isOpen={devDemoOpen}
+          onClose={() => setDevDemoOpen(false)}
+          onStartRealGoogleLogin={() => openShopTeam('team')}
+          onContactDeveloper={() => {
+            setDevDemoOpen(false);
+            setLegalTab('contact');
+          }}
+          currentAppRole={effectiveUserType}
+          onSwitchRealAppRole={!isCloudActive ? handleChangeUserType : undefined}
+        />
+      )}
 
       <LoanEmiModal
         isOpen={loanModalOpen}
@@ -4097,84 +3672,6 @@ export default function App() {
         }}
       />
 
-      <SecurityModal
-        isOpen={securityModalOpen}
-        account={currentAccount}
-        masterKeyBytes={sessionMasterKeys[currentAccount.id]}
-        onClose={() => setSecurityModalOpen(false)}
-        onUpdateSealedAccount={(updatedAcct, newMk) => {
-          setRoot((prev) => ({
-            ...prev,
-            accts: prev.accts.map((a) =>
-              a.id === updatedAcct.id ? updatedAcct : a
-            ),
-          }));
-          if (newMk) {
-            setSessionMasterKeys((prev) => ({
-              ...prev,
-              [updatedAcct.id]: newMk,
-            }));
-            setUnlockedIds((prev) => ({ ...prev, [updatedAcct.id]: true }));
-          } else {
-            setSessionMasterKeys((prev) => {
-              const next = { ...prev };
-              delete next[updatedAcct.id];
-              return next;
-            });
-          }
-        }}
-        onLockNow={(id) => {
-          void handleLockAccountNow(id);
-        }}
-      />
-
-      {recoveryNotice && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={() => setRecoveryNotice(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
-              <ShieldCheck className="h-5 w-5" />
-              <h3 className="font-display text-base font-bold">
-                {recoveryNotice.accountName} — Encryption Enabled
-              </h3>
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              This is your <strong>64-character Recovery Key</strong>. If you ever forget your passcode, this is the only way to unlock your data. Copy and store it somewhere safe:
-            </p>
-            <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3 font-mono text-xs font-semibold text-indigo-950 break-all dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-100">
-              {recoveryNotice.key}
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard
-                    ?.writeText(recoveryNotice.key)
-                    .catch(() => {});
-                }}
-                className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              >
-                Copy Key
-              </button>
-              <button
-                type="button"
-                onClick={() => setRecoveryNotice(null)}
-                className="min-h-[42px] rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                I Saved It
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       <StoryComposerModal
         isOpen={storyComposerOpen}
         initialMode={storyComposerMode}
@@ -4192,33 +3689,6 @@ export default function App() {
         onMarkViewed={handleMarkStoryViewed}
         onAddMore={openStoryComposer}
       />
-
-      {hydrated && isLocked && (
-        <PinLockScreen
-          accounts={root.accts}
-          currentAccount={currentAccount}
-          onUnlock={(id, decryptedAcct, mk, upgradedRecoveryKey) => {
-            setRoot((prev) => ({
-              ...prev,
-              accts: prev.accts.map((a) => (a.id === id ? decryptedAcct : a)),
-            }));
-            if (mk) {
-              setSessionMasterKeys((prev) => ({ ...prev, [id]: mk }));
-            }
-            setUnlockedIds((prev) => ({ ...prev, [id]: true }));
-            if (upgradedRecoveryKey) {
-              setRecoveryNotice({
-                accountName: decryptedAcct.name,
-                key: upgradedRecoveryKey,
-              });
-            }
-          }}
-          onSwitchAccount={handleSelectAccount}
-          onCreateNewAccount={() =>
-            setAccountModal({ open: true, mode: 'add' })
-          }
-        />
-      )}
 
       <LegalInfoModal
         activeTab={legalTab}

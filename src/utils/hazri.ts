@@ -981,6 +981,7 @@ export interface MonthCalculation {
   lastKnownSalary: number;
   monthMoney: Account['money'];
   monthLoanEmiEntries: Account['money'];
+  todayExcludedUnmarked: boolean;
 }
 
 function calculateSingleMonthRaw(
@@ -988,7 +989,8 @@ function calculateSingleMonthRaw(
   year: number,
   monthIndex: number,
   upToDate: string,
-  defaultSalaryRule?: SalaryRule
+  defaultSalaryRule?: SalaryRule,
+  effectiveToday?: string
 ) {
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const ymKey = makeYearMonthKey(year, monthIndex);
@@ -1009,18 +1011,30 @@ function calculateSingleMonthRaw(
   let calendarDaysUpToDate = 0;
   let sundayOffUpToDate = 0;
   let nonSunHolidayUpToDate = 0;
+  let todayExcludedUnmarked = false;
 
   for (let d = 1; d <= daysInMonth; d++) {
     const k = makeDateKey(year, monthIndex, d);
     const dw = new Date(year, monthIndex, d).getDay();
+    const explicitStatus = account.days[k]?.s || '';
     const s = getEffectiveStatus(account, k, dw);
     if (dw !== 0) {
       totalWorkingDays++;
-      if (k <= upToDate) {
-        workingDaysUpToDate++;
-      }
     }
     if (k <= upToDate) {
+      // Do not count future dates unless attendance is explicitly marked
+      if (effectiveToday && k > effectiveToday && !explicitStatus) {
+        continue;
+      }
+      // Do not count today in salary days until today's attendance is marked
+      if (effectiveToday && k === effectiveToday && !s) {
+        todayExcludedUnmarked = true;
+        continue;
+      }
+
+      if (dw !== 0) {
+        workingDaysUpToDate++;
+      }
       calendarDaysUpToDate++;
       if (dw === 0 && s === 'O') sundayOffUpToDate++;
       if (dw !== 0 && s === 'O') nonSunHolidayUpToDate++;
@@ -1104,8 +1118,14 @@ function calculateSingleMonthRaw(
       const custom = Math.max(1, Math.min(31, Math.round(rule.customDays || daysInMonth)));
       divisorDays = custom;
       const rawBase = sundayPaid ? calendarDaysUpToDate : workingDaysUpToDate;
+      const lastDayDow = new Date(year, monthIndex, daysInMonth).getDay();
+      const isMonthEndReached =
+        !effectiveToday ||
+        monthEndKey < effectiveToday ||
+        (monthEndKey === effectiveToday &&
+          Boolean(getEffectiveStatus(account, monthEndKey, lastDayDow)));
       baseDaysUpToDate = deductAbsentOnly
-        ? upToDate >= monthEndKey
+        ? upToDate >= monthEndKey && isMonthEndReached
           ? custom
           : Math.min(rawBase, custom)
         : rawBase;
@@ -1159,6 +1179,7 @@ function calculateSingleMonthRaw(
     monthNet,
     monthMoney,
     monthLoanEmiEntries,
+    todayExcludedUnmarked,
   };
 }
 
@@ -1229,7 +1250,8 @@ export function calculateMonthSummary(
       py,
       pm,
       prevUpTo,
-      defaultSalaryRule
+      defaultSalaryRule,
+      effectiveToday
     );
     openingBalance += rawPrev.monthNet;
     if (rawPrev.salary > 0) lastKnownSalary = rawPrev.salary;
@@ -1264,7 +1286,8 @@ export function calculateMonthSummary(
     year,
     monthIndex,
     upToDate,
-    defaultSalaryRule
+    defaultSalaryRule,
+    effectiveToday
   );
   const netBalance = openingBalance + current.monthNet;
   const loanSummary = calculateLoanSummary(account, targetYM);

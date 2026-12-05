@@ -409,6 +409,12 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         )
       )}
 
+      {calculation.todayExcludedUnmarked && hasEarningsBasis && (
+        <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          Today&apos;s attendance is not marked yet — today is excluded from salary until marked.
+        </p>
+      )}
+
       {/* 5-Column Summary Strip */}
       <div className="mt-2.5 grid grid-cols-5 gap-1.5 sm:mt-3.5 sm:gap-2">
         {STAT_KEYS.map(({ key, colorClass }) => (

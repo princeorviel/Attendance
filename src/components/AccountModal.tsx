@@ -4,11 +4,9 @@ import {
   CheckCircle2,
   Crown,
   ImagePlus,
-  Lock,
   Pencil,
   Phone,
   Plus,
-  ShieldCheck,
   Sparkles,
   Store,
   Trash2,
@@ -29,7 +27,6 @@ interface AccountModalProps {
   initialMode: 'list' | 'add' | 'edit';
   accounts: Account[];
   currentAccount: Account;
-  unlockedIds: Record<string, boolean>;
   cloudRole?: ShopRole | null;
   canManageStaff?: boolean;
   userType?: UserAccountType;
@@ -48,7 +45,6 @@ interface AccountModalProps {
       em: string;
       photo: string;
       emo: string;
-      passcode?: string;
       ownerPhone?: string;
     }
   ) => Promise<void> | void;
@@ -61,7 +57,6 @@ interface AccountModalProps {
   }) => void;
   onOpenStoryComposer: () => void;
   onOpenStoryViewer: (accountId: string) => void;
-  onOpenSecurity: () => void;
   onOpenShopTeam?: () => void;
 }
 
@@ -70,7 +65,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   initialMode,
   accounts,
   currentAccount,
-  unlockedIds,
   cloudRole,
   canManageStaff,
   userType = 'staff',
@@ -86,7 +80,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onCreateLocalShop,
   onOpenStoryComposer,
   onOpenStoryViewer,
-  onOpenSecurity,
   onOpenShopTeam,
 }) => {
   const isCloudStaff = cloudRole === 'staff';
@@ -103,7 +96,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [phone, setPhone] = useState('');
   const [ownerPhoneInput, setOwnerPhoneInput] = useState('');
   const [email, setEmail] = useState('');
-  const [pin, setPin] = useState('');
   const [photo, setPhoto] = useState('');
   const [emo, setEmo] = useState('');
   const [newShopName, setNewShopName] = useState('');
@@ -117,7 +109,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const populateForm = (acct: Account | null) => {
-    setPin('');
     setFormError('');
     setPhotoHint('Or pick an avatar icon below if no photo is selected');
     setOwnerPhoneInput(ownerPhone || '');
@@ -218,7 +209,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       return;
     }
 
-    const trimmedPass = pin.trim();
     setSaving(true);
     try {
       await onSaveAccount(mode === 'add' ? 'add' : 'edit', {
@@ -228,7 +218,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         em: email.trim(),
         photo,
         emo,
-        passcode: trimmedPass.length >= 4 ? trimmedPass : undefined,
         ownerPhone: mode === 'add' ? cleanOwnerPhone : undefined,
       });
       if (mode === 'add' || isStaffRole) {
@@ -376,9 +365,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             {accounts.map((acct, idx) => {
               const isCurrent = acct.id === currentAccount.id;
-              const hasLock = Boolean(acct.e2ee?.enabled || acct.pin);
-              const isLockedAcct = hasLock && !unlockedIds[acct.id];
-              const showContact = (acct.ph || acct.em) && !isLockedAcct;
+              const showContact = Boolean(acct.ph || acct.em);
               const isConfirming = confirmDeleteId === acct.id;
               const isOwnerAcct = acct.roleLabel === 'owner';
               const isPhoneVerified =
@@ -401,12 +388,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       index={idx}
                       size="sm"
                       onClick={() => {
-                        if (!isLockedAcct) {
-                          onOpenStoryViewer(acct.id);
-                        } else {
-                          onSelectAccount(acct.id);
-                          onClose();
-                        }
+                        onOpenStoryViewer(acct.id);
                       }}
                     />
                   </div>
@@ -452,119 +434,82 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             )}
                           </span>
                         )}
-                        {hasLock && (
-                          <ShieldCheck
-                            className={`h-3.5 w-3.5 shrink-0 ${
+                      </div>
+                      <div
+                        className={`mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-xs ${
+                          isCurrent
+                            ? 'text-indigo-100'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {showContact && (
+                          <span className="font-mono-num">
+                            {acct.ph || ''}
+                            {acct.ph && acct.em ? ' · ' : ''}
+                            {acct.em || ''}
+                          </span>
+                        )}
+                        {isPhoneVerified && (
+                          <span
+                            className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${
                               isCurrent
                                 ? 'text-emerald-200'
                                 : 'text-emerald-600 dark:text-emerald-400'
                             }`}
-                          />
+                          >
+                            <CheckCircle2 className="h-3 w-3" />
+                            <span>Verified</span>
+                          </span>
                         )}
                       </div>
-                      {isLockedAcct ? (
-                        <div
-                          className={`truncate text-[11px] ${
-                            isCurrent
-                              ? 'text-indigo-100'
-                              : 'text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          🔒 Encrypted — Enter passcode to unlock
-                        </div>
-                      ) : (
-                        <div
-                          className={`mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-xs ${
-                            isCurrent
-                              ? 'text-indigo-100'
-                              : 'text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          {showContact && (
-                            <span className="font-mono-num">
-                              {acct.ph || ''}
-                              {acct.ph && acct.em ? ' · ' : ''}
-                              {acct.em || ''}
-                            </span>
-                          )}
-                          {isPhoneVerified && (
-                            <span
-                              className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${
-                                isCurrent
-                                  ? 'text-emerald-200'
-                                  : 'text-emerald-600 dark:text-emerald-400'
-                              }`}
-                            >
-                              <CheckCircle2 className="h-3 w-3" />
-                              <span>Verified</span>
-                            </span>
-                          )}
-                        </div>
-                      )}
                     </div>
                   </button>
 
-                  {!isLockedAcct ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!isCurrent) onSelectAccount(acct.id);
-                          populateForm(acct);
-                          setMode('edit');
-                        }}
-                        aria-label={`Edit ${acct.name}`}
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                          isCurrent
-                            ? 'text-white/90 hover:bg-white/15'
-                            : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isCurrent) onSelectAccount(acct.id);
+                      populateForm(acct);
+                      setMode('edit');
+                    }}
+                    aria-label={`Edit ${acct.name}`}
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                      isCurrent
+                        ? 'text-white/90 hover:bg-white/15'
+                        : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
 
-                      {allowManageStaff && accounts.length > 1 && !isOwnerAcct && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isConfirming) {
-                              onDeleteAccount(acct.id);
-                              setConfirmDeleteId(null);
-                            } else {
-                              setConfirmDeleteId(acct.id);
-                            }
-                          }}
-                          aria-label={`Delete ${acct.name}`}
-                          className={`flex h-10 shrink-0 items-center justify-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
-                            isConfirming
-                              ? 'bg-red-600 text-white'
-                              : isCurrent
-                                ? 'text-white/90 hover:bg-white/15'
-                                : 'text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:text-slate-400 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {isConfirming ? 'Confirm?' : <Trash2 className="h-4 w-4" />}
-                        </button>
-                      )}
-                    </>
-                  ) : (
+                  {allowManageStaff && accounts.length > 1 && !isOwnerAcct && (
                     <button
                       type="button"
                       onClick={() => {
-                        onSelectAccount(acct.id);
-                        onClose();
+                        if (isConfirming) {
+                          onDeleteAccount(acct.id);
+                          setConfirmDeleteId(null);
+                        } else {
+                          setConfirmDeleteId(acct.id);
+                        }
                       }}
-                      aria-label={`Unlock ${acct.name}`}
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      aria-label={`Delete ${acct.name}`}
+                      className={`flex h-10 shrink-0 items-center justify-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                        isConfirming
+                          ? 'bg-red-600 text-white'
+                          : isCurrent
+                            ? 'text-white/90 hover:bg-white/15'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:text-slate-400 dark:hover:bg-slate-800'
+                      }`}
                     >
-                      <Lock className="h-4 w-4" />
+                      {isConfirming ? 'Confirm?' : <Trash2 className="h-4 w-4" />}
                     </button>
                   )}
                 </div>
               );
             })}
 
-            <div className="grid grid-cols-2 gap-2 pt-2">
+            <div className="pt-2">
               {allowManageStaff ? (
                 <button
                   type="button"
@@ -572,7 +517,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     populateForm(null);
                     setMode('add');
                   }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Add Staff</span>
@@ -584,23 +529,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     onClose();
                     onOpenShopTeam?.();
                   }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
                   <Store className="h-4 w-4" />
                   <span>Join Workplace</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenSecurity();
-                }}
-                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>E2EE Security</span>
-              </button>
             </div>
 
             {onOpenShopTeam && allowManageStaff && (
@@ -818,8 +752,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               />
             </div>
 
-            {/* Shopkeeper's own compulsory mobile number when adding Staff */}
-            {mode === 'add' && (
+            {/* Ask for Owner's mobile once if not already saved */}
+            {mode === 'add' && !isValidMobileNumber(ownerPhone) && (
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                   Owner Mobile Number (10 digits){' '}
@@ -877,38 +811,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 )}
               </div>
             )}
-
-            {!isCloudMode &&
-              (mode === 'add' ? (
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  maxLength={24}
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value)}
-                  placeholder="Encryption Passcode (min 4 characters — optional)"
-                  className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenSecurity();
-                  }}
-                  className="flex min-h-[42px] w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <ShieldCheck className="h-4 w-4" />
-                    <span>
-                      {editingTarget?.e2ee?.enabled
-                        ? 'AES-256 E2EE Lock Active — Manage'
-                        : 'Enable Encryption Passcode / E2EE Lock'}
-                    </span>
-                  </span>
-                  <span>Open →</span>
-                </button>
-              ))}
 
             {formError && (
               <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">

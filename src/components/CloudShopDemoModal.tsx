@@ -8,8 +8,10 @@ import {
   Clock,
   Crown,
   IndianRupee,
+  LifeBuoy,
   Lock,
   LogIn,
+  MessageCircle,
   Moon,
   Phone,
   RefreshCw,
@@ -20,21 +22,47 @@ import {
   Store,
   Unlock,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
+import { UserAccountType } from '../types';
 import { formatRs } from '../utils/hazri';
 
 interface CloudShopDemoModalProps {
   isOpen: boolean;
   onClose: () => void;
   onStartRealGoogleLogin?: () => void;
+  onContactDeveloper?: () => void;
+  currentAppRole?: UserAccountType;
+  onSwitchRealAppRole?: (nextRole: UserAccountType) => void;
 }
 
 type DemoDayMark = 'P' | 'A' | 'H' | 'L' | 'O' | '';
 
+interface DemoStaffRecord {
+  id: string;
+  name: string;
+  phone: string;
+  email: string;
+  roleLabel: 'Staff' | 'Authorised Manager';
+  scenarioHint: string;
+  joined: boolean;
+  prevAdvance: number;
+  prevPayment: number;
+  ownerCal: Record<number, DemoDayMark>;
+  staffCal: Record<number, DemoDayMark>;
+  ownerTodayAdvance: number;
+  staffTodayAdvance: number;
+  ownerTodayPayment: number;
+  staffTodayPayment: number;
+  ownerSalary: number;
+  staffSalary: number;
+}
+
 interface DemoMismatch {
   id: string;
-  kind: 'attendance' | 'advance' | 'salary';
+  staffId: string;
+  kind: 'attendance' | 'advance' | 'payment' | 'salary';
   dayNum?: number;
   title: string;
   staffLabel: string;
@@ -46,9 +74,6 @@ const DEMO_SHOP_CODE = 'SHOP-7K4M92';
 const DEMO_OWNER_NAME = 'Rajesh Sharma';
 const DEMO_OWNER_GMAIL = 'rajesh.sharma@gmail.com';
 const DEMO_OWNER_PHONE = '9876543210';
-const DEMO_STAFF_NAME = 'Rahul Kumar';
-const DEMO_STAFF_GMAIL = 'rahul.staff@gmail.com';
-const DEMO_STAFF_PHONE = '9811223344';
 const DEMO_MONTH_LABEL = 'December 2026';
 const DEMO_TODAY = 14;
 const DEMO_DAYS_LIST = Array.from({ length: 14 }, (_, i) => i + 1);
@@ -64,36 +89,125 @@ const MARK_LABELS: Record<DemoDayMark, string> = {
   '': 'Unmarked',
 };
 
-function createBaseCalendar(): Record<number, DemoDayMark> {
+function createBaseCalendar(
+  overrides: Record<number, DemoDayMark> = {}
+): Record<number, DemoDayMark> {
   return {
     1: 'P',
     2: 'P',
     3: 'P',
     4: 'P',
-    5: 'H',
+    5: 'P',
     6: 'O',
     7: 'P',
-    8: 'A',
+    8: 'P',
     9: 'P',
     10: 'P',
     11: 'P',
-    12: 'L',
+    12: 'P',
     13: 'O',
+    ...overrides,
   };
 }
 
-function createInitialOwnerCal(): Record<number, DemoDayMark> {
-  return {
-    ...createBaseCalendar(),
-    [DEMO_TODAY]: 'A', // Owner marked Absent on 14 Dec
-  };
-}
-
-function createInitialStaffCal(): Record<number, DemoDayMark> {
-  return {
-    ...createBaseCalendar(),
-    [DEMO_TODAY]: 'P', // Staff marked Present on 14 Dec
-  };
+function createInitialStaffList(): DemoStaffRecord[] {
+  return [
+    {
+      id: 'st-rahul',
+      name: 'Rahul Kumar',
+      phone: '9811223344',
+      email: 'rahul.staff@gmail.com',
+      roleLabel: 'Staff',
+      scenarioHint: 'Attendance + Advance mismatch',
+      joined: true,
+      prevAdvance: 1500,
+      prevPayment: 0,
+      ownerCal: createBaseCalendar({ 5: 'H', 8: 'A', 12: 'L', [DEMO_TODAY]: 'A' }),
+      staffCal: createBaseCalendar({ 5: 'H', 8: 'A', 12: 'L', [DEMO_TODAY]: 'P' }),
+      ownerTodayAdvance: 1000,
+      staffTodayAdvance: 500,
+      ownerTodayPayment: 0,
+      staffTodayPayment: 0,
+      ownerSalary: 15000,
+      staffSalary: 15000,
+    },
+    {
+      id: 'st-priya',
+      name: 'Priya Verma',
+      phone: '9822334455',
+      email: 'priya.manager@gmail.com',
+      roleLabel: 'Authorised Manager',
+      scenarioHint: '100% Matched (stays unlocked)',
+      joined: true,
+      prevAdvance: 1000,
+      prevPayment: 2000,
+      ownerCal: createBaseCalendar({ 11: 'H', [DEMO_TODAY]: 'P' }),
+      staffCal: createBaseCalendar({ 11: 'H', [DEMO_TODAY]: 'P' }),
+      ownerTodayAdvance: 0,
+      staffTodayAdvance: 0,
+      ownerTodayPayment: 0,
+      staffTodayPayment: 0,
+      ownerSalary: 18000,
+      staffSalary: 18000,
+    },
+    {
+      id: 'st-amit',
+      name: 'Amit Yadav',
+      phone: '9833445566',
+      email: 'amit.yadav@gmail.com',
+      roleLabel: 'Staff',
+      scenarioHint: 'Attendance mismatch (H vs P)',
+      joined: true,
+      prevAdvance: 500,
+      prevPayment: 0,
+      ownerCal: createBaseCalendar({ 3: 'A', 9: 'H', [DEMO_TODAY]: 'H' }),
+      staffCal: createBaseCalendar({ 3: 'A', 9: 'H', [DEMO_TODAY]: 'P' }),
+      ownerTodayAdvance: 500,
+      staffTodayAdvance: 500,
+      ownerTodayPayment: 0,
+      staffTodayPayment: 0,
+      ownerSalary: 12000,
+      staffSalary: 12000,
+    },
+    {
+      id: 'st-neha',
+      name: 'Neha Singh',
+      phone: '9844556677',
+      email: 'neha.singh@gmail.com',
+      roleLabel: 'Staff',
+      scenarioHint: 'Monthly Salary mismatch',
+      joined: true,
+      prevAdvance: 0,
+      prevPayment: 1000,
+      ownerCal: createBaseCalendar({ 7: 'L', [DEMO_TODAY]: 'P' }),
+      staffCal: createBaseCalendar({ 7: 'L', [DEMO_TODAY]: 'P' }),
+      ownerTodayAdvance: 0,
+      staffTodayAdvance: 0,
+      ownerTodayPayment: 0,
+      staffTodayPayment: 0,
+      ownerSalary: 16500,
+      staffSalary: 17500,
+    },
+    {
+      id: 'st-vikram',
+      name: 'Vikram Patel',
+      phone: '9855667788',
+      email: 'vikram.patel@gmail.com',
+      roleLabel: 'Staff',
+      scenarioHint: 'Payment mismatch (₹2,000 vs ₹1,500)',
+      joined: true,
+      prevAdvance: 2000,
+      prevPayment: 0,
+      ownerCal: createBaseCalendar({ 4: 'A', 10: 'A', [DEMO_TODAY]: 'L' }),
+      staffCal: createBaseCalendar({ 4: 'A', 10: 'A', [DEMO_TODAY]: 'L' }),
+      ownerTodayAdvance: 0,
+      staffTodayAdvance: 0,
+      ownerTodayPayment: 2000,
+      staffTodayPayment: 1500,
+      ownerSalary: 14000,
+      staffSalary: 14000,
+    },
+  ];
 }
 
 function createInitialLockedDays(): Record<number, boolean> {
@@ -140,7 +254,8 @@ function getMarkShort(mark: DemoDayMark): string {
 function summarizeCalendar(
   cal: Record<number, DemoDayMark>,
   salary: number,
-  advance: number
+  totalAdvance: number,
+  totalPayment: number
 ) {
   let p = 0;
   let a = 0;
@@ -157,42 +272,111 @@ function summarizeCalendar(
   }
   const payableDays = Math.max(0, p + o + h * 0.5);
   const earned = Math.round((salary / 31) * payableDays);
-  const balance = earned - advance;
+  const balance = earned - totalAdvance - totalPayment;
   return { p, a, h, l, o, payableDays, earned, balance };
+}
+
+function computeStaffMismatches(
+  st: DemoStaffRecord,
+  isDayLockedFn: (day: number) => boolean
+): DemoMismatch[] {
+  const list: DemoMismatch[] = [];
+  const todayLocked = isDayLockedFn(DEMO_TODAY);
+
+  for (const day of DEMO_DAYS_LIST) {
+    if (!isDayLockedFn(day)) continue;
+    const oMark = st.ownerCal[day] || '';
+    const sMark = st.staffCal[day] || '';
+    if (oMark !== sMark) {
+      list.push({
+        id: `${st.id}-att-${day}`,
+        staffId: st.id,
+        kind: 'attendance',
+        dayNum: day,
+        title: `Dec ${day} Attendance`,
+        staffLabel: MARK_LABELS[sMark],
+        ownerLabel: MARK_LABELS[oMark],
+      });
+    }
+  }
+
+  if (todayLocked && st.ownerTodayAdvance !== st.staffTodayAdvance) {
+    list.push({
+      id: `${st.id}-adv-14`,
+      staffId: st.id,
+      kind: 'advance',
+      dayNum: DEMO_TODAY,
+      title: `Dec ${DEMO_TODAY} Advance`,
+      staffLabel: formatRs(st.staffTodayAdvance),
+      ownerLabel: formatRs(st.ownerTodayAdvance),
+    });
+  }
+
+  if (todayLocked && st.ownerTodayPayment !== st.staffTodayPayment) {
+    list.push({
+      id: `${st.id}-pay-14`,
+      staffId: st.id,
+      kind: 'payment',
+      dayNum: DEMO_TODAY,
+      title: `Dec ${DEMO_TODAY} Payment`,
+      staffLabel: formatRs(st.staffTodayPayment),
+      ownerLabel: formatRs(st.ownerTodayPayment),
+    });
+  }
+
+  if (todayLocked && st.ownerSalary !== st.staffSalary) {
+    list.push({
+      id: `${st.id}-sal-month`,
+      staffId: st.id,
+      kind: 'salary',
+      title: 'Monthly Salary',
+      staffLabel: formatRs(st.staffSalary),
+      ownerLabel: formatRs(st.ownerSalary),
+    });
+  }
+
+  return list;
+}
+
+function hasPreLockDifferences(st: DemoStaffRecord): boolean {
+  return (
+    (st.ownerCal[DEMO_TODAY] || '') !== (st.staffCal[DEMO_TODAY] || '') ||
+    st.ownerTodayAdvance !== st.staffTodayAdvance ||
+    st.ownerTodayPayment !== st.staffTodayPayment ||
+    st.ownerSalary !== st.staffSalary
+  );
 }
 
 export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
   isOpen,
   onClose,
   onStartRealGoogleLogin,
+  onContactDeveloper,
+  currentAppRole,
+  onSwitchRealAppRole,
 }) => {
   const [mobileView, setMobileView] = useState<'owner' | 'staff'>('owner');
-  const [staffJoined, setStaffJoined] = useState(true);
-
-  // Independent Owner & Staff Data
-  const [ownerCal, setOwnerCal] = useState<Record<number, DemoDayMark>>(
-    createInitialOwnerCal
+  const [staffList, setStaffList] = useState<DemoStaffRecord[]>(
+    createInitialStaffList
   );
-  const [staffCal, setStaffCal] = useState<Record<number, DemoDayMark>>(
-    createInitialStaffCal
-  );
-  const [ownerTodayAdvance, setOwnerTodayAdvance] = useState<number>(1000);
-  const [staffTodayAdvance, setStaffTodayAdvance] = useState<number>(500);
-  const [ownerSalary, setOwnerSalary] = useState<number>(15000);
-  const [staffSalary, setStaffSalary] = useState<number>(15000);
+  const [selectedStaffId, setSelectedStaffId] = useState<string>('st-rahul');
 
-  // Per-day Data Lock + Shop Close Auto-Lock (when Owner forgets to lock)
   const [lockedDays, setLockedDays] = useState<Record<number, boolean>>(
     createInitialLockedDays
   );
   const [shopClosedAutoLock, setShopClosedAutoLock] = useState(false);
 
-  // Review requests sent by Staff to Owner
   const [sentReviewIds, setSentReviewIds] = useState<Record<string, boolean>>(
     {}
   );
+  const [sentReviewNotes, setSentReviewNotes] = useState<
+    Record<string, string>
+  >({});
+  const [draftReviewNotes, setDraftReviewNotes] = useState<
+    Record<string, string>
+  >({});
   const [syncLog, setSyncLog] = useState<string>(
-    'Dec 14 is currently Open: until the Owner triggers Data Lock (or auto-lock runs at 9:00 PM), no mismatch alert is raised and Rahul’s account stays unlocked — try both buttons below.'
+    'Shop "Sharma Electronics" loaded with 5 staff! Tap "Lock Today’s Data" or "Test 9 PM Auto-Lock" to test Data Lock & Mismatch across all 5 staff.'
   );
   const [ownerBadge, setOwnerBadge] = useState(false);
   const [staffBadge, setStaffBadge] = useState(false);
@@ -205,59 +389,35 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
 
   const isTodayLocked = isDayLocked(DEMO_TODAY);
 
-  // Compute all active mismatches across locked days + Advance + Salary
-  const mismatches = useMemo<DemoMismatch[]>(() => {
-    const list: DemoMismatch[] = [];
-    for (const day of DEMO_DAYS_LIST) {
-      if (!isDayLocked(day)) continue;
-      const oMark = ownerCal[day] || '';
-      const sMark = staffCal[day] || '';
-      if (oMark !== sMark) {
-        list.push({
-          id: `att-${day}`,
-          kind: 'attendance',
-          dayNum: day,
-          title: `Dec ${day} Attendance`,
-          staffLabel: MARK_LABELS[sMark],
-          ownerLabel: MARK_LABELS[oMark],
-        });
-      }
+  const mismatchesByStaff = useMemo(() => {
+    const map: Record<string, DemoMismatch[]> = {};
+    for (const st of staffList) {
+      map[st.id] = computeStaffMismatches(st, isDayLocked);
     }
+    return map;
+  }, [staffList, lockedDays, shopClosedAutoLock]);
 
-    if (isTodayLocked && ownerTodayAdvance !== staffTodayAdvance) {
-      list.push({
-        id: 'adv-14',
-        kind: 'advance',
-        dayNum: DEMO_TODAY,
-        title: `Dec ${DEMO_TODAY} Advance`,
-        staffLabel: formatRs(staffTodayAdvance),
-        ownerLabel: formatRs(ownerTodayAdvance),
-      });
-    }
+  const totalShopMismatches = useMemo(
+    () =>
+      Object.values(mismatchesByStaff).reduce(
+        (sum, arr) => sum + arr.length,
+        0
+      ),
+    [mismatchesByStaff]
+  );
 
-    if (isTodayLocked && ownerSalary !== staffSalary) {
-      list.push({
-        id: 'sal-month',
-        kind: 'salary',
-        title: 'Monthly Salary',
-        staffLabel: formatRs(staffSalary),
-        ownerLabel: formatRs(ownerSalary),
-      });
-    }
-    return list;
-  }, [
-    lockedDays,
-    shopClosedAutoLock,
-    ownerCal,
-    staffCal,
-    isTodayLocked,
-    ownerTodayAdvance,
-    staffTodayAdvance,
-    ownerSalary,
-    staffSalary,
-  ]);
+  const lockedStaffCount = useMemo(
+    () =>
+      staffList.filter((st) => (mismatchesByStaff[st.id] || []).length > 0)
+        .length,
+    [staffList, mismatchesByStaff]
+  );
 
+  const activeStaff =
+    staffList.find((s) => s.id === selectedStaffId) || staffList[0];
+  const mismatches = mismatchesByStaff[activeStaff.id] || [];
   const isStaffSystemLocked = mismatches.length > 0;
+
   const mismatchedDays = useMemo(
     () =>
       new Set(
@@ -268,64 +428,92 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     [mismatches]
   );
   const advanceMismatch = mismatches.find((m) => m.kind === 'advance') || null;
+  const paymentMismatch = mismatches.find((m) => m.kind === 'payment') || null;
   const salaryMismatch = mismatches.find((m) => m.kind === 'salary') || null;
 
-  // On locked days, Staff sees Owner's authoritative calendar; on unlocked days, Staff sees their own
   const staffEffectiveCal = useMemo(() => {
     const merged: Record<number, DemoDayMark> = {};
     for (const day of DEMO_DAYS_LIST) {
-      merged[day] = isDayLocked(day) ? ownerCal[day] || '' : staffCal[day] || '';
+      merged[day] = isDayLocked(day)
+        ? activeStaff.ownerCal[day] || ''
+        : activeStaff.staffCal[day] || '';
     }
     return merged;
-  }, [lockedDays, shopClosedAutoLock, ownerCal, staffCal]);
+  }, [lockedDays, shopClosedAutoLock, activeStaff]);
 
-  const ownerEffectiveAdvance = 1500 + ownerTodayAdvance;
+  const ownerEffectiveAdvance =
+    activeStaff.prevAdvance + activeStaff.ownerTodayAdvance;
+  const ownerEffectivePayment =
+    activeStaff.prevPayment + activeStaff.ownerTodayPayment;
+
   const staffEffectiveAdvance =
-    1500 + (isTodayLocked ? ownerTodayAdvance : staffTodayAdvance);
-  const staffEffectiveSalary = isTodayLocked ? ownerSalary : staffSalary;
+    activeStaff.prevAdvance +
+    (isTodayLocked
+      ? activeStaff.ownerTodayAdvance
+      : activeStaff.staffTodayAdvance);
+  const staffEffectivePayment =
+    activeStaff.prevPayment +
+    (isTodayLocked
+      ? activeStaff.ownerTodayPayment
+      : activeStaff.staffTodayPayment);
+  const staffEffectiveSalary = isTodayLocked
+    ? activeStaff.ownerSalary
+    : activeStaff.staffSalary;
 
   const ownerSummary = summarizeCalendar(
-    ownerCal,
-    ownerSalary,
-    ownerEffectiveAdvance
+    activeStaff.ownerCal,
+    activeStaff.ownerSalary,
+    ownerEffectiveAdvance,
+    ownerEffectivePayment
   );
   const staffSummary = summarizeCalendar(
     staffEffectiveCal,
     staffEffectiveSalary,
-    staffEffectiveAdvance
+    staffEffectiveAdvance,
+    staffEffectivePayment
+  );
+  const staffOwnSummary = summarizeCalendar(
+    activeStaff.staffCal,
+    activeStaff.staffSalary,
+    activeStaff.prevAdvance + activeStaff.staffTodayAdvance,
+    activeStaff.prevPayment + activeStaff.staffTodayPayment
   );
 
   if (!isOpen) return null;
 
+  const updateStaff = (
+    staffId: string,
+    updater: (st: DemoStaffRecord) => DemoStaffRecord
+  ) => {
+    setStaffList((prev) =>
+      prev.map((st) => (st.id === staffId ? updater(st) : st))
+    );
+  };
+
   const handleResetDemo = () => {
-    setStaffJoined(true);
-    setOwnerCal(createInitialOwnerCal());
-    setStaffCal(createInitialStaffCal());
-    setOwnerTodayAdvance(1000);
-    setStaffTodayAdvance(500);
-    setOwnerSalary(15000);
-    setStaffSalary(15000);
+    setStaffList(createInitialStaffList());
+    setSelectedStaffId('st-rahul');
     setLockedDays(createInitialLockedDays());
     setShopClosedAutoLock(false);
     setSentReviewIds({});
+    setSentReviewNotes({});
+    setDraftReviewNotes({});
     setOwnerBadge(false);
     setStaffBadge(false);
     setSyncLog(
-      'Demo reset — Dec 14 is Open again. Before Data Lock or 9:00 PM Shop Close Auto-Lock, no mismatch alert is raised and Rahul’s account stays unlocked.'
+      'Demo reset — All 5 staff restored to fresh Dec 14 data. Tap "Lock Today’s Data" to test full shop lock.'
     );
   };
 
   const handleOwnerLockToday = () => {
-    setLockedDays((prev) => ({ ...prev, [DEMO_TODAY]: true }));
+    const nextLocked = { ...lockedDays, [DEMO_TODAY]: true };
+    setLockedDays(nextLocked);
     setStaffBadge(true);
-    const willHaveMismatch =
-      ownerCal[DEMO_TODAY] !== staffCal[DEMO_TODAY] ||
-      ownerTodayAdvance !== staffTodayAdvance ||
-      ownerSalary !== staffSalary;
+    const diffCount = staffList.filter((st) => hasPreLockDifferences(st)).length;
     setSyncLog(
-      willHaveMismatch
-        ? '🔒 Owner locked Dec 14 — because entries differ, a red mismatch alert immediately appeared on Rahul’s screen and locked further edits!'
-        : '🔒 Owner locked Dec 14 — both records match 100% with zero mismatches.'
+      diffCount > 0
+        ? `🔒 Shopkeeper locked Dec 14 for all 5 staff — ${diffCount} staff auto-locked due to mismatches, ${staffList.length - diffCount} matched 100%!`
+        : '🔒 Shopkeeper locked Dec 14 — all 5 staff records match 100%!'
     );
   };
 
@@ -334,66 +522,65 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     setShopClosedAutoLock(next);
     if (next) {
       setStaffBadge(true);
+      const diffCount = staffList.filter((st) =>
+        hasPreLockDifferences(st)
+      ).length;
       setSyncLog(
-        '🌙 Owner forgot to lock manually → At 9:00 PM shop closing time, Auto-Lock triggered and immediately flagged mismatches on Rahul’s device!'
+        `🌙 9:00 PM Shop Close Auto-Lock triggered for all 5 staff — ${diffCount} staff locked with mismatches!`
       );
     } else {
       setLockedDays((prev) => ({ ...prev, [DEMO_TODAY]: false }));
       setSyncLog(
-        '☀️ Shop is open (before Data Lock) — no mismatch alerts and Rahul’s account is unlocked.'
+        '☀️ Shop is Open again (before Data Lock) — all 5 staff accounts unlocked.'
       );
     }
   };
 
   const handleOwnerCycleDay = (dayNum: number) => {
-    const current = ownerCal[dayNum] || '';
+    const current = activeStaff.ownerCal[dayNum] || '';
     const idx = MARK_CYCLE.indexOf(current);
     const nextMark = MARK_CYCLE[(idx + 1) % MARK_CYCLE.length];
-    setOwnerCal((prev) => ({ ...prev, [dayNum]: nextMark }));
+    updateStaff(activeStaff.id, (st) => ({
+      ...st,
+      ownerCal: { ...st.ownerCal, [dayNum]: nextMark },
+    }));
     const locked = isDayLocked(dayNum);
     if (locked) {
       setStaffBadge(true);
-      const isDiff = nextMark !== (staffCal[dayNum] || '');
+      const isDiff = nextMark !== (activeStaff.staffCal[dayNum] || '');
       setSyncLog(
         isDiff
-          ? `⚠️ After Data Lock, Owner updated Dec ${dayNum} to "${MARK_LABELS[nextMark]}" — Rahul’s device immediately flagged a mismatch and locked edits.`
-          : `✓ Owner updated Dec ${dayNum} to "${MARK_LABELS[nextMark]}" — now matches Rahul’s entry, mismatch cleared!`
+          ? `⚠️ After lock, Shopkeeper changed ${activeStaff.name}'s Dec ${dayNum} to "${MARK_LABELS[nextMark]}" — ${activeStaff.name}'s phone locked!`
+          : `✓ Shopkeeper updated ${activeStaff.name}'s Dec ${dayNum} to "${MARK_LABELS[nextMark]}" — now matches!`
       );
     } else {
       setSyncLog(
-        `📅 Owner marked Dec ${dayNum} as "${MARK_LABELS[nextMark]}" (will be compared with Staff once locked).`
+        `📅 Shopkeeper marked ${activeStaff.name} Dec ${dayNum} as "${MARK_LABELS[nextMark]}".`
       );
     }
   };
 
-  const handleOwnerChangeAdvance = (delta: number) => {
-    const next = Math.max(0, ownerTodayAdvance + delta);
-    setOwnerTodayAdvance(next);
+  const handleOwnerChangeMoney = (
+    field: 'ownerTodayAdvance' | 'ownerTodayPayment' | 'ownerSalary',
+    delta: number
+  ) => {
+    const minVal = field === 'ownerSalary' ? 5000 : 0;
+    const next = Math.max(minVal, activeStaff[field] + delta);
+    updateStaff(activeStaff.id, (st) => ({ ...st, [field]: next }));
+    const label =
+      field === 'ownerTodayAdvance'
+        ? 'Advance'
+        : field === 'ownerTodayPayment'
+          ? 'Payment'
+          : 'Monthly Salary';
     if (isTodayLocked) {
       setStaffBadge(true);
       setSyncLog(
-        next !== staffTodayAdvance
-          ? `⚠️ After lock, Owner updated Advance to ${formatRs(next)} — red mismatch alert flagged in Rahul’s Advance section!`
-          : `✓ Owner’s Advance (${formatRs(next)}) now matches Rahul’s record!`
-      );
-    } else {
-      setSyncLog(`💰 Owner recorded today’s Advance as ${formatRs(next)}.`);
-    }
-  };
-
-  const handleOwnerChangeSalary = (delta: number) => {
-    const next = Math.max(5000, ownerSalary + delta);
-    setOwnerSalary(next);
-    if (isTodayLocked) {
-      setStaffBadge(true);
-      setSyncLog(
-        next !== staffSalary
-          ? `⚠️ After Data Lock, Owner changed Monthly Salary to ${formatRs(next)} (Rahul has ${formatRs(staffSalary)}) — mismatch alert triggered!`
-          : `✓ Owner’s Monthly Salary (${formatRs(next)}) matches Rahul’s record!`
+        `💰 After lock, Shopkeeper updated ${activeStaff.name}'s ${label} to ${formatRs(next)}.`
       );
     } else {
       setSyncLog(
-        `💰 Owner updated Monthly Salary to ${formatRs(next)} — Data Lock is not active yet, so no alert is triggered.`
+        `💰 Shopkeeper set ${activeStaff.name}'s ${label} to ${formatRs(next)}.`
       );
     }
   };
@@ -402,31 +589,39 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     item: DemoMismatch,
     strategy: 'accept_staff' | 'keep_owner'
   ) => {
-    if (item.kind === 'attendance' && item.dayNum) {
-      if (strategy === 'accept_staff') {
-        setOwnerCal((prev) => ({
-          ...prev,
-          [item.dayNum as number]: staffCal[item.dayNum as number] || '',
-        }));
-      } else {
-        setStaffCal((prev) => ({
-          ...prev,
-          [item.dayNum as number]: ownerCal[item.dayNum as number] || '',
-        }));
+    updateStaff(item.staffId, (st) => {
+      if (item.kind === 'attendance' && item.dayNum) {
+        if (strategy === 'accept_staff') {
+          return {
+            ...st,
+            ownerCal: {
+              ...st.ownerCal,
+              [item.dayNum]: st.staffCal[item.dayNum] || '',
+            },
+          };
+        }
+        return {
+          ...st,
+          staffCal: {
+            ...st.staffCal,
+            [item.dayNum]: st.ownerCal[item.dayNum] || '',
+          },
+        };
       }
-    } else if (item.kind === 'advance') {
-      if (strategy === 'accept_staff') {
-        setOwnerTodayAdvance(staffTodayAdvance);
-      } else {
-        setStaffTodayAdvance(ownerTodayAdvance);
+      if (item.kind === 'advance') {
+        return strategy === 'accept_staff'
+          ? { ...st, ownerTodayAdvance: st.staffTodayAdvance }
+          : { ...st, staffTodayAdvance: st.ownerTodayAdvance };
       }
-    } else if (item.kind === 'salary') {
-      if (strategy === 'accept_staff') {
-        setOwnerSalary(staffSalary);
-      } else {
-        setStaffSalary(ownerSalary);
+      if (item.kind === 'payment') {
+        return strategy === 'accept_staff'
+          ? { ...st, ownerTodayPayment: st.staffTodayPayment }
+          : { ...st, staffTodayPayment: st.ownerTodayPayment };
       }
-    }
+      return strategy === 'accept_staff'
+        ? { ...st, ownerSalary: st.staffSalary }
+        : { ...st, staffSalary: st.ownerSalary };
+    });
 
     setSentReviewIds((prev) => {
       const next = { ...prev };
@@ -439,46 +634,201 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
     const remaining = mismatches.length - 1;
     setSyncLog(
       remaining <= 0
-        ? `✅ Owner resolved "${item.title}" — all mismatches cleared and Rahul’s account is unlocked immediately!`
-        : `✓ Owner resolved "${item.title}" (${remaining} mismatch${remaining > 1 ? 'es' : ''} remaining).`
+        ? `✅ Resolved "${item.title}" for ${activeStaff.name} — ${activeStaff.name}'s account is now UNLOCKED!`
+        : `✓ Resolved "${item.title}" for ${activeStaff.name} (${remaining} mismatch remaining).`
     );
   };
 
-  // Staff independent actions (blocked if locked!)
   const handleStaffSetTodayMark = (mark: DemoDayMark) => {
     if (isStaffSystemLocked || isTodayLocked) return;
-    setStaffCal((prev) => ({ ...prev, [DEMO_TODAY]: mark }));
+    updateStaff(activeStaff.id, (st) => ({
+      ...st,
+      staffCal: { ...st.staffCal, [DEMO_TODAY]: mark },
+    }));
     setSyncLog(
-      `✓ Rahul marked Dec 14 as "${MARK_LABELS[mark]}" on his own phone — saved instantly without waiting for approval.`
+      `✓ ${activeStaff.name} marked Dec 14 as "${MARK_LABELS[mark]}" on their phone.`
     );
   };
 
-  const handleStaffChangeAdvance = (delta: number) => {
+  const handleStaffChangeMoney = (
+    field: 'staffTodayAdvance' | 'staffTodayPayment',
+    delta: number
+  ) => {
     if (isStaffSystemLocked || isTodayLocked) return;
-    const next = Math.max(0, staffTodayAdvance + delta);
-    setStaffTodayAdvance(next);
+    const next = Math.max(0, activeStaff[field] + delta);
+    updateStaff(activeStaff.id, (st) => ({ ...st, [field]: next }));
+    const label = field === 'staffTodayAdvance' ? 'Advance' : 'Payment';
     setSyncLog(
-      `✓ Rahul logged today’s Advance as ${formatRs(next)} on his device.`
+      `✓ ${activeStaff.name} logged Dec 14 ${label} as ${formatRs(next)}.`
     );
   };
 
   const handleStaffSendReview = (item: DemoMismatch) => {
+    const note = (draftReviewNotes[item.id] || '').trim();
     setSentReviewIds((prev) => ({ ...prev, [item.id]: true }));
+    if (note) {
+      setSentReviewNotes((prev) => ({ ...prev, [item.id]: note }));
+    }
     setOwnerBadge(true);
     setSyncLog(
-      `📩 Rahul sent a correction review for "${item.title}" (Staff: ${item.staffLabel} vs Owner: ${item.ownerLabel}) — resolve it from the Owner’s phone.`
+      `📩 ${activeStaff.name} sent a review request for "${item.title}"${note ? ` ("${note}")` : ''} — check Owner's Phone to resolve.`
     );
   };
 
   const handleStaffCallOwner = () => {
     setSyncLog(
-      `📞 Rahul called the Owner (${DEMO_OWNER_NAME} · ${DEMO_OWNER_PHONE}) to resolve the locked record.`
+      `📞 ${activeStaff.name} calling Shopkeeper ${DEMO_OWNER_NAME} (${DEMO_OWNER_PHONE}) to resolve locked mismatch.`
+    );
+  };
+
+  const handleStaffWhatsAppOwner = () => {
+    const summary = mismatches
+      .map(
+        (m) =>
+          `${m.title}: ${activeStaff.name} ${m.staffLabel} vs Shopkeeper ${m.ownerLabel}`
+      )
+      .join(' | ');
+    setSyncLog(
+      `💬 WhatsApp ready for ${DEMO_OWNER_NAME} (${DEMO_OWNER_PHONE}): "${summary}"`
+    );
+  };
+
+  const handleStaffContactDeveloper = () => {
+    if (onContactDeveloper) {
+      onContactDeveloper();
+      return;
+    }
+    setSyncLog(
+      '🛠️ Developer Contact opened — staff can report technical lock/sync issues directly.'
+    );
+  };
+
+  const renderDataComparisonCard = (perspective: 'owner' | 'staff') => {
+    const rows = [
+      {
+        label: `Attendance (Dec ${DEMO_TODAY})`,
+        ownerVal: MARK_LABELS[activeStaff.ownerCal[DEMO_TODAY] || ''],
+        staffVal: MARK_LABELS[activeStaff.staffCal[DEMO_TODAY] || ''],
+        same:
+          (activeStaff.ownerCal[DEMO_TODAY] || '') ===
+          (activeStaff.staffCal[DEMO_TODAY] || ''),
+      },
+      {
+        label: `Advance (Dec ${DEMO_TODAY})`,
+        ownerVal: formatRs(activeStaff.ownerTodayAdvance),
+        staffVal: formatRs(activeStaff.staffTodayAdvance),
+        same: activeStaff.ownerTodayAdvance === activeStaff.staffTodayAdvance,
+      },
+      {
+        label: `Payment (Dec ${DEMO_TODAY})`,
+        ownerVal: formatRs(activeStaff.ownerTodayPayment),
+        staffVal: formatRs(activeStaff.staffTodayPayment),
+        same: activeStaff.ownerTodayPayment === activeStaff.staffTodayPayment,
+      },
+      {
+        label: 'Monthly Salary',
+        ownerVal: formatRs(activeStaff.ownerSalary),
+        staffVal: formatRs(activeStaff.staffSalary),
+        same: activeStaff.ownerSalary === activeStaff.staffSalary,
+      },
+      {
+        label: 'Net Balance',
+        ownerVal: formatRs(ownerSummary.balance),
+        staffVal: formatRs(staffOwnSummary.balance),
+        same: ownerSummary.balance === staffOwnSummary.balance,
+      },
+    ];
+
+    const allMatch = rows.every((r) => r.same);
+
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-900 dark:text-white">
+            <ArrowLeftRight className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>
+              {perspective === 'owner'
+                ? `Data Match · ${activeStaff.name}`
+                : 'Shopkeeper’s Entry vs Your Entry'}
+            </span>
+          </span>
+          <span
+            className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+              isTodayLocked
+                ? allMatch
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                  : 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300'
+                : allMatch
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+            }`}
+          >
+            {isTodayLocked
+              ? allMatch
+                ? '✓ Matched 100%'
+                : `✕ ${mismatches.length} Mismatch`
+              : allMatch
+                ? 'Open · All Same'
+                : 'Open · Differs (Not Locked)'}
+          </span>
+        </div>
+
+        <div className="mt-2 overflow-hidden rounded-lg border border-slate-200/90 text-[10px] dark:border-slate-800">
+          <div className="grid grid-cols-12 bg-slate-100/90 px-2 py-1 font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            <span className="col-span-4">Field</span>
+            <span className="col-span-4 text-indigo-700 dark:text-indigo-300">
+              Shopkeeper
+            </span>
+            <span className="col-span-4 text-emerald-700 dark:text-emerald-300">
+              {perspective === 'owner' ? activeStaff.name.split(' ')[0] : 'You (Staff)'}
+            </span>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {rows.map((row) => {
+              const showRed = isTodayLocked && !row.same;
+              const showAmber = !isTodayLocked && !row.same;
+              return (
+                <div
+                  key={row.label}
+                  className={`grid grid-cols-12 items-center px-2 py-1.5 ${
+                    showRed
+                      ? 'bg-red-50/90 dark:bg-red-950/35'
+                      : showAmber
+                        ? 'bg-amber-50/60 dark:bg-amber-950/20'
+                        : 'bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <span className="col-span-4 pr-1 font-semibold text-slate-700 dark:text-slate-200">
+                    {row.label}
+                  </span>
+                  <span className="col-span-4 pr-1 font-mono-num font-bold text-indigo-700 dark:text-indigo-300">
+                    {row.ownerVal}
+                  </span>
+                  <span
+                    className={`col-span-4 flex items-center justify-between gap-1 font-mono-num font-bold ${
+                      showRed
+                        ? 'text-red-700 dark:text-red-300'
+                        : row.same
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    <span className="truncate">{row.staffVal}</span>
+                    <span className="shrink-0 text-[9px]">
+                      {row.same ? '✓' : isTodayLocked ? '✕' : '•'}
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
     );
   };
 
   const ownerPhonePanel = (
     <div className="flex flex-col rounded-2xl border-2 border-indigo-200 bg-white shadow-sm dark:border-indigo-900/80 dark:bg-slate-900">
-      {/* Header */}
       <div className="flex items-center justify-between gap-2 rounded-t-[14px] bg-indigo-600 px-3.5 py-2.5 text-white">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15">
@@ -486,7 +836,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </div>
           <div className="min-w-0">
             <div className="truncate text-xs font-bold">
-              Owner&apos;s Phone · {DEMO_OWNER_NAME}
+              Shopkeeper&apos;s Phone · {DEMO_OWNER_NAME}
             </div>
             <div className="truncate text-[10px] text-indigo-100">
               {DEMO_OWNER_GMAIL}
@@ -498,23 +848,25 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
         </span>
       </div>
 
-      {/* Shop Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-indigo-50/60 px-3.5 py-2 text-[11px] dark:border-slate-800 dark:bg-indigo-950/30">
         <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
           <Store className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
           <span>{DEMO_SHOP_NAME}</span>
+          <span className="font-mono-num text-[10px] font-semibold text-slate-500">
+            ({staffList.length} Staff)
+          </span>
         </div>
         <span className="rounded-md border border-indigo-200 bg-white px-2 py-0.5 font-mono-num text-[10px] font-bold text-indigo-700 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300">
           {isTodayLocked
-            ? shopClosedAutoLock && !lockedDays[DEMO_TODAY]
-              ? '🌙 Auto-Locked (9 PM)'
-              : '🔒 Data Locked'
+            ? totalShopMismatches > 0
+              ? `🔒 Locked · ${lockedStaffCount} Staff Mismatch`
+              : '🔒 All 5 Matched ✓'
             : '🔓 Open (Auto-Lock: 9 PM)'}
         </span>
       </div>
 
       <div className="space-y-3 p-3.5">
-        {/* Per-Day Data Lock Action Bar */}
+        {/* Per-Day Data Lock Action Bar (Applies to ALL 5 Staff) */}
         <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5 dark:border-indigo-900/70 dark:bg-indigo-950/30">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1 text-xs font-bold text-indigo-950 dark:text-indigo-100">
@@ -524,12 +876,12 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                 <Unlock className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               )}
               <span>
-                Dec 14 (Today):{' '}
+                Dec 14 (All 5 Staff):{' '}
                 {isTodayLocked
                   ? shopClosedAutoLock && !lockedDays[DEMO_TODAY]
-                    ? 'Shop Close Auto-Lock ✓'
+                    ? '9 PM Auto-Lock ✓'
                     : 'Locked by Owner ✓'
-                  : 'Open (No mismatch alerts)'}
+                  : 'Open (No alerts yet)'}
               </span>
             </span>
           </div>
@@ -542,7 +894,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             >
               <Lock className="h-3.5 w-3.5 shrink-0" />
               <span>
-                {isTodayLocked ? 'Locked Today ✓' : 'Lock Today’s Data'}
+                {isTodayLocked ? 'Locked All 5 ✓' : 'Lock Today’s Data'}
               </span>
             </button>
             <button
@@ -564,17 +916,17 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </div>
         </div>
 
-        {/* Mismatch Resolution Panel (appears when locked data differs) */}
+        {/* Selected Staff Mismatch Resolution Panel */}
         {mismatches.length > 0 && (
           <div className="rounded-xl border-2 border-red-300 bg-red-50/90 p-2.5 dark:border-red-800 dark:bg-red-950/40">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1 text-xs font-extrabold text-red-700 dark:text-red-300">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 <span>
-                  Rahul&apos;s Mismatches ({mismatches.length}) — Resolve
+                  {activeStaff.name}&apos;s Mismatches ({mismatches.length})
                 </span>
               </span>
-              {Object.keys(sentReviewIds).length > 0 && (
+              {mismatches.some((m) => sentReviewIds[m.id]) && (
                 <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
                   Review Received
                 </span>
@@ -600,11 +952,16 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                     <strong className="text-red-600 dark:text-red-400">
                       {item.staffLabel}
                     </strong>{' '}
-                    · Owner:{' '}
+                    · Shopkeeper:{' '}
                     <strong className="text-indigo-700 dark:text-indigo-300">
                       {item.ownerLabel}
                     </strong>
                   </div>
+                  {sentReviewNotes[item.id] && (
+                    <div className="mt-1 rounded bg-amber-50 px-1.5 py-1 text-[10px] text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+                      Staff note: &ldquo;{sentReviewNotes[item.id]}&rdquo;
+                    </div>
+                  )}
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -630,16 +987,31 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                 </div>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileView('staff');
+                setStaffBadge(false);
+              }}
+              className="mt-2 flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-red-700 md:hidden"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span>See {activeStaff.name.split(' ')[0]}&apos;s Locked Phone →</span>
+            </button>
           </div>
         )}
 
-        {/* Owner Attendance Calendar for Rahul */}
+        {/* Live Side-by-Side Comparison */}
+        {renderDataComparisonCard('owner')}
+
+        {/* Owner Attendance Calendar for Selected Staff */}
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-800/40">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
               <CalendarDays className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>
-                {DEMO_STAFF_NAME}&apos;s Calendar ({DEMO_MONTH_LABEL})
+                {activeStaff.name}&apos;s Calendar ({DEMO_MONTH_LABEL})
               </span>
             </span>
             <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
@@ -649,7 +1021,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
 
           <div className="mt-2 grid grid-cols-7 gap-1">
             {DEMO_DAYS_LIST.map((day) => {
-              const mark = ownerCal[day] || '';
+              const mark = activeStaff.ownerCal[day] || '';
               const isSunday = DEMO_SUNDAY_DAYS.has(day);
               const isToday = day === DEMO_TODAY;
               const hasMismatch = mismatchedDays.has(day);
@@ -700,54 +1072,79 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </div>
         </div>
 
-        {/* Owner Advance & Salary Controls (works before & after lock!) */}
-        <div className="grid grid-cols-2 gap-2">
+        {/* Owner Advance, Payment & Salary Controls */}
+        <div className="grid grid-cols-3 gap-1.5">
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-slate-800/50">
-            <div className="text-[10px] font-bold text-slate-700 dark:text-slate-200">
-              Dec 14 Advance (Owner)
+            <div className="truncate text-[10px] font-bold text-slate-700 dark:text-slate-200">
+              Advance (14th)
             </div>
-            <div className="mt-0.5 font-mono-num text-sm font-extrabold text-red-600 dark:text-red-400">
-              {formatRs(ownerTodayAdvance)}
+            <div className="mt-0.5 font-mono-num text-xs font-extrabold text-red-600 dark:text-red-400">
+              {formatRs(activeStaff.ownerTodayAdvance)}
             </div>
             <div className="mt-1.5 flex gap-1">
               <button
                 type="button"
-                onClick={() => handleOwnerChangeAdvance(-500)}
-                className="flex-1 rounded-md border border-slate-200 bg-white py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                onClick={() => handleOwnerChangeMoney('ownerTodayAdvance', -500)}
+                className="flex-1 rounded border border-slate-200 bg-white py-1 text-[9px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
-                -₹500
+                -500
               </button>
               <button
                 type="button"
-                onClick={() => handleOwnerChangeAdvance(500)}
-                className="flex-1 rounded-md border border-red-200 bg-white py-1 text-[10px] font-bold text-red-600 hover:bg-red-50 dark:border-red-900/70 dark:bg-slate-900 dark:text-red-400"
+                onClick={() => handleOwnerChangeMoney('ownerTodayAdvance', 500)}
+                className="flex-1 rounded border border-red-200 bg-white py-1 text-[9px] font-bold text-red-600 hover:bg-red-50 dark:border-red-900/70 dark:bg-slate-900 dark:text-red-400"
               >
-                +₹500
+                +500
               </button>
             </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-slate-800/50">
-            <div className="text-[10px] font-bold text-slate-700 dark:text-slate-200">
-              Monthly Salary (Owner)
+            <div className="truncate text-[10px] font-bold text-slate-700 dark:text-slate-200">
+              Payment (14th)
             </div>
-            <div className="mt-0.5 font-mono-num text-sm font-extrabold text-indigo-700 dark:text-indigo-300">
-              {formatRs(ownerSalary)}
+            <div className="mt-0.5 font-mono-num text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+              {formatRs(activeStaff.ownerTodayPayment)}
             </div>
             <div className="mt-1.5 flex gap-1">
               <button
                 type="button"
-                onClick={() => handleOwnerChangeSalary(-500)}
-                className="flex-1 rounded-md border border-slate-200 bg-white py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                onClick={() => handleOwnerChangeMoney('ownerTodayPayment', -500)}
+                className="flex-1 rounded border border-slate-200 bg-white py-1 text-[9px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
-                -₹500
+                -500
               </button>
               <button
                 type="button"
-                onClick={() => handleOwnerChangeSalary(500)}
-                className="flex-1 rounded-md border border-indigo-200 bg-white py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900/70 dark:bg-slate-900 dark:text-indigo-300"
+                onClick={() => handleOwnerChangeMoney('ownerTodayPayment', 500)}
+                className="flex-1 rounded border border-emerald-200 bg-white py-1 text-[9px] font-bold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/70 dark:bg-slate-900 dark:text-emerald-400"
               >
-                +₹500
+                +500
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2 dark:border-slate-800 dark:bg-slate-800/50">
+            <div className="truncate text-[10px] font-bold text-slate-700 dark:text-slate-200">
+              Salary (Mo)
+            </div>
+            <div className="mt-0.5 font-mono-num text-xs font-extrabold text-indigo-700 dark:text-indigo-300">
+              {formatRs(activeStaff.ownerSalary)}
+            </div>
+            <div className="mt-1.5 flex gap-1">
+              <button
+                type="button"
+                onClick={() => handleOwnerChangeMoney('ownerSalary', -500)}
+                className="flex-1 rounded border border-slate-200 bg-white py-1 text-[9px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                -500
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOwnerChangeMoney('ownerSalary', 500)}
+                className="flex-1 rounded border border-indigo-200 bg-white py-1 text-[9px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900/70 dark:bg-slate-900 dark:text-indigo-300"
+              >
+                +500
               </button>
             </div>
           </div>
@@ -764,7 +1161,6 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           : 'border-emerald-200 dark:border-emerald-900/80'
       }`}
     >
-      {/* Header */}
       <div
         className={`flex items-center justify-between gap-2 rounded-t-[14px] px-3.5 py-2.5 text-white ${
           isStaffSystemLocked ? 'bg-red-600' : 'bg-emerald-600'
@@ -780,26 +1176,30 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </div>
           <div className="min-w-0">
             <div className="truncate text-xs font-bold">
-              Staff&apos;s Phone · {DEMO_STAFF_NAME}
+              Staff&apos;s Phone · {activeStaff.name}
             </div>
             <div className="truncate text-[10px] text-white/85">
               {isStaffSystemLocked
                 ? '❌ Data Mismatch — Account Locked'
-                : DEMO_STAFF_GMAIL}
+                : `${activeStaff.email} · ${activeStaff.roleLabel}`}
             </div>
           </div>
         </div>
         <span className="shrink-0 rounded-md bg-white/20 px-2 py-0.5 text-[10px] font-bold">
-          {isStaffSystemLocked ? 'LOCKED' : 'STAFF'}
+          {isStaffSystemLocked
+            ? 'LOCKED'
+            : activeStaff.roleLabel === 'Authorised Manager'
+              ? 'MANAGER'
+              : 'STAFF'}
         </span>
       </div>
 
-      {!staffJoined ? (
+      {!activeStaff.joined ? (
         <div className="space-y-3 p-4">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
             <div className="font-bold">How does Staff join a Shop?</div>
             <p className="mt-1 text-[11px] opacity-90">
-              Rahul signed in with Google and entered the Owner&apos;s Shop Code + his mobile number to connect instantly:
+              {activeStaff.name} enters the Shopkeeper&apos;s Shop Code + mobile number to link instantly:
             </p>
           </div>
           <div className="space-y-2 text-xs">
@@ -808,21 +1208,22 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             </div>
             <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white">
               <Phone className="h-3.5 w-3.5 text-emerald-600" />
-              <span>{DEMO_STAFF_PHONE}</span>
+              <span>{activeStaff.phone}</span>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => setStaffJoined(true)}
+            onClick={() =>
+              updateStaff(activeStaff.id, (st) => ({ ...st, joined: true }))
+            }
             className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
           >
             <CheckCircle2 className="h-4 w-4" />
-            <span>Verify & Join Shop (Demo)</span>
+            <span>Verify &amp; Join Shop</span>
           </button>
         </div>
       ) : (
         <div className="space-y-3 p-3.5">
-          {/* Home Screen Red Mismatch Alert OR Green Matched Strip */}
           {isStaffSystemLocked ? (
             <div className="rounded-xl border-2 border-red-400 bg-red-50 p-2.5 dark:border-red-700 dark:bg-red-950/50">
               <div className="flex items-start gap-2">
@@ -831,10 +1232,10 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-extrabold text-red-700 dark:text-red-300">
-                    Data Mismatch Alert — Edits Locked
+                    System Locked — Data Mismatch ({mismatches.length})
                   </div>
                   <p className="mt-0.5 text-[10px] leading-snug text-red-700/90 dark:text-red-300/90">
-                    Your record differs from the Owner&apos;s locked entry. New attendance and advance entries stay locked until resolved.
+                    Your record differs from {DEMO_SHOP_NAME}&apos;s locked entry. Send a review request or contact the shopkeeper to unlock.
                   </p>
                 </div>
               </div>
@@ -847,36 +1248,71 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                       key={item.id}
                       className="rounded-lg border border-red-200 bg-white p-2 dark:border-red-900/70 dark:bg-slate-900"
                     >
-                      <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-red-700 dark:text-red-300">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold text-red-700 dark:text-red-300">
                         <span>❌ {item.title}</span>
-                        <span className="font-mono-num text-[10px] text-slate-500">
-                          You: {item.staffLabel} ≠ Owner: {item.ownerLabel}
+                        <span className="font-mono-num text-[10px] text-slate-500 dark:text-slate-400">
+                          You: {item.staffLabel} ≠ Shopkeeper: {item.ownerLabel}
                         </span>
                       </div>
-                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          disabled={sent}
+                          value={draftReviewNotes[item.id] || ''}
+                          onChange={(e) =>
+                            setDraftReviewNotes((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Optional note for shopkeeper..."
+                          className="min-h-[30px] min-w-0 flex-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[10px] text-slate-800 placeholder:text-slate-400 focus:border-red-400 focus:bg-white focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        />
                         <button
                           type="button"
                           disabled={sent}
                           onClick={() => handleStaffSendReview(item)}
-                          className="flex min-h-[28px] items-center justify-center gap-1 rounded-md bg-red-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-red-700 disabled:bg-emerald-600"
+                          className="inline-flex min-h-[30px] shrink-0 items-center justify-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-red-700 disabled:bg-emerald-600"
                         >
                           <Send className="h-3 w-3" />
-                          <span>
-                            {sent ? 'Review Sent ✓' : 'Send Review'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleStaffCallOwner}
-                          className="flex min-h-[28px] items-center justify-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                        >
-                          <Phone className="h-3 w-3 text-emerald-600" />
-                          <span>Call Owner</span>
+                          <span>{sent ? 'Sent ✓' : 'Send Review'}</span>
                         </button>
                       </div>
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="mt-2.5 border-t border-red-200/80 pt-2 dark:border-red-900/70">
+                <div className="mb-1.5 text-[10px] font-semibold text-red-800/85 dark:text-red-300">
+                  Contact Shopkeeper or Developer Support:
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleStaffCallOwner}
+                    className="flex min-h-[32px] items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    <Phone className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    <span>Call Shopkeeper</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStaffWhatsAppOwner}
+                    className="flex min-h-[32px] items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+                  >
+                    <MessageCircle className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    <span>WhatsApp</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleStaffContactDeveloper}
+                  className="mt-1.5 flex min-h-[32px] w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900/70 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
+                >
+                  <LifeBuoy className="h-3 w-3 shrink-0" />
+                  <span>Need Technical Help? Contact Developer</span>
+                </button>
               </div>
             </div>
           ) : (
@@ -884,18 +1320,21 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>
                 {isTodayLocked
-                  ? '✓ All records match the Owner 100% and are locked — no mismatches!'
-                  : '✓ Today is Open: Rahul can mark his own attendance and advance entries without waiting for approval.'}
+                  ? `✓ ${activeStaff.name}'s records match Shopkeeper 100% and are locked — no lock triggered!`
+                  : `✓ Today is Open: ${activeStaff.name} can mark attendance, advance & payment independently.`}
               </span>
             </div>
           )}
 
-          {/* Staff Calendar */}
+          {renderDataComparisonCard('staff')}
+
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-800/50">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                 <CalendarDays className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Rahul&apos;s Calendar ({DEMO_MONTH_LABEL})</span>
+                <span>
+                  {activeStaff.name.split(' ')[0]}&apos;s Calendar ({DEMO_MONTH_LABEL})
+                </span>
               </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
@@ -937,14 +1376,15 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                       {day}
                     </span>
                     <span className="mt-0.5 text-[9px] font-bold leading-none">
-                      {hasMismatch ? '❌' : getMarkShort(mark)}
+                      {getMarkShort(
+                        hasMismatch ? activeStaff.staffCal[day] || '' : mark
+                      )}
                     </span>
                   </div>
                 );
               })}
             </div>
 
-            {/* Staff Independent Today Buttons (Disabled when System/Day Locked!) */}
             <div className="mt-2.5">
               <div className="mb-1 flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                 <span>Today&apos;s Self Attendance (Dec 14):</span>
@@ -954,14 +1394,14 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
                     <span>
                       {isStaffSystemLocked
                         ? 'System Locked'
-                        : 'Locked Today (Owner only)'}
+                        : 'Locked Today'}
                     </span>
                   </span>
                 )}
               </div>
               <div className="grid grid-cols-4 gap-1">
                 {(['P', 'A', 'H', 'L'] as DemoDayMark[]).map((code) => {
-                  const active = staffCal[DEMO_TODAY] === code;
+                  const active = activeStaff.staffCal[DEMO_TODAY] === code;
                   const disabled = isStaffSystemLocked || isTodayLocked;
                   return (
                     <button
@@ -983,28 +1423,33 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             </div>
           </div>
 
-          {/* Staff Advance & Salary Section with ❌ Alert badges */}
           <div className="rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1 text-xs font-bold text-slate-900 dark:text-white">
                 <IndianRupee className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>Rahul&apos;s Advance & Salary Ledger</span>
+                <span>
+                  {activeStaff.name.split(' ')[0]}&apos;s Ledger
+                </span>
               </span>
               {!isStaffSystemLocked && !isTodayLocked && (
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => handleStaffChangeAdvance(-500)}
-                    className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                    onClick={() =>
+                      handleStaffChangeMoney('staffTodayAdvance', 500)
+                    }
+                    className="rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-bold text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
                   >
-                    Adv -500
+                    Adv +500
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleStaffChangeAdvance(500)}
+                    onClick={() =>
+                      handleStaffChangeMoney('staffTodayPayment', 500)
+                    }
                     className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
                   >
-                    Adv +500
+                    Pay +500
                   </button>
                 </div>
               )}
@@ -1036,11 +1481,33 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
               >
                 <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300">
                   {advanceMismatch && <span className="font-black">❌</span>}
-                  <span>Dec 14 Advance (Total {formatRs(staffEffectiveAdvance)})</span>
+                  <span>Advance (Total {formatRs(staffEffectiveAdvance)})</span>
                 </span>
                 <span className="font-mono-num font-bold text-red-600 dark:text-red-400">
                   {formatRs(
-                    isTodayLocked ? ownerTodayAdvance : staffTodayAdvance
+                    isTodayLocked
+                      ? activeStaff.ownerTodayAdvance
+                      : activeStaff.staffTodayAdvance
+                  )}
+                </span>
+              </div>
+
+              <div
+                className={`flex items-center justify-between rounded-lg px-2 py-1 ${
+                  paymentMismatch
+                    ? 'border border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200'
+                    : ''
+                }`}
+              >
+                <span className="flex items-center gap-1 text-slate-600 dark:text-slate-300">
+                  {paymentMismatch && <span className="font-black">❌</span>}
+                  <span>Payment (Total {formatRs(staffEffectivePayment)})</span>
+                </span>
+                <span className="font-mono-num font-bold text-emerald-600 dark:text-emerald-400">
+                  {formatRs(
+                    isTodayLocked
+                      ? activeStaff.ownerTodayPayment
+                      : activeStaff.staffTodayPayment
                   )}
                 </span>
               </div>
@@ -1058,10 +1525,12 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
 
           <button
             type="button"
-            onClick={() => setStaffJoined(false)}
+            onClick={() =>
+              updateStaff(activeStaff.id, (st) => ({ ...st, joined: false }))
+            }
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
           >
-            See how Staff joins with Shop Code
+            Preview Staff Join-with-Shop-Code Screen
           </button>
         </div>
       )}
@@ -1076,9 +1545,9 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Owner and Staff Data Lock Live Demo"
+        aria-label="Developer Live Data Lock Sandbox"
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-slate-50 p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-950"
+        className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-slate-50 p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-950"
       >
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
 
@@ -1087,25 +1556,25 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-white">
-                Independent Attendance + Daily Data Lock (Live Demo)
+                Developer Sandbox · {DEMO_SHOP_NAME} (5 Staff)
               </h2>
               <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                Demo Only · Live Data Untouched
+                Developer Only · Hidden from Users
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              No alerts before Data Lock — mismatches and edit locks activate only after Owner locks the day or at 9:00 PM Shop Close Auto-Lock.
+              Select any of the 5 staff below to inspect Shopkeeper vs Staff data, lock Dec 14, test mismatches, send reviews, and resolve.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={handleResetDemo}
-              title="Reset Demo"
+              title="Reset All 5 Staff"
               className="flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Reset</span>
+              <span className="hidden sm:inline">Reset 5 Staff</span>
             </button>
             <button
               type="button"
@@ -1118,24 +1587,120 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </div>
         </div>
 
-        {/* 4-Step How-It-Works Strip */}
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {[
-            ['1', 'Until Data Lock, Owner and Staff record entries independently with no alerts'],
-            ['2', 'Owner / authorized Manager taps Data Lock — or Auto-Lock runs at Shop Close (9 PM)'],
-            ['3', 'Any difference after Lock triggers an instant red mismatch alert & edit lock for Staff'],
-            ['4', 'Staff sends a review or calls Owner — once resolved, alerts clear and account unlocks'],
-          ].map(([num, text]) => (
-            <div
-              key={num}
-              className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-[11px] leading-snug text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
-            >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 font-mono-num text-[10px] font-bold text-white">
-                {num}
-              </span>
-              <span>{text}</span>
+        {/* Developer-Only Real App Role Switcher (Hidden from Regular Users) */}
+        {onSwitchRealAppRole && currentAppRole && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3 py-2 dark:border-indigo-900/70 dark:bg-indigo-950/35">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-indigo-950 dark:text-indigo-100">
+                Developer Switch · Test Real App Role
+              </div>
+              <div className="text-[10px] text-indigo-700/90 dark:text-indigo-300/90">
+                Switch your actual app view between Staff &amp; Shopkeeper (hidden from users)
+              </div>
             </div>
-          ))}
+            <div className="grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-white/90 p-0.5 shadow-xs dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchRealAppRole('staff');
+                  onClose();
+                }}
+                className={`min-h-[34px] rounded-md px-3 py-1 text-[11px] font-bold transition-colors ${
+                  currentAppRole === 'staff'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                Staff App
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchRealAppRole('shopkeeper');
+                  onClose();
+                }}
+                className={`min-h-[34px] rounded-md px-3 py-1 text-[11px] font-bold transition-colors ${
+                  currentAppRole === 'shopkeeper'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                }`}
+              >
+                Shopkeeper App
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 5-Staff Shop Roster Selector Bar */}
+        <div className="mt-3 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+              <Users className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>Shop Staff Roster (5 Employees) — Tap to Switch</span>
+            </span>
+            <span className="font-mono-num text-[10px] font-bold text-slate-500 dark:text-slate-400">
+              {isTodayLocked
+                ? `${lockedStaffCount} Locked · ${staffList.length - lockedStaffCount} Matched`
+                : 'Tap "Lock Today’s Data" to check all 5'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+            {staffList.map((st) => {
+              const stMismatches = mismatchesByStaff[st.id] || [];
+              const stLocked = stMismatches.length > 0;
+              const stDiffPreLock = !isTodayLocked && hasPreLockDifferences(st);
+              const isSelected = st.id === activeStaff.id;
+              const hasReview = stMismatches.some((m) => sentReviewIds[m.id]);
+
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setSelectedStaffId(st.id)}
+                  className={`flex flex-col items-start rounded-xl border p-2 text-left transition-all ${
+                    isSelected
+                      ? stLocked
+                        ? 'border-red-500 bg-red-50/80 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40 dark:ring-red-900/60'
+                        : 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40 dark:ring-indigo-900/60'
+                      : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span className="truncate text-[11px] font-bold text-slate-900 dark:text-white">
+                      {st.name}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded px-1 py-0.5 text-[8px] font-bold ${
+                        stLocked
+                          ? 'bg-red-600 text-white'
+                          : isTodayLocked
+                            ? 'bg-emerald-600 text-white'
+                            : stDiffPreLock
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                      }`}
+                    >
+                      {stLocked
+                        ? `🔒 ${stMismatches.length}`
+                        : isTodayLocked
+                          ? '✓ OK'
+                          : stDiffPreLock
+                            ? 'Diff'
+                            : 'Match'}
+                    </span>
+                  </div>
+                  <span className="mt-0.5 truncate text-[9px] text-slate-500 dark:text-slate-400">
+                    {st.scenarioHint}
+                  </span>
+                  {hasReview && (
+                    <span className="mt-1 rounded bg-amber-100 px-1 py-0.5 text-[8px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                      📩 Review Sent
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Live Sync Activity Ticker */}
@@ -1169,7 +1734,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
             }`}
           >
             <Smartphone className="h-3.5 w-3.5" />
-            <span>Owner&apos;s Phone</span>
+            <span>Shopkeeper&apos;s Phone</span>
             {ownerBadge && mobileView !== 'owner' && (
               <span className="h-2 w-2 rounded-full bg-amber-500" />
             )}
@@ -1190,7 +1755,8 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           >
             <Smartphone className="h-3.5 w-3.5" />
             <span>
-              Staff&apos;s Phone {isStaffSystemLocked ? '(❌)' : ''}
+              {activeStaff.name.split(' ')[0]}&apos;s Phone{' '}
+              {isStaffSystemLocked ? '(🔒)' : ''}
             </span>
             {staffBadge && mobileView !== 'staff' && (
               <span className="h-2 w-2 rounded-full bg-red-500" />
@@ -1198,7 +1764,7 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </button>
         </div>
 
-        {/* Split Dual-Phone Live Simulation */}
+        {/* Dual Phone Simulation */}
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <div className={mobileView === 'owner' ? 'block' : 'hidden md:block'}>
             {ownerPhonePanel}
@@ -1208,10 +1774,10 @@ export const CloudShopDemoModal: React.FC<CloudShopDemoModalProps> = ({
           </div>
         </div>
 
-        {/* Footer CTA */}
+        {/* Footer */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            This complete Data Lock & Mismatch Protection workflow is live in Cloud Shop Sync!
+            Developer Sandbox · 1 Shop + 5 Staff · Live user data untouched.
           </p>
           <div className="flex items-center gap-2">
             <button

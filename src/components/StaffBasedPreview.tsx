@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowUpRight,
-  Bell,
-  BookOpen,
   CalendarDays,
   Camera,
   Check,
@@ -14,9 +12,7 @@ import {
   Clapperboard,
   Clock,
   Copy,
-  Download,
   Eye,
-  FileText,
   ImagePlus,
   IndianRupee,
   Lock,
@@ -165,7 +161,7 @@ interface StaffBasedPreviewProps {
   onToggleTheme: () => void;
   onExitPreview: () => void;
   onOpenShopConnect: () => void;
-  onOpenCloudDemo?: () => void;
+  onOpenDeveloperDemo?: () => void;
   onOpenLoanAccount?: () => void;
   onSaveDefaultLoanEmi?: (amount: number) => void;
   accountsCount: number;
@@ -182,10 +178,9 @@ interface StaffBasedPreviewProps {
   onOpenStoryComposer?: (mode?: StoryMediaType) => void;
   onOpenStoryViewer?: () => void;
   onOpenLegal?: (tab: LegalTab) => void;
-  onOpenSecurity?: () => void;
-  hasEncryptionEnabled?: boolean;
   /** Per-Day Data Lock & Mismatch Integration */
   dataLockBanner?: React.ReactNode;
+  ownerDataLockPanel?: React.ReactNode;
   accountMismatches?: DataMismatchItem[];
   mismatchedDates?: Set<string>;
   lockedDates?: Set<string>;
@@ -240,7 +235,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onDeleteLedgerEntry,
   onUpdateProfile,
   onToggleTheme,
+  onExitPreview,
   onOpenShopConnect,
+  onOpenDeveloperDemo,
   onOpenLoanAccount,
   accountsCount,
   firebaseUserEmail,
@@ -256,9 +253,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onOpenStoryComposer,
   onOpenStoryViewer,
   onOpenLegal,
-  onOpenSecurity,
-  hasEncryptionEnabled = false,
   dataLockBanner,
+  ownerDataLockPanel,
   accountMismatches = [],
   mismatchedDates,
   lockedDates,
@@ -294,6 +290,26 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setConfirmDeleteId(null);
     setLedgerFeedback(null);
   }, [activeTab]);
+
+  const devTapRef = useRef<{ count: number; lastAt: number }>({
+    count: 0,
+    lastAt: 0,
+  });
+
+  const handleDeveloperFooterTap = () => {
+    if (!onOpenDeveloperDemo) return;
+    const now = Date.now();
+    if (now - devTapRef.current.lastAt > 2500) {
+      devTapRef.current.count = 1;
+    } else {
+      devTapRef.current.count += 1;
+    }
+    devTapRef.current.lastAt = now;
+    if (devTapRef.current.count >= 5) {
+      devTapRef.current.count = 0;
+      onOpenDeveloperDemo();
+    }
+  };
 
   const scrollToDutySlide = (index: 0 | 1) => {
     setDutySlide(index);
@@ -760,143 +776,42 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       onTouchCancel={handlePullTouchEnd}
       className="flex min-h-dvh flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
     >
-      {/* Minimal Mobile-Only Top Header (Desktop mode off) */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex h-12 max-w-lg items-center justify-between gap-3 px-4">
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              Attendance
-            </span>
-            <span className="hidden text-xs font-medium text-slate-500 sm:inline dark:text-slate-400">
-              Payroll &amp; Staff Ledger
-            </span>
-          </div>
+      {/* Clean Single-Row Top Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="mx-auto flex h-13 max-w-lg items-center justify-between gap-3 px-4">
+          <span className="font-display shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+            Attendance
+          </span>
 
-          {/* Right: Profile Avatar (Photo + Status), Account Switcher, Quick Create & Theme */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="relative flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-1 py-0.5 dark:border-slate-700 dark:bg-slate-800">
-              <Avatar
-                account={account}
-                index={accountIndex}
-                size="sm"
-                showAddBadge
-                onClick={() => setAvatarMenuOpen((v) => !v)}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setAvatarMenuOpen(false);
-                  if (!canCreateAccount && onOpenEditProfile) {
-                    onOpenEditProfile();
-                  } else {
-                    onOpenAccountList();
-                  }
-                }}
-                title={
-                  canCreateAccount
-                    ? 'Switch or add account / staff'
-                    : 'Edit your profile'
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (!canCreateAccount) {
+                  setActiveTab('profile');
+                } else {
+                  onOpenAccountList();
                 }
-                className="inline-flex min-h-[30px] items-center gap-0.5 rounded-lg px-1 py-1 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200/60 dark:text-slate-100 dark:hover:bg-slate-700/60"
-              >
-                <span className="max-w-[70px] truncate sm:max-w-[115px]">{account.name}</span>
-                {canCreateAccount && (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                )}
-              </button>
-
-              {avatarMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setAvatarMenuOpen(false)}
-                  />
-                  <div
-                    role="menu"
-                    className="absolute top-11 right-0 z-50 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
-                  >
-                    {hasLiveStory && onOpenStoryViewer && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAvatarMenuOpen(false);
-                          onOpenStoryViewer();
-                        }}
-                        className="mb-1 flex min-h-[40px] w-full items-center gap-2.5 rounded-xl bg-pink-50 px-3 py-1.5 text-left text-xs font-semibold text-pink-700 transition-colors hover:bg-pink-100 dark:bg-pink-950/60 dark:text-pink-300"
-                      >
-                        <Eye className="h-4 w-4 shrink-0" />
-                        <span className="flex-1">View Status / Reels</span>
-                        <span className="font-mono-num text-[11px] font-bold">
-                          {liveStoriesCount}
-                        </span>
-                      </button>
-                    )}
-
-                    {onOpenStoryComposer && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarMenuOpen(false);
-                            onOpenStoryComposer('photo');
-                          }}
-                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <ImagePlus className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          <span>Add Photo Status</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarMenuOpen(false);
-                            onOpenStoryComposer('reel');
-                          }}
-                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <Clapperboard className="h-4 w-4 shrink-0 text-pink-600 dark:text-pink-400" />
-                          <span>Add Video / Reel</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarMenuOpen(false);
-                            onOpenStoryComposer('text');
-                          }}
-                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <Type className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                          <span>Add Text Status</span>
-                        </button>
-                      </>
-                    )}
-
-                    {onOpenEditProfile && (
-                      <div className="mt-1 border-t border-slate-100 pt-1 dark:border-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAvatarMenuOpen(false);
-                            onOpenEditProfile();
-                          }}
-                          className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/50"
-                        >
-                          <Camera className="h-4 w-4 shrink-0" />
-                          <span>Change Profile Photo</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </>
+              }}
+              title={canCreateAccount ? 'Switch staff' : 'View profile'}
+              className="touch-manipulation inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+            >
+              <Avatar account={account} index={accountIndex} size="sm" />
+              <span className="max-w-[84px] truncate sm:max-w-[120px]">
+                {account.name}
+              </span>
+              {canCreateAccount && (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               )}
-            </div>
+            </button>
 
             {canCreateAccount && (
               <button
                 type="button"
                 onClick={onOpenCreateAccount}
                 aria-label="Add Staff"
-                title="Add new staff to workplace"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+                title="Add new staff"
+                className="touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
               >
                 <UserPlus className="h-4 w-4" />
               </button>
@@ -906,7 +821,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               {theme === 'dark' ? (
                 <Sun className="h-4 w-4 text-amber-400" />
@@ -964,38 +879,75 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {activeTab === 'duty' && (() => {
           const todayDisabledForStaff =
             isStaffCloud && (isStaffSystemLocked || isTodayLockedForStaff);
+          const todayWeekday = new Date(
+            todayYearNum,
+            todayMonthIdx,
+            todayDayNum
+          ).toLocaleDateString('en-US', { weekday: 'long' });
+          const todayStatusCode = todayRecord?.s || '';
+          const todayStatusText = todayStatusCode
+            ? STATUS_META[todayStatusCode].label
+            : 'Not Marked';
+          const todayStatusColorClass =
+            todayStatusCode === 'P'
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : todayStatusCode === 'A'
+                ? 'text-red-600 dark:text-red-400'
+                : todayStatusCode === 'L'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : todayStatusCode === 'H'
+                    ? 'text-violet-600 dark:text-violet-400'
+                    : 'text-slate-400 dark:text-slate-500';
+          const hasOpeningBalance = Math.round(calculation.openingBalance) !== 0;
+
           const dutyHeroCard = (
-            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex flex-wrap items-baseline justify-between gap-1.5">
-                <div>
-                  <h1 className="font-display text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-white">
-                    Today&apos;s Duty
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+              {/* Header: Date + Semantic Status */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h1 className="font-display text-lg font-bold tracking-tight text-slate-900 sm:text-xl dark:text-white">
+                    Today&apos;s Attendance
                   </h1>
-                  <p className="mt-0.5 font-mono-num text-xs text-slate-500 dark:text-slate-400">
-                    {todayDayNum} {MONTH_NAMES[todayMonthIdx]} {todayYearNum}
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {todayWeekday}, {todayDayNum} {MONTH_NAMES[todayMonthIdx].slice(0, 3)}{' '}
+                    <span className="font-mono-num">{todayYearNum}</span>
                     {prefs.workplace ? ` · ${prefs.workplace}` : ''}
                   </p>
                 </div>
-                <div className="font-mono-num text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                  {todayRecord?.inTime
-                    ? `In: ${todayRecord.inTime}`
-                    : todayRecord?.s
-                      ? `Today: ${STATUS_META[todayRecord.s].label}`
-                      : 'Not marked yet'}
-                  {todayRecord?.outTime ? ` · Out: ${todayRecord.outTime}` : ''}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDateKey(todayKey)}
+                  className={`shrink-0 pt-0.5 text-right text-xs font-semibold transition-opacity hover:opacity-80 ${todayStatusColorClass}`}
+                >
+                  {todayStatusText}
+                </button>
               </div>
 
+              {/* Clean Shift Time Strip (only when punched in or out) */}
+              {(todayRecord?.inTime || todayRecord?.outTime) && (
+                <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/70">
+                  <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                    <Clock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span className="font-mono-num font-semibold text-slate-900 dark:text-white">
+                      {todayRecord.inTime ? `In ${todayRecord.inTime}` : 'Punched'}
+                    </span>
+                  </span>
+                  <span className="font-mono-num font-medium text-slate-500 dark:text-slate-400">
+                    {todayRecord.outTime ? `Out ${todayRecord.outTime}` : 'On duty'}
+                  </span>
+                </div>
+              )}
+
               {todayDisabledForStaff && (
-                <div className="mt-2.5 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300">
+                <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300">
                   {isStaffSystemLocked
-                    ? '🔒 System locked — resolve the ❌ data mismatch above before marking further attendance or advances.'
+                    ? '🔒 System locked — resolve the data mismatch above before marking further entries.'
                     : '🔒 Today is locked — only your employer can edit this record.'}
                 </div>
               )}
 
-              {/* 2x2 Tactile Action Grid */}
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-2.5">
+              {/* Primary Duty Row */}
+              <div className="mt-3.5 grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   disabled={
@@ -1007,14 +959,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     setShowLeaveQuick(false);
                     showToast('Marked Present for today');
                   }}
-                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13.5px] font-semibold text-white transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[50px] sm:text-sm ${
+                  className={`touch-manipulation flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
                     isTodayPresent
-                      ? 'bg-emerald-700 hover:bg-emerald-800'
-                      : 'bg-emerald-600 hover:bg-emerald-700'
+                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'bg-emerald-600 text-white shadow-xs shadow-emerald-600/15 hover:bg-emerald-700'
                   }`}
                 >
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>{isTodayPresent ? 'Marked Present' : 'Mark Present'}</span>
+                  <CheckCircle2 className="h-4.5 w-4.5 shrink-0" />
+                  <span>{isTodayPresent ? 'Present ✓' : 'Mark Present'}</span>
                 </button>
 
                 <button
@@ -1027,16 +979,19 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     onPunchOutToday();
                     showToast('Punch Out time saved');
                   }}
-                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13.5px] font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[50px] sm:text-sm ${
-                    hasPunchedOut
-                      ? 'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
-                      : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
+                  className={`touch-manipulation flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
+                    isTodayPresent && !hasPunchedOut
+                      ? 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
+                      : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <LogOut className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
-                  <span>{hasPunchedOut ? `Out: ${todayRecord?.outTime}` : 'Punch Out'}</span>
+                  <LogOut className="h-4 w-4 shrink-0 opacity-80" />
+                  <span>{hasPunchedOut ? `Out ${todayRecord?.outTime}` : 'Punch Out'}</span>
                 </button>
+              </div>
 
+              {/* Secondary Quick Actions (Calm Structural Surfaces) */}
+              <div className="mt-2 grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   disabled={
@@ -1047,9 +1002,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     setShowLeaveQuick((v) => !v);
                     setShowAdvanceQuick(false);
                   }}
-                  className="flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-200 bg-violet-50/70 px-3 py-2 text-[13.5px] font-semibold text-violet-800 transition-colors hover:bg-violet-100/80 disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[50px] sm:text-sm dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60"
+                  className={`touch-manipulation flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                    showLeaveQuick
+                      ? 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                  }`}
                 >
-                  <Clock className="h-4 w-4 shrink-0" />
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-400" />
                   <span>Half Day / Leave</span>
                 </button>
 
@@ -1064,20 +1023,20 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     setShowAdvanceQuick((v) => !v);
                     setShowLeaveQuick(false);
                   }}
-                  className={`flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13.5px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[50px] sm:text-sm ${
+                  className={`touch-manipulation flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                     showAdvanceQuick
-                      ? 'border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200'
-                      : 'border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100/80 dark:border-rose-900/70 dark:bg-rose-950/35 dark:text-rose-300 dark:hover:bg-rose-950/60'
+                      ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <IndianRupee className="h-4 w-4 shrink-0" />
-                  <span>Advance (₹)</span>
+                  <IndianRupee className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+                  <span>Add Advance</span>
                 </button>
               </div>
 
               {/* Inline Half Day / Leave Selector */}
               {showLeaveQuick && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => {
@@ -1085,7 +1044,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       setShowLeaveQuick(false);
                       showToast('Half Day saved for today');
                     }}
-                    className="min-h-[40px] flex-1 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
+                    className="touch-manipulation min-h-[42px] rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
                   >
                     Half Day
                   </button>
@@ -1096,7 +1055,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       setShowLeaveQuick(false);
                       showToast('Leave saved for today');
                     }}
-                    className="min-h-[40px] flex-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                    className="touch-manipulation min-h-[42px] rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
                   >
                     Leave
                   </button>
@@ -1107,7 +1066,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       setShowLeaveQuick(false);
                       showToast('Absent saved for today');
                     }}
-                    className="min-h-[40px] flex-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200"
+                    className="touch-manipulation min-h-[42px] rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200"
                   >
                     Absent
                   </button>
@@ -1128,7 +1087,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                           key={amt}
                           type="button"
                           onClick={() => setTodayAdvAmt(String(amt))}
-                          className="rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1 font-mono-num text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300"
+                          className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono-num text-xs font-semibold text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-rose-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
                         >
                           +₹{amt}
                         </button>
@@ -1138,7 +1097,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       type="button"
                       onClick={() => setShowAdvanceQuick(false)}
                       aria-label="Close"
-                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -1149,15 +1108,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       type="text"
                       value={todayAdvFrom}
                       onChange={(e) => setTodayAdvFrom(e.target.value)}
-                      placeholder="Received from (e.g. Manager)"
-                      className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      placeholder="Received from"
+                      className="min-h-[42px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <input
                       type="text"
                       value={todayAdvReason}
                       onChange={(e) => setTodayAdvReason(e.target.value)}
-                      placeholder="Reason (e.g. Rent, Travel)"
-                      className="min-h-[40px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      placeholder="Reason / Note"
+                      className="min-h-[42px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   </div>
 
@@ -1168,12 +1127,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       autoComplete="off"
                       value={todayAdvAmt}
                       onChange={(e) => setTodayAdvAmt(e.target.value)}
-                      placeholder="Advance Amount ₹"
-                      className="min-h-[42px] flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      placeholder="Advance Amount (₹)"
+                      className="min-h-[44px] flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                     <button
                       type="submit"
-                      className="touch-manipulation min-h-[42px] shrink-0 rounded-xl bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-700 active:scale-[0.98]"
+                      className="touch-manipulation min-h-[44px] shrink-0 rounded-xl bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-700 active:scale-[0.98]"
                     >
                       Save
                     </button>
@@ -1184,134 +1143,182 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           );
 
           const earningsCard = (
-            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    <span>Monthly Earnings ·</span>
-                    <button
-                      type="button"
-                      onClick={() => openJumpPicker('month')}
-                      className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:bg-slate-800 dark:text-indigo-300"
-                    >
-                      {MONTH_NAMES[monthIndex].slice(0, 3)} ▾
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openJumpPicker('year')}
-                      className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono-num text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      {year} ▾
-                    </button>
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {MONTH_NAMES[monthIndex]} <span className="font-mono-num">{year}</span>
                   </div>
                   <div
-                    className={`mt-0.5 font-mono-num text-[30px] leading-tight font-bold tracking-tight sm:text-3xl ${
+                    className={`mt-1 font-mono-num text-[32px] leading-none font-bold tracking-tight ${
                       calculation.netBalance < 0
                         ? 'text-red-600 dark:text-red-400'
-                        : 'text-indigo-600 dark:text-indigo-400'
+                        : 'text-slate-900 dark:text-white'
                     }`}
                   >
                     {formatRs(calculation.netBalance)}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    {calculation.salary > 0
-                      ? `Net payable (up to ${formatDisplayDate(upToDate)}) · ${formatRs(calculation.perDayRate)}/day`
-                      : 'Set monthly salary to view complete breakdown'}
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    {calculation.salary > 0 ? (
+                      <>
+                        {calculation.todayExcludedUnmarked ? (
+                          <span>Net payable (excl. unmarked today)</span>
+                        ) : (
+                          <>
+                            Net payable up to{' '}
+                            <span className="font-mono-num">
+                              {formatDisplayDate(upToDate)}
+                            </span>
+                          </>
+                        )}{' '}
+                        ·{' '}
+                        <span className="font-mono-num">
+                          {formatRs(calculation.perDayRate)}/day
+                        </span>
+                        {hasOpeningBalance && (
+                          <span>
+                            {' '}
+                            ·{' '}
+                            {calculation.openingBalance > 0
+                              ? `+${formatRs(calculation.openingBalance)} opening`
+                              : `${formatRs(calculation.openingBalance)} opening`}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      'Set monthly salary in Salary tab'
+                    )}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveTab('salary')}
-                  className="min-h-[32px] shrink-0 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                  className="touch-manipulation inline-flex min-h-[36px] shrink-0 items-center gap-0.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
                 >
-                  Full Breakdown →
+                  <span>Salary</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200 border-t border-slate-100 pt-2.5 text-center sm:mt-4 sm:pt-3 dark:divide-slate-800 dark:border-slate-800">
-                <div>
+              {/* Clean 3-Column Summary Strip */}
+              <div className="mt-4 grid grid-cols-3 gap-1 border-t border-slate-100 pt-3 text-center dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => scrollToDutySlide(1)}
+                  className="touch-manipulation rounded-xl py-1.5 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:hover:bg-slate-800/70"
+                >
                   <div className="font-mono-num text-lg font-bold text-emerald-600 dark:text-emerald-400">
                     {calculation.counts.P}
                     {calculation.counts.O > 0 ? `+${calculation.counts.O}` : ''}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {calculation.counts.O > 0 ? 'Present + Off' : 'Present'}
                   </div>
-                </div>
-                <div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => scrollToDutySlide(1)}
+                  className="touch-manipulation rounded-xl py-1.5 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:hover:bg-slate-800/70"
+                >
                   <div className="font-mono-num text-lg font-bold text-amber-600 dark:text-amber-400">
                     {calculation.counts.H + calculation.counts.L + calculation.counts.A}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     Absent / Leave
                   </div>
-                </div>
-                <div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    pendingLedgerFilterRef.current = 'adv';
+                    setActiveTab('ledger');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="touch-manipulation rounded-xl py-1.5 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:hover:bg-slate-800/70"
+                >
                   <div className="font-mono-num text-lg font-bold text-rose-600 dark:text-rose-400">
                     {formatRs(calculation.totalAdvance)}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     Advance
                   </div>
-                </div>
-              </div>
-
-              <div className="mt-3 sm:mt-4">
-                <button
-                  type="button"
-                  onClick={() => setShareOpen(true)}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[13px] font-semibold text-emerald-800 hover:bg-emerald-100 sm:min-h-[46px] dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
-                >
-                  <Share2 className="h-4 w-4 shrink-0" />
-                  <span>Share Salary Statement</span>
                 </button>
               </div>
             </section>
           );
 
           const calendarCard = (
-            <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   aria-label="Previous month"
                   onClick={onPrevMonth}
-                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 sm:h-10 sm:w-10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                  <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
+                  <ChevronLeft className="h-4.5 w-4.5" />
                 </button>
 
                 <div className="text-center">
-                  <div className="flex items-center justify-center gap-1">
+                  <div className="flex items-center justify-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => openJumpPicker('month')}
-                      className="inline-flex items-center gap-0.5 rounded-lg bg-indigo-50/80 px-2 py-0.5 text-sm font-bold text-indigo-700 transition-colors hover:bg-indigo-100 sm:text-base dark:bg-indigo-950/60 dark:text-indigo-300"
+                      className="font-display inline-flex items-center gap-0.5 text-base font-bold text-slate-900 transition-colors hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
                     >
                       <span>{MONTH_NAMES[monthIndex]}</span>
-                      <span className="text-[10px] opacity-75">▾</span>
+                      <span className="text-[11px] opacity-60">▾</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => openJumpPicker('year')}
-                      className="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 px-2 py-0.5 font-mono-num text-sm font-bold text-slate-800 transition-colors hover:bg-slate-200 sm:text-base dark:bg-slate-800 dark:text-slate-100"
+                      className="font-mono-num inline-flex items-center gap-0.5 text-base font-bold text-slate-700 transition-colors hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-400"
                     >
                       <span>{year}</span>
-                      <span className="text-[10px] opacity-75">▾</span>
+                      <span className="text-[11px] opacity-60">▾</span>
                     </button>
                     {onResetToCurrentMonth &&
                       (year !== todayYearNum || monthIndex !== todayMonthIdx) && (
                         <button
                           type="button"
                           onClick={onResetToCurrentMonth}
-                          className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:text-emerald-300"
+                          className="ml-1 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                         >
                           Today
                         </button>
                       )}
                   </div>
-                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-                    Tap any date to mark attendance or record advance
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
+                      {calculation.counts.P} Present
+                    </span>
+                    {calculation.counts.A > 0 && (
+                      <>
+                        {' · '}
+                        <span className="font-mono-num font-semibold text-red-600 dark:text-red-400">
+                          {calculation.counts.A} Absent
+                        </span>
+                      </>
+                    )}
+                    {calculation.counts.L > 0 && (
+                      <>
+                        {' · '}
+                        <span className="font-mono-num font-semibold text-amber-600 dark:text-amber-400">
+                          {calculation.counts.L} Leave
+                        </span>
+                      </>
+                    )}
+                    {calculation.counts.H > 0 && (
+                      <>
+                        {' · '}
+                        <span className="font-mono-num font-semibold text-violet-600 dark:text-violet-400">
+                          {calculation.counts.H} Half
+                        </span>
+                      </>
+                    )}
+                    {' · '}Tap any date to edit
                   </p>
                 </div>
 
@@ -1319,17 +1326,17 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   type="button"
                   aria-label="Next month"
                   onClick={onNextMonth}
-                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 sm:h-10 sm:w-10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                  <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
+                  <ChevronRight className="h-4.5 w-4.5" />
                 </button>
               </div>
 
-              <div className="mt-2 grid grid-cols-7 gap-1 sm:mt-4 sm:gap-2">
+              <div className="mt-3 grid grid-cols-7 gap-1.5 sm:gap-2">
                 {WEEKDAYS.map((w, i) => (
                   <div
                     key={w}
-                    className={`py-0.5 text-center text-[11px] font-semibold sm:py-1 sm:text-xs ${
+                    className={`py-1 text-center text-[11px] font-semibold ${
                       i === 0
                         ? 'text-red-600 dark:text-red-400'
                         : 'text-slate-500 dark:text-slate-400'
@@ -1340,9 +1347,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 ))}
               </div>
 
-              <div className="mt-1 grid grid-cols-7 gap-1 sm:gap-2">
+              <div className="mt-1 grid grid-cols-7 gap-1.5 sm:gap-2">
                 {calendarCells.map((cell, idx) => {
-                  if (!cell) return <div key={`e-${idx}`} className="h-[42px] sm:h-auto sm:aspect-square" />;
+                  if (!cell) return <div key={`e-${idx}`} className="h-[46px] sm:h-auto sm:aspect-square" />;
                   const hasOfficial = Boolean(account.days[cell.key]?.s);
                   const selfStatus = account.selfDays?.[cell.key]?.s || '';
                   const status: AttendanceStatus = hasOfficial
@@ -1357,7 +1364,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     ? 'bg-red-50 border-2 border-red-600 text-red-900 hover:bg-red-100 dark:bg-red-950/60 dark:border-red-500 dark:text-red-100'
                     : status
                       ? TILE_STYLES[status]
-                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-100';
+                      : 'bg-slate-50/80 border-slate-200/80 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/60 dark:border-slate-700/80 dark:text-slate-100';
 
                   return (
                     <button
@@ -1365,11 +1372,11 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       type="button"
                       title={
                         isMismatched
-                          ? '❌ Data mismatch — tap to send review request'
+                          ? 'Data mismatch — tap to send review request'
                           : holiday || undefined
                       }
                       onClick={() => setSelectedDateKey(cell.key)}
-                      className={`relative flex h-[42px] flex-col items-center justify-center rounded-lg border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[48px] sm:rounded-xl sm:p-1 ${styleClass} ${
+                      className={`touch-manipulation relative flex h-[46px] flex-col items-center justify-center rounded-xl border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[48px] sm:p-1 ${styleClass} ${
                         isToday
                           ? 'ring-2 ring-indigo-600 ring-offset-1 ring-offset-white sm:ring-offset-2 dark:ring-indigo-400 dark:ring-offset-slate-900'
                           : ''
@@ -1385,7 +1392,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       )}
                       {!isMismatched && hasMoney && (
                         <span
-                          className={`absolute top-0.5 right-0.5 font-mono-num text-[9px] font-bold sm:right-1 sm:text-[10px] ${
+                          className={`absolute top-0.5 right-1 font-mono-num text-[9px] font-bold sm:text-[10px] ${
                             status && status !== 'O'
                               ? 'text-white/95'
                               : 'text-indigo-600 dark:text-indigo-400'
@@ -1397,7 +1404,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       <span className="font-mono-num text-xs font-semibold leading-none sm:text-sm">
                         {cell.day}
                       </span>
-                      <span className="mt-0.5 text-[9.5px] font-bold leading-none sm:mt-1 sm:text-[10.5px]">
+                      <span className="mt-1 text-[9.5px] font-bold leading-none sm:text-[10.5px]">
                         {isMismatched ? '❌' : status === 'O' ? 'OFF' : status || '·'}
                       </span>
                     </button>
@@ -1406,64 +1413,39 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               </div>
 
               {/* Clean Legend */}
-              <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 sm:mt-4 sm:gap-x-4 sm:text-xs dark:text-slate-400">
-                <span>P = Present</span>
-                <span>·</span>
-                <span>H = Half</span>
-                <span>·</span>
-                <span>L = Leave</span>
-                <span>·</span>
-                <span>A = Absent</span>
-                <span>·</span>
-                <span>OFF = Holiday (Paid)</span>
-                <span>·</span>
-                <span>₹ = Advance</span>
-              </div>
-            </section>
-          );
-
-          const shopConnectCard = (
-            <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <h3 className="text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
-                    Connect Workplace / Shop (Optional)
-                  </h3>
-                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
-                    Join with a Shop Code, or track attendance &amp; payroll independently.
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={onOpenShopConnect}
-                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 sm:min-h-[40px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                  >
-                    <Store className="h-3.5 w-3.5" />
-                    <span>Shop Code</span>
-                  </button>
-                </div>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <span>P Present</span>
+                <span aria-hidden="true">·</span>
+                <span>H Half</span>
+                <span aria-hidden="true">·</span>
+                <span>L Leave</span>
+                <span aria-hidden="true">·</span>
+                <span>A Absent</span>
+                <span aria-hidden="true">·</span>
+                <span>OFF Holiday</span>
+                <span aria-hidden="true">·</span>
+                <span>₹ Cash</span>
               </div>
             </section>
           );
 
           return (
             <div>
-              {/* 2-Segment Slide Switcher (Mobile-only layout, Desktop mode off) */}
+              {/* 2-Segment Slide Switcher */}
               <div
                 role="tablist"
                 aria-label="Switch attendance view"
-                className="mb-2 grid grid-cols-2 rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 dark:border-slate-800 dark:bg-slate-900"
+                className="mb-3 grid grid-cols-2 rounded-xl border border-slate-200/90 bg-slate-100/90 p-1 dark:border-slate-800 dark:bg-slate-900"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={dutySlide === 0}
                   onClick={() => scrollToDutySlide(0)}
-                  className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-all ${
+                  className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                     dutySlide === 0
-                      ? 'bg-white text-indigo-700 shadow-xs dark:bg-slate-800 dark:text-indigo-300'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                   }`}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
@@ -1474,10 +1456,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   role="tab"
                   aria-selected={dutySlide === 1}
                   onClick={() => scrollToDutySlide(1)}
-                  className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition-all ${
+                  className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                     dutySlide === 1
-                      ? 'bg-white text-indigo-700 shadow-xs dark:bg-slate-800 dark:text-indigo-300'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                   }`}
                 >
                   <CalendarDays className="h-3.5 w-3.5 shrink-0" />
@@ -1491,19 +1473,18 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 onScroll={handlePagerScroll}
                 className="-mx-4 flex items-start snap-x snap-mandatory overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
-                {/* Slide 0 (Default): Today's Duty + Earnings */}
+                {/* Slide 0 (Default): Today's Attendance + Monthly Overview */}
                 <div className="w-full shrink-0 snap-start snap-always px-4">
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     {dutyHeroCard}
                     {earningsCard}
                   </div>
                 </div>
 
-                {/* Slide 1 (Left Swipe): Calendar + Optional Shop Connect */}
+                {/* Slide 1 (Left Swipe): Full Monthly Calendar */}
                 <div className="w-full shrink-0 snap-start snap-always px-4">
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     {calendarCard}
-                    {shopConnectCard}
                   </div>
                 </div>
               </div>
@@ -2209,138 +2190,108 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {activeTab === 'profile' && (() => {
           const isPersonalStaff = userType === 'staff' || cloudRole === 'staff';
           const roleText = isPersonalStaff
-            ? 'Personal Staff'
+            ? 'Staff Account'
             : activeShopName
-              ? `${activeShopName} · ${accountsCount} Team`
-              : `Employer · ${accountsCount} Team`;
+              ? `Shopkeeper · ${activeShopName} · ${accountsCount} Staff`
+              : `Shopkeeper · ${accountsCount} Staff`;
           const metaParts = [
             roleText,
             prefs.workplace.trim() && isPersonalStaff ? prefs.workplace.trim() : '',
             account.ph ? account.ph : '',
           ].filter(Boolean);
+          const saveProfileInline = () => {
+            const patch: { name?: string; ph?: string } = {};
+            const trimmedName = nameInput.trim();
+            const trimmedPhone = phoneInput.trim();
+            if (trimmedName && trimmedName !== account.name) {
+              patch.name = trimmedName;
+            }
+            if (trimmedPhone !== (account.ph || '')) {
+              patch.ph = trimmedPhone;
+            }
+            if (Object.keys(patch).length > 0) {
+              onUpdateProfile(patch);
+            }
+            setProfileEditOpen(false);
+            showToast('Profile updated');
+          };
 
           return (
-            <div className="mx-auto w-full max-w-2xl space-y-4">
-              {/* 1. Unified Identity Hero Card */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-                <div className="flex items-center gap-3.5">
-                  <Avatar
-                    account={account}
-                    index={accountIndex}
-                    size="lg"
-                    showAddBadge
-                    onClick={() => {
-                      if (hasLiveStory && onOpenStoryViewer) {
-                        onOpenStoryViewer();
-                      } else if (onOpenEditProfile) {
-                        onOpenEditProfile();
-                      }
-                    }}
-                  />
+            <div className="mx-auto w-full max-w-xl space-y-4">
+              {/* 1. Clean Identity Hero Card */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center gap-4">
+                  <div className="relative shrink-0">
+                    <Avatar
+                      account={account}
+                      index={accountIndex}
+                      size="lg"
+                      onClick={() => {
+                        if (onOpenEditProfile) onOpenEditProfile();
+                        else setProfileEditOpen((v) => !v);
+                      }}
+                    />
+                    {onOpenEditProfile && (
+                      <button
+                        type="button"
+                        onClick={onOpenEditProfile}
+                        aria-label="Change profile photo"
+                        className="touch-manipulation absolute -right-1 -bottom-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-slate-900 text-white shadow-xs transition-transform active:scale-95 dark:border-slate-900 dark:bg-indigo-500"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
                   <div className="min-w-0 flex-1">
-                    <h1 className="font-display truncate text-lg font-bold tracking-tight text-slate-900 sm:text-xl dark:text-white">
+                    <h1 className="font-display truncate text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                       {account.name}
                     </h1>
                     <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                       {metaParts.join(' · ')}
                     </p>
                     {firebaseUserEmail && (
-                      <p className="mt-0.5 truncate text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                      <p className="mt-1 truncate text-xs font-medium text-indigo-600 dark:text-indigo-400">
                         {firebaseUserEmail}
                       </p>
                     )}
                   </div>
                 </div>
 
-                {/* Primary Profile Actions */}
-                <div className="mt-4 flex flex-wrap items-center gap-2">
+                {/* Focused Primary Action Row */}
+                <div className="mt-4 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setProfileEditOpen((v) => !v)}
-                    className={`touch-manipulation inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+                    className={`touch-manipulation inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
                       profileEditOpen
                         ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                         : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
                     }`}
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    <span>{profileEditOpen ? 'Done Editing' : 'Edit Profile'}</span>
+                    <span>{profileEditOpen ? 'Close' : 'Edit Profile'}</span>
                   </button>
-
-                  {onOpenEditProfile && (
+                  {!isPersonalStaff && canCreateAccount && (
                     <button
                       type="button"
-                      onClick={onOpenEditProfile}
-                      className="touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                      onClick={onOpenCreateAccount}
+                      className="touch-manipulation inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 active:scale-[0.98]"
                     >
-                      <Camera className="h-3.5 w-3.5" />
-                      <span>Photo</span>
-                    </button>
-                  )}
-
-                  {onOpenStoryComposer && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        hasLiveStory && onOpenStoryViewer
-                          ? onOpenStoryViewer()
-                          : onOpenStoryComposer('photo')
-                      }
-                      className={`touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
-                        hasLiveStory
-                          ? 'bg-pink-600 text-white hover:bg-pink-700'
-                          : 'bg-indigo-600 text-white hover:bg-indigo-700'
-                      }`}
-                    >
-                      {hasLiveStory ? (
-                        <>
-                          <Eye className="h-3.5 w-3.5" />
-                          <span>Status ({liveStoriesCount})</span>
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Status</span>
-                        </>
-                      )}
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>Add Staff</span>
                     </button>
                   )}
                 </div>
 
-                {/* Employer Quick Controls (only shown for Employer accounts) */}
-                {!isPersonalStaff && (
-                  <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                    <button
-                      type="button"
-                      onClick={onOpenAccountList}
-                      className="touch-manipulation inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      <span>
-                        Team / Shops{shopsCount > 1 ? ` (${shopsCount})` : ''}
-                      </span>
-                    </button>
-                    {canCreateAccount && (
-                      <button
-                        type="button"
-                        onClick={onOpenCreateAccount}
-                        className="touch-manipulation inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        <span>Add Staff</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Collapsible Inline Profile Editor (hidden by default to keep page clean) */}
+                {/* Collapsible Inline Profile Editor */}
                 {profileEditOpen && (
-                  <div className="mt-3.5 space-y-3 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div className="min-w-0">
                         <label
                           htmlFor="profile-name-input"
-                          className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400"
                         >
                           Full Name
                         </label>
@@ -2349,22 +2300,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                           type="text"
                           value={nameInput}
                           onChange={(e) => setNameInput(e.target.value)}
-                          onBlur={() => {
-                            const trimmed = nameInput.trim();
-                            if (trimmed && trimmed !== account.name) {
-                              onUpdateProfile({ name: trimmed });
-                              showToast('Name saved');
-                            }
-                          }}
-                          className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                       </div>
                       <div className="min-w-0">
                         <label
                           htmlFor="profile-workplace-input"
-                          className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400"
                         >
-                          Workplace / Company
+                          {isPersonalStaff ? 'Workplace / Company' : 'Shop / Business Name'}
                         </label>
                         <input
                           id="profile-workplace-input"
@@ -2374,14 +2318,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                             setPrefs((p) => ({ ...p, workplace: e.target.value }))
                           }
                           placeholder="e.g. Balaji Store"
-                          className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         />
                       </div>
                     </div>
+
                     <div>
                       <label
                         htmlFor="profile-phone-input"
-                        className="block text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                        className="block text-xs font-medium text-slate-600 dark:text-slate-400"
                       >
                         Mobile Number
                       </label>
@@ -2392,127 +2337,96 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         maxLength={14}
                         value={phoneInput}
                         onChange={(e) => setPhoneInput(e.target.value)}
-                        onBlur={() => {
-                          if (phoneInput.trim() !== (account.ph || '')) {
-                            onUpdateProfile({ ph: phoneInput.trim() });
-                            showToast('Mobile number saved');
-                          }
-                        }}
                         placeholder="10-digit mobile number"
-                        className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      {onOpenEditProfile ? (
+                        <button
+                          type="button"
+                          onClick={onOpenEditProfile}
+                          className="touch-manipulation inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
+                        >
+                          <Camera className="h-4 w-4" />
+                          <span>Change Photo</span>
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={saveProfileInline}
+                        className="touch-manipulation inline-flex min-h-[44px] items-center justify-center rounded-xl bg-indigo-600 px-5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 active:scale-[0.98]"
+                      >
+                        Save Changes
+                      </button>
                     </div>
                   </div>
                 )}
-
-                {/* Subtle Account Type Switcher (only when eligible in solo local mode) */}
-                {!cloudRole &&
-                  onChangeUserType &&
-                  (isPersonalStaff || (accountsCount <= 1 && shopsCount <= 1)) && (
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs dark:border-slate-800">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        {isPersonalStaff
-                          ? 'Managing a shop or team?'
-                          : 'Using only for yourself?'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onChangeUserType(isPersonalStaff ? 'shopkeeper' : 'staff')
-                        }
-                        className="shrink-0 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                      >
-                        {isPersonalStaff ? 'Switch to Employer' : 'Switch to Staff'}
-                      </button>
-                    </div>
-                  )}
               </section>
 
-              {/* 2. Workspace, Sync & Security */}
+              {/* 1.5 Owner / Authorized Manager Live Data Lock & Mismatch Panel */}
+              {!isPersonalStaff && ownerDataLockPanel && (
+                <div>{ownerDataLockPanel}</div>
+              )}
+
+              {/* 2. Shopkeeper / Account & Sync */}
               <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                <div className="px-4 pt-3.5 pb-1.5">
-                  <h2 className="font-display text-xs font-bold text-slate-500 dark:text-slate-400">
-                    Workspace &amp; Sync
+                <div className="px-4 pt-3.5 pb-1">
+                  <h2 className="font-display text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {isPersonalStaff ? 'Account & Shop Sync' : 'Shopkeeper Controls'}
                   </h2>
                 </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {!isPersonalStaff && (
+                    <button
+                      type="button"
+                      onClick={onOpenAccountList}
+                      className="touch-manipulation flex min-h-[60px] w-full items-center gap-3.5 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                        <Users className="h-4.5 w-4.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                          Manage Staff &amp; Shops
+                        </span>
+                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                          Switch employee or branch
+                        </span>
+                      </span>
+                      <span className="font-mono-num shrink-0 text-xs font-semibold text-slate-400 dark:text-slate-500">
+                        {accountsCount}
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={onOpenShopConnect}
-                    className="touch-manipulation flex min-h-[58px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                    className="touch-manipulation flex min-h-[60px] w-full items-center gap-3.5 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
-                      <Store className="h-4.5 w-4.5" />
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+                      <ShieldCheck className="h-4.5 w-4.5" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                        {firebaseUserEmail ? 'Cloud Shop & Team' : 'Google Sign-In & Shop Sync'}
+                        {isPersonalStaff
+                          ? firebaseUserEmail
+                            ? 'Shop Sync & Code'
+                            : 'Join Shop (Staff Sync)'
+                          : ownerDataLockPanel
+                            ? 'Shop Code & Authorised Managers'
+                            : 'Shop Sync & Data Lock'}
                       </span>
                       <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                        {firebaseUserEmail
-                          ? 'Manage branches, team members & sync'
-                          : 'Back up to cloud or join via Shop Code'}
-                      </span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                  </button>
-
-                  {onOpenSecurity && (
-                    <button
-                      type="button"
-                      onClick={onOpenSecurity}
-                      className="touch-manipulation flex min-h-[58px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400">
-                        <Lock className="h-4.5 w-4.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          App Lock &amp; Encryption
-                        </span>
-                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          {hasEncryptionEnabled
-                            ? 'End-to-end passcode lock enabled'
-                            : 'Protect your payroll data with a passcode'}
-                        </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setShareOpen(true)}
-                    className="touch-manipulation flex min-h-[58px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      <Share2 className="h-4.5 w-4.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                        Export Monthly Statement
-                      </span>
-                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                        Download PDF or share via WhatsApp
-                      </span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setInstallShareOpen(true)}
-                    className="touch-manipulation flex min-h-[58px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      <Download className="h-4.5 w-4.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                        Install &amp; Share App
-                      </span>
-                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                        Add to home screen or invite colleagues
+                        {isPersonalStaff
+                          ? 'Link your account with shopkeeper via Shop Code'
+                          : 'Auto-lock staff on data mismatch & manage team'}
                       </span>
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
@@ -2520,178 +2434,43 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
               </section>
 
-              {/* 3. Preferences */}
-              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                <div className="px-4 pt-3.5 pb-1.5">
-                  <h2 className="font-display text-xs font-bold text-slate-500 dark:text-slate-400">
-                    Preferences
-                  </h2>
-                </div>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  <div className="flex min-h-[58px] items-center justify-between gap-3 px-4 py-2.5">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
-                        <Bell className="h-4.5 w-4.5" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          Daily Reminder
-                        </div>
-                        <div className="truncate text-xs text-slate-500 dark:text-slate-400">
-                          {prefs.reminderEnabled
-                            ? `Active at ${prefs.reminderTime}`
-                            : 'Off'}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      {prefs.reminderEnabled && (
-                        <input
-                          type="time"
-                          aria-label="Reminder time"
-                          value={prefs.reminderTime}
-                          onChange={(e) =>
-                            setPrefs((p) => ({ ...p, reminderTime: e.target.value }))
-                          }
-                          className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono-num text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                        />
-                      )}
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={prefs.reminderEnabled}
-                        aria-label="Toggle daily reminder"
-                        onClick={() => {
-                          const nextEnabled = !prefs.reminderEnabled;
-                          setPrefs((p) => ({ ...p, reminderEnabled: nextEnabled }));
-                          showToast(
-                            nextEnabled
-                              ? `Daily reminder set for ${prefs.reminderTime}`
-                              : 'Daily reminder turned off'
-                          );
-                        }}
-                        className={`touch-manipulation relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                          prefs.reminderEnabled
-                            ? 'bg-indigo-600'
-                            : 'bg-slate-200 dark:bg-slate-700'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                            prefs.reminderEnabled ? 'translate-x-6' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={onToggleTheme}
-                    className="touch-manipulation flex min-h-[58px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-amber-400">
-                      {theme === 'dark' ? (
-                        <Sun className="h-4.5 w-4.5" />
-                      ) : (
-                        <Moon className="h-4.5 w-4.5" />
-                      )}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                        Appearance
-                      </span>
-                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                        {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                      Switch
-                    </span>
-                  </button>
-                </div>
-              </section>
-
-              {/* 4. Legal, Privacy & Developer Support */}
+              {/* 3. Support & Privacy (Clean 2-row card) */}
               {onOpenLegal && (
                 <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                  <div className="px-4 pt-3.5 pb-1.5">
-                    <h2 className="font-display text-xs font-bold text-slate-500 dark:text-slate-400">
-                      Legal &amp; Support
-                    </h2>
-                  </div>
                   <div className="divide-y divide-slate-100 dark:divide-slate-800">
                     <button
                       type="button"
-                      onClick={() => onOpenLegal('privacy')}
-                      className="touch-manipulation flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
-                        <ShieldCheck className="h-4.5 w-4.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          Privacy Policy
-                        </span>
-                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          Data protection, storage &amp; deletion rights
-                        </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenLegal('terms')}
-                      className="touch-manipulation flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        <FileText className="h-4.5 w-4.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          Terms of Use
-                        </span>
-                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          Usage terms &amp; payroll verification guide
-                        </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenLegal('about')}
-                      className="touch-manipulation flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        <BookOpen className="h-4.5 w-4.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          About &amp; Salary Guide
-                        </span>
-                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          How attendance &amp; salary rules are calculated
-                        </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => onOpenLegal('contact')}
-                      className="touch-manipulation flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                      className="touch-manipulation flex min-h-[58px] w-full items-center gap-3.5 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
                     >
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
                         <Mail className="h-4.5 w-4.5" />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          Developer Contact &amp; Support
+                          Developer Contact
                         </span>
                         <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          Email developer, report a bug or share feedback
+                          Help, bug reports &amp; feedback
+                        </span>
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenLegal('privacy')}
+                      className="touch-manipulation flex min-h-[58px] w-full items-center gap-3.5 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                        <ShieldCheck className="h-4.5 w-4.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                          Privacy &amp; Terms
+                        </span>
+                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                          Data protection &amp; terms of use
                         </span>
                       </span>
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
@@ -2700,9 +2479,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </section>
               )}
 
-              {/* Quiet Attribution Footer */}
-              <footer className="px-2 pt-1 pb-2 text-center text-[11px] text-slate-400 dark:text-slate-500">
-                <p>Attendance &amp; Payroll Ledger · Developed by Prince Orviel</p>
+              {/* Quiet Attribution Footer (Hidden 5-tap Developer Sandbox trigger) */}
+              <footer className="px-2 pt-0.5 pb-2 text-center text-[11px] text-slate-400 dark:text-slate-500">
+                <button
+                  type="button"
+                  onClick={handleDeveloperFooterTap}
+                  className="select-none bg-transparent p-1 text-inherit focus:outline-none"
+                >
+                  Developed by Prince Orviel
+                </button>
               </footer>
             </div>
           );

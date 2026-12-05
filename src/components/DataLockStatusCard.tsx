@@ -1,9 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Lock,
+  Mail,
+  MessageCircle,
   Phone,
   Send,
   ShieldAlert,
@@ -12,7 +17,9 @@ import {
 } from 'lucide-react';
 import {
   Account,
+  AttendanceStatus,
   DataMismatchItem,
+  MoneyEntry,
   ShopDoc,
   ShopRequestDoc,
   ShopRole,
@@ -24,7 +31,78 @@ import {
   isDateExplicitlyLocked,
   isDateLockedForShop,
 } from '../utils/dataLock';
-import { formatDisplayDate } from '../utils/hazri';
+import { STATUS_META, formatDisplayDate, formatRs } from '../utils/hazri';
+
+interface ComparisonRow {
+  label: string;
+  ownerDisplay: string;
+  staffDisplay: string;
+  isSame: boolean;
+  hasAnyData: boolean;
+}
+
+function sumMoneyForDate(
+  list: MoneyEntry[] | undefined,
+  dateKey: string,
+  type: 'adv' | 'pay'
+): number {
+  if (!Array.isArray(list)) return 0;
+  return list.reduce(
+    (sum, m) => (m.d === dateKey && m.t === type ? sum + (Number(m.a) || 0) : sum),
+    0
+  );
+}
+
+function formatAttStatus(s: AttendanceStatus | undefined): string {
+  if (!s) return 'Unmarked';
+  return STATUS_META[s]?.label || s;
+}
+
+function buildComparisonRows(account: Account, dateKey: string): ComparisonRow[] {
+  const ymKey = dateKey.slice(0, 7);
+  const ownerAtt = account.days?.[dateKey]?.s || '';
+  const staffAtt = account.selfDays?.[dateKey]?.s || '';
+  const ownerAdv = sumMoneyForDate(account.money, dateKey, 'adv');
+  const staffAdv = sumMoneyForDate(account.selfMoney, dateKey, 'adv');
+  const ownerPay = sumMoneyForDate(account.money, dateKey, 'pay');
+  const staffPay = sumMoneyForDate(account.selfMoney, dateKey, 'pay');
+  const ownerSal = Number(account.sal?.[ymKey] || 0);
+  const staffSal =
+    account.selfSal && ymKey in account.selfSal
+      ? Number(account.selfSal[ymKey] || 0)
+      : ownerSal;
+
+  return [
+    {
+      label: `Attendance (${formatDisplayDate(dateKey)})`,
+      ownerDisplay: formatAttStatus(ownerAtt),
+      staffDisplay: formatAttStatus(staffAtt),
+      isSame: ownerAtt === staffAtt,
+      hasAnyData: Boolean(ownerAtt || staffAtt),
+    },
+    {
+      label: 'Advance',
+      ownerDisplay: formatRs(ownerAdv),
+      staffDisplay: formatRs(staffAdv),
+      isSame: ownerAdv === staffAdv,
+      hasAnyData: ownerAdv > 0 || staffAdv > 0,
+    },
+    {
+      label: 'Payment',
+      ownerDisplay: formatRs(ownerPay),
+      staffDisplay: formatRs(staffPay),
+      isSame: ownerPay === staffPay,
+      hasAnyData: ownerPay > 0 || staffPay > 0,
+    },
+    {
+      label: 'Monthly Salary',
+      ownerDisplay: ownerSal > 0 ? formatRs(ownerSal) : 'Not set',
+      staffDisplay: staffSal > 0 ? formatRs(staffSal) : 'Not set',
+      isSame: ownerSal === staffSal,
+      hasAnyData: ownerSal > 0 || staffSal > 0,
+    },
+  ];
+}
 
 interface DataLockStatusCardProps {
   shop: ShopDoc;
@@ -48,6 +126,7 @@ interface DataLockStatusCardProps {
     mode: 'accept_staff' | 'keep_owner'
   ) => Promise<void>;
   onSelectStaff?: (staffId: string) => void;
+  onContactDeveloper?: () => void;
 }
 
 export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
@@ -64,6 +143,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
   onSendMismatchReview,
   onResolveMismatch,
   onSelectStaff,
+  onContactDeveloper,
 }) => {
   const [lockDateInput, setLockDateInput] = useState(todayKey);
   const [closeTimeDraft, setCloseTimeDraft] = useState(
@@ -73,6 +153,9 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
   const [busyKey, setBusyKey] = useState<string>('');
   const [reviewNoteMap, setReviewNoteMap] = useState<Record<string, string>>({});
   const [sentLocalIds, setSentLocalIds] = useState<Record<string, boolean>>({});
+  const [staffCompareOpen, setStaffCompareOpen] = useState(false);
+  const [ownerCompareOpen, setOwnerCompareOpen] = useState(true);
+  const [compareStaffId, setCompareStaffId] = useState<string>('');
 
   const isStaff = role === 'staff';
   const isOwner = role === 'owner';
@@ -145,39 +228,41 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
   // ==================== STAFF VIEW ====================
   if (isStaff) {
     if (myMismatches.length > 0) {
+      const ownerDigits = (shop.ownerPhone || '').replace(/\D/g, '').slice(-10);
+      const waSummary = [
+        `Hello, my account (${currentAccount.name}) is locked in "${shop.name}" due to a data mismatch:`,
+        ...myMismatches.map(
+          (m) => `• ${m.title}: Mine ${m.staffDisplay} vs Owner ${m.ownerDisplay}`
+        ),
+        'Please review and resolve it.',
+      ].join('\n');
+      const waHref =
+        ownerDigits.length === 10
+          ? `https://wa.me/91${ownerDigits}?text=${encodeURIComponent(waSummary)}`
+          : '';
+
       return (
         <section
           role="alert"
           className="mb-3 rounded-2xl border-2 border-red-500 bg-red-50/95 p-3.5 shadow-sm sm:p-4 dark:border-red-500/80 dark:bg-red-950/50"
         >
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="flex min-w-0 items-start gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-xs">
-                <ShieldAlert className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <h2 className="font-display text-sm font-extrabold text-red-800 sm:text-base dark:text-red-200">
-                    Data Mismatch Alert — System Locked
-                  </h2>
-                  <span className="rounded-md bg-red-600 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-white">
-                    {myMismatches.length} mismatch{myMismatches.length === 1 ? '' : 'es'}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs leading-snug text-red-700 dark:text-red-300">
-                  Your records do not match {shop.name}’s locked records. New attendance, advance, and salary entries remain locked until the owner reviews and resolves the mismatch.
-                </p>
-              </div>
+          <div className="flex items-start gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-xs">
+              <ShieldAlert className="h-5 w-5" />
             </div>
-            {shop.ownerPhone && (
-              <a
-                href={`tel:${shop.ownerPhone}`}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-red-700"
-              >
-                <Phone className="h-3.5 w-3.5" />
-                <span>Call Owner</span>
-              </a>
-            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="font-display text-sm font-extrabold text-red-800 sm:text-base dark:text-red-200">
+                  System Locked — Data Mismatch
+                </h2>
+                <span className="rounded-md bg-red-600 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-white">
+                  {myMismatches.length} mismatch{myMismatches.length === 1 ? '' : 'es'}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs leading-snug text-red-700 dark:text-red-300">
+                Your records do not match {shop.name}&apos;s locked records. Send a review request below or contact the shopkeeper to unlock your account.
+              </p>
+            </div>
           </div>
 
           <div className="mt-3 space-y-2">
@@ -227,7 +312,7 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                               }))
                             }
                             placeholder="Add a note (e.g. I was present)"
-                            className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-red-200 bg-red-50/40 px-2.5 py-1 text-xs text-slate-900 focus:border-red-500 focus:outline-none sm:w-44 dark:border-red-900 dark:bg-slate-800 dark:text-slate-100"
+                            className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-red-200 bg-red-50/40 px-2.5 py-1 text-xs text-slate-900 focus:border-red-500 focus:outline-none sm:w-44 dark:border-red-900 dark:bg-slate-800 dark:text-slate-100"
                           />
                           <button
                             type="button"
@@ -247,9 +332,9 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
                                 setBusyKey('');
                               }
                             }}
-                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                            className="touch-manipulation inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                           >
-                            <Send className="h-3 w-3" />
+                            <Send className="h-3.5 w-3.5" />
                             <span>{isBusy ? 'Sending…' : 'Send Review'}</span>
                           </button>
                         </div>
@@ -260,12 +345,131 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
               );
             })}
           </div>
+
+          {/* Contact Shopkeeper & Developer Support Bar */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-red-200/80 pt-3 dark:border-red-900/60">
+            {shop.ownerPhone && (
+              <a
+                href={`tel:${shop.ownerPhone}`}
+                className="touch-manipulation inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-red-700"
+              >
+                <Phone className="h-3.5 w-3.5 shrink-0" />
+                <span>Call Shopkeeper</span>
+              </a>
+            )}
+            {waHref && (
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="touch-manipulation inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
+              >
+                <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>WhatsApp Shopkeeper</span>
+              </a>
+            )}
+            {onContactDeveloper && (
+              <button
+                type="button"
+                onClick={onContactDeveloper}
+                className="touch-manipulation inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-red-900/70 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+              >
+                <Mail className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                <span>Contact Developer</span>
+              </button>
+            )}
+          </div>
         </section>
       );
     }
 
-    // Keep Staff's Home screen completely clean when there is no mismatch
-    return null;
+    // When no mismatch: let Staff view Shopkeeper's entry vs their own entry side-by-side
+    const todayComparisonRows = buildComparisonRows(currentAccount, todayKey);
+    const hasShopkeeperData =
+      Boolean(currentAccount.days?.[todayKey]?.s) ||
+      sumMoneyForDate(currentAccount.money, todayKey, 'adv') > 0 ||
+      sumMoneyForDate(currentAccount.money, todayKey, 'pay') > 0 ||
+      Number(currentAccount.sal?.[todayKey.slice(0, 7)] || 0) > 0;
+
+    if (!isTodayLocked && !hasShopkeeperData) {
+      return null;
+    }
+
+    return (
+      <section className="mb-3 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <button
+          type="button"
+          onClick={() => setStaffCompareOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <span className="flex min-w-0 items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+            {isTodayLocked ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <ArrowLeftRight className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            )}
+            <span className="truncate">
+              {isTodayLocked
+                ? `Today Matched with ${shop.name} (Locked ✓)`
+                : `Compare Shopkeeper's Entry vs Yours`}
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+            <span>{staffCompareOpen ? 'Hide' : 'View'}</span>
+            {staffCompareOpen ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </span>
+        </button>
+
+        {staffCompareOpen && (
+          <div className="mt-2.5 overflow-hidden rounded-xl border border-slate-200 text-[11px] dark:border-slate-800">
+            <div className="grid grid-cols-12 bg-slate-100 px-2.5 py-1.5 font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <span className="col-span-4">Field</span>
+              <span className="col-span-4 text-indigo-700 dark:text-indigo-300">
+                Shopkeeper
+              </span>
+              <span className="col-span-4 text-emerald-700 dark:text-emerald-300">
+                Your Entry
+              </span>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {todayComparisonRows.map((row) => (
+                <div
+                  key={row.label}
+                  className={`grid grid-cols-12 items-center px-2.5 py-1.5 ${
+                    !row.isSame
+                      ? 'bg-amber-50/70 dark:bg-amber-950/25'
+                      : 'bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  <span className="col-span-4 pr-1 font-semibold text-slate-700 dark:text-slate-200">
+                    {row.label}
+                  </span>
+                  <span className="col-span-4 pr-1 font-mono-num font-bold text-indigo-700 dark:text-indigo-300">
+                    {row.ownerDisplay}
+                  </span>
+                  <span className="col-span-4 flex items-center justify-between gap-1 font-mono-num font-bold text-slate-800 dark:text-slate-100">
+                    <span className="truncate">{row.staffDisplay}</span>
+                    <span
+                      className={`shrink-0 text-[10px] ${
+                        row.isSame
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {row.isSame ? '✓' : '•'}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    );
   }
 
   // ==================== OWNER / AUTHORIZED MANAGER VIEW ====================
@@ -539,6 +743,143 @@ export const DataLockStatusCard: React.FC<DataLockStatusCardProps> = ({
           ))}
         </div>
       )}
+      {/* Owner Side-by-Side Data Match Table (Shopkeeper Entry vs Staff Entry) */}
+      {(() => {
+        const nonOwnerStaff = staffAccounts.filter(
+          (a) => a.roleLabel !== 'owner' && a.linkedUid !== shop.ownerUid
+        );
+        if (nonOwnerStaff.length === 0) return null;
+        const activeCompareStaff =
+          nonOwnerStaff.find((a) => a.id === compareStaffId) ||
+          nonOwnerStaff.find((a) => a.id === currentAccount.id) ||
+          nonOwnerStaff[0];
+        const compareDate = lockDateInput || todayKey;
+        const rows = buildComparisonRows(activeCompareStaff, compareDate);
+        const allSame = rows.every((r) => r.isSame);
+
+        return (
+          <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setOwnerCompareOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                <ArrowLeftRight className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>
+                  Data Match Check ({formatDisplayDate(compareDate)})
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                <span>{ownerCompareOpen ? 'Hide' : 'Compare'}</span>
+                {ownerCompareOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </span>
+            </button>
+
+            {ownerCompareOpen && (
+              <div className="mt-2 space-y-2">
+                {nonOwnerStaff.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {nonOwnerStaff.map((st) => {
+                      const active = st.id === activeCompareStaff.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => setCompareStaffId(st.id)}
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'border-indigo-600 bg-indigo-600 text-white'
+                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                          }`}
+                        >
+                          {st.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="overflow-hidden rounded-xl border border-slate-200 text-[11px] dark:border-slate-800">
+                  <div className="grid grid-cols-12 items-center bg-slate-100 px-2.5 py-1.5 font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    <span className="col-span-4 truncate">
+                      {activeCompareStaff.name}
+                    </span>
+                    <span className="col-span-4 text-indigo-700 dark:text-indigo-300">
+                      Shopkeeper
+                    </span>
+                    <span className="col-span-4 flex items-center justify-between text-emerald-700 dark:text-emerald-300">
+                      <span>Staff</span>
+                      <span
+                        className={`rounded px-1 py-0.5 text-[9px] ${
+                          allSame
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : isSelectedLockDateLocked
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        }`}
+                      >
+                        {allSame
+                          ? 'Matched'
+                          : isSelectedLockDateLocked
+                            ? 'Mismatch'
+                            : 'Pending'}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {rows.map((row) => {
+                      const showRed = isSelectedLockDateLocked && !row.isSame;
+                      const showAmber = !isSelectedLockDateLocked && !row.isSame;
+                      return (
+                        <div
+                          key={row.label}
+                          className={`grid grid-cols-12 items-center px-2.5 py-1.5 ${
+                            showRed
+                              ? 'bg-red-50/85 dark:bg-red-950/35'
+                              : showAmber
+                                ? 'bg-amber-50/60 dark:bg-amber-950/20'
+                                : 'bg-white dark:bg-slate-900'
+                          }`}
+                        >
+                          <span className="col-span-4 pr-1 font-semibold text-slate-700 dark:text-slate-200">
+                            {row.label}
+                          </span>
+                          <span className="col-span-4 pr-1 font-mono-num font-bold text-indigo-700 dark:text-indigo-300">
+                            {row.ownerDisplay}
+                          </span>
+                          <span
+                            className={`col-span-4 flex items-center justify-between gap-1 font-mono-num font-bold ${
+                              showRed
+                                ? 'text-red-700 dark:text-red-300'
+                                : row.isSame
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : 'text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            <span className="truncate">{row.staffDisplay}</span>
+                            <span className="shrink-0 text-[10px]">
+                              {row.isSame
+                                ? '✓'
+                                : isSelectedLockDateLocked
+                                  ? '✕'
+                                  : '•'}
+                            </span>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </section>
   );
 };

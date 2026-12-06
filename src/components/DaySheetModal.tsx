@@ -388,10 +388,30 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     </div>
                   )}
                   {(inTime || outTime) && (
-                    <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px] text-emerald-800 dark:text-emerald-300">
-                      <Clock className="h-3 w-3 shrink-0" />
-                      {inTime && <span>In: {inTime}</span>}
-                      {outTime && <span>· Out: {outTime}</span>}
+                    <div className="space-y-0.5 font-mono-num text-[11px] text-emerald-800 dark:text-emerald-300">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Clock className="h-3 w-3 shrink-0" />
+                        <span>
+                          {selfEntry?.inTime || selfEntry?.outTime ? 'Staff Punch: ' : ''}
+                          {inTime ? `In ${inTime}` : ''}
+                          {outTime ? `${inTime ? ' · ' : ''}Out ${outTime}` : ''}
+                        </span>
+                      </div>
+                      {!isStaffMode &&
+                        (officialEntry?.inTime || officialEntry?.outTime) &&
+                        (officialEntry?.inTime !== inTime ||
+                          officialEntry?.outTime !== outTime) && (
+                          <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
+                            <Clock className="h-3 w-3 shrink-0" />
+                            <span>
+                              Shopkeeper Marked:{' '}
+                              {officialEntry?.inTime ? `In ${officialEntry.inTime}` : ''}
+                              {officialEntry?.outTime
+                                ? `${officialEntry?.inTime ? ' · ' : ''}Out ${officialEntry.outTime}`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
                     </div>
                   )}
                   {gps && (

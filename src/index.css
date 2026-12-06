@@ -65,3 +65,37 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@page {
+  size: auto;
+  margin: 10mm;
+}
+
+#salary-slip-print-root {
+  display: none;
+}
+
+@media print {
+  body.printing-salary-slip {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-salary-slip > *:not(#salary-slip-print-root) {
+    display: none !important;
+  }
+
+  body.printing-salary-slip > #salary-slip-print-root {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-salary-slip.print-receipt > #salary-slip-print-root {
+    max-width: 78mm !important;
+    margin: 0 auto !important;
+  }
+}

@@ -380,11 +380,11 @@ export function getMoneyTypeLabel(t: MoneyEntryType): string {
     case 'pay':
       return 'Payment';
     case 'loan_add':
-      return 'Loan / Big Advance';
+      return 'Big Advance';
     case 'loan_emi':
-      return 'Loan EMI';
+      return 'Big Advance EMI';
     case 'loan_repay':
-      return 'Loan Cash Repay';
+      return 'Big Advance Repay';
     default:
       return 'Transaction';
   }
@@ -1449,13 +1449,13 @@ export function buildLedgerStatementText(
 
     lines.push(`Advance Taken: − ${formatRs(calc.totalAdvance)}`);
     if (calc.totalLoanEmi > 0) {
-      lines.push(`Loan EMI Deduction: − ${formatRs(calc.totalLoanEmi)}`);
+      lines.push(`Big Advance EMI Deduction: − ${formatRs(calc.totalLoanEmi)}`);
     }
     lines.push(`Payment Received: − ${formatRs(calc.totalPayment)}`);
     lines.push(`*Net Payable Balance: ${formatRs(calc.netBalance)}*`);
     if (calc.loanTotalAdded > 0) {
       lines.push(
-        `Loan Balance: ${formatRs(calc.loanRemaining)} (Total ${formatRs(calc.loanTotalAdded)} · Repaid ${formatRs(calc.loanTotalRepaid)})`
+        `Big Advance Balance: ${formatRs(calc.loanRemaining)} (Total ${formatRs(calc.loanTotalAdded)} · Repaid ${formatRs(calc.loanTotalRepaid)})`
       );
     }
 
@@ -1527,7 +1527,7 @@ export function buildLedgerStatementText(
   lines.push(`*Current Net Balance: ${formatRs(running)}*`);
   if (allLoan.totalLoanAdded > 0) {
     lines.push(
-      `*Loan Remaining: ${formatRs(allLoan.remaining)}* (Total ${formatRs(allLoan.totalLoanAdded)} · Repaid ${formatRs(allLoan.totalRepaid)})`
+      `*Big Advance Remaining: ${formatRs(allLoan.remaining)}* (Total ${formatRs(allLoan.totalLoanAdded)} · Repaid ${formatRs(allLoan.totalRepaid)})`
     );
   }
 
@@ -1541,7 +1541,7 @@ export function buildLedgerStatementText(
   } else {
     allMoney.forEach((m) => {
       const label = getMoneyTypeLabel(m.t);
-      const dateStr = m.noDate || !m.d ? 'Opening Loan' : formatDisplayDate(m.d);
+      const dateStr = m.noDate || !m.d ? 'Opening Big Advance' : formatDisplayDate(m.d);
       const reason = getMoneyEntryNote(account, m);
       lines.push(
         `• ${dateStr} — ${label} ${formatRs(m.a)}${
@@ -1610,7 +1610,7 @@ export function buildAccountLedgerCsv(
     );
     if (calc.totalLoanEmi > 0) {
       rows.push(
-        ['Loan EMI Cut', Math.round(calc.totalLoanEmi), '', '', ''].join(',')
+        ['Big Advance EMI Cut', Math.round(calc.totalLoanEmi), '', '', ''].join(',')
       );
     }
     rows.push(
@@ -1621,7 +1621,7 @@ export function buildAccountLedgerCsv(
     );
     if (calc.loanTotalAdded > 0) {
       rows.push(
-        ['Big Advance / Loan Remaining', Math.round(calc.loanRemaining), '', '', ''].join(',')
+        ['Big Advance Remaining', Math.round(calc.loanRemaining), '', '', ''].join(',')
       );
     }
     return `\uFEFF${rows.join('\n')}`;
@@ -1634,7 +1634,7 @@ export function buildAccountLedgerCsv(
     rows.push(
       [
         escapeCsvCell(account.name),
-        escapeCsvCell(m.noDate || !m.d ? 'Old Loan' : formatDisplayDate(m.d)),
+        escapeCsvCell(m.noDate || !m.d ? 'Old Big Advance' : formatDisplayDate(m.d)),
         escapeCsvCell(getMoneyTypeLabel(m.t)),
         escapeCsvCell(m.a),
         escapeCsvCell(getMoneyEntryNote(account, m)),

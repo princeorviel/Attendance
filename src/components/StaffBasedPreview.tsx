@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowDownRight,
   ArrowUpRight,
+  Bluetooth,
   CalendarDays,
   Camera,
   Check,
@@ -11,7 +13,7 @@ import {
   ChevronRight,
   Clapperboard,
   Clock,
-  Copy,
+  Download,
   Eye,
   ImagePlus,
   IndianRupee,
@@ -21,6 +23,7 @@ import {
   Moon,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
   Send,
   Share2,
@@ -53,11 +56,27 @@ import { HisabCard } from './HisabCard';
 import { LegalTab } from './LegalInfoModal';
 import { MonthYearPickerModal } from './MonthYearPickerModal';
 import { InstallShareModal } from './PWAComponents';
+import { generateSalarySlipPdfBlob } from '../utils/pdfLedger';
+import {
+  BluetoothDeviceLike,
+  PrintPaperSize,
+  PrinterConnectionType,
+  SavedPrinterConfig,
+  SavedPrinterEntry,
+  buildEscPosReceiptBytes,
+  isRunningInIframe,
+  isWebBluetoothAvailable,
+  loadPrinterConfig,
+  requestBluetoothPrinter,
+  savePrinterConfig,
+  sendBytesToBluetoothPrinter,
+} from '../utils/printerSupport';
 import {
   MONTH_NAMES,
   MonthCalculation,
   STATUS_META,
   WEEKDAYS,
+  calculateMonthSummary,
   composeMoneyNote,
   formatDisplayDate,
   formatRs,
@@ -69,6 +88,7 @@ import {
   makeDateKey,
   parseMoneyNote,
 } from '../utils/hazri';
+import { parseTimeToMinutes } from '../utils/dataLock';
 
 type StaffTab = 'duty' | 'salary' | 'ledger' | 'profile';
 
@@ -165,6 +185,7 @@ interface StaffBasedPreviewProps {
   onOpenLoanAccount?: () => void;
   onSaveDefaultLoanEmi?: (amount: number) => void;
   accountsCount: number;
+  allAccounts?: Account[];
   firebaseUserEmail?: string;
   canCreateAccount?: boolean;
   userType?: UserAccountType;
@@ -240,6 +261,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onOpenDeveloperDemo,
   onOpenLoanAccount,
   accountsCount,
+  allAccounts = [],
   firebaseUserEmail,
   canCreateAccount = true,
   userType = 'staff',
@@ -267,15 +289,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     Record<string, boolean>
   >({});
   const [activeTab, setActiveTab] = useState<StaffTab>('duty');
-  const [dutySlide, setDutySlide] = useState<0 | 1>(0);
-  const pagerRef = useRef<HTMLDivElement | null>(null);
+  const [dutyView, setDutyView] = useState<'overview' | 'calendar'>('overview');
   const pendingLedgerFilterRef = useRef<'all' | 'adv' | 'pay' | null>(null);
   const [prefs, setPrefs] = useState<StaffPrefs>(() => loadStaffPrefs());
   const [profileEditOpen, setProfileEditOpen] = useState(false);
 
   useEffect(() => {
     if (activeTab === 'duty') {
-      setDutySlide(0);
+      setDutyView('overview');
     }
     if (activeTab === 'ledger' && pendingLedgerFilterRef.current) {
       setLedgerFilter(pendingLedgerFilterRef.current);
@@ -311,21 +332,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     }
   };
 
-  const scrollToDutySlide = (index: 0 | 1) => {
-    setDutySlide(index);
-    const el = pagerRef.current;
-    if (!el) return;
-    el.scrollTo({
-      left: index * el.clientWidth,
-      behavior: 'smooth',
-    });
-  };
-
-  const handlePagerScroll = () => {
-    const el = pagerRef.current;
-    if (!el || el.clientWidth <= 0) return;
-    const nextSlide: 0 | 1 = Math.round(el.scrollLeft / el.clientWidth) >= 1 ? 1 : 0;
-    setDutySlide((prev) => (prev === nextSlide ? prev : nextSlide));
+  const openCalendarView = () => {
+    setDutyView('calendar');
+    slideScrollRefs.current[0]?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -349,13 +358,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setEditingMoneyId(null);
   }, [account.id, account.name, account.ph]);
 
-  // Inline quick drawers & feedback
-  const [showLeaveQuick, setShowLeaveQuick] = useState(false);
-  const [showAdvanceQuick, setShowAdvanceQuick] = useState(false);
-  const [todayAdvAmt, setTodayAdvAmt] = useState('');
-  const [todayAdvFrom, setTodayAdvFrom] = useState('');
-  const [todayAdvReason, setTodayAdvReason] = useState('');
-
   const [ledgerFormOpen, setLedgerFormOpen] = useState(false);
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'adv' | 'pay'>('all');
   const [quickMoneyType, setQuickMoneyType] = useState<'adv' | 'pay'>('adv');
@@ -376,6 +378,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [slipTargetId, setSlipTargetId] = useState<string | number>(account.id);
   const [installShareOpen, setInstallShareOpen] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [jumpPicker, setJumpPicker] = useState<{
@@ -436,7 +439,17 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       window.removeEventListener('pagehide', handlePageHide);
     };
   }, []);
-  const [copiedSlip, setCopiedSlip] = useState(false);
+  const [printerPanelOpen, setPrinterPanelOpen] = useState(false);
+  const [addPrinterOpen, setAddPrinterOpen] = useState(false);
+  const [newPrinterName, setNewPrinterName] = useState('');
+  const [newPrinterType, setNewPrinterType] =
+    useState<PrinterConnectionType>('wifi');
+  const [newPrinterAddress, setNewPrinterAddress] = useState('');
+  const [printerHint, setPrinterHint] = useState<string | null>(null);
+  const [printerConfig, setPrinterConfig] = useState<SavedPrinterConfig>(() =>
+    loadPrinterConfig()
+  );
+  const btDeviceMapRef = useRef<Record<string, BluetoothDeviceLike>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Pull-to-refresh state (fast & reliable across all 4 tabs: Duty, Salary, Ledger, Profile)
@@ -456,17 +469,88 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setPullPhase(next);
   };
 
-  const getScrollTop = () =>
-    Math.max(
-      window.scrollY || 0,
-      document.documentElement?.scrollTop || 0,
-      document.body?.scrollTop || 0
+  const STAFF_TAB_ORDER = useMemo<StaffTab[]>(
+    () => ['duty', 'salary', 'ledger', 'profile'],
+    []
+  );
+  const tabPagerRef = useRef<HTMLDivElement | null>(null);
+  const slideScrollRefs = useRef<Array<HTMLElement | null>>([
+    null,
+    null,
+    null,
+    null,
+  ]);
+  const isProgrammaticSlideRef = useRef(false);
+  const programmaticSlideTimerRef = useRef<number | null>(null);
+
+  const goToTab = useCallback(
+    (tab: StaffTab, scrollTop = false) => {
+      const idx = STAFF_TAB_ORDER.indexOf(tab);
+      if (idx < 0) return;
+      setActiveTab(tab);
+      const pager = tabPagerRef.current;
+      if (pager && pager.clientWidth > 0) {
+        isProgrammaticSlideRef.current = true;
+        if (programmaticSlideTimerRef.current !== null) {
+          window.clearTimeout(programmaticSlideTimerRef.current);
+        }
+        pager.scrollTo({
+          left: idx * pager.clientWidth,
+          behavior: 'smooth',
+        });
+        programmaticSlideTimerRef.current = window.setTimeout(() => {
+          isProgrammaticSlideRef.current = false;
+          programmaticSlideTimerRef.current = null;
+        }, 450);
+      }
+      if (scrollTop) {
+        slideScrollRefs.current[idx]?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [STAFF_TAB_ORDER]
+  );
+
+  const handleTabPagerScroll = () => {
+    const pager = tabPagerRef.current;
+    if (!pager || pager.clientWidth <= 0 || isProgrammaticSlideRef.current) {
+      return;
+    }
+    const idx = Math.max(
+      0,
+      Math.min(
+        STAFF_TAB_ORDER.length - 1,
+        Math.round(pager.scrollLeft / pager.clientWidth)
+      )
     );
+    const nextTab = STAFF_TAB_ORDER[idx];
+    setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
+  };
+
+  useEffect(() => {
+    const handleResize = () => {
+      const pager = tabPagerRef.current;
+      if (!pager || pager.clientWidth <= 0) return;
+      const idx = STAFF_TAB_ORDER.indexOf(activeTab);
+      if (idx >= 0) {
+        pager.scrollTo({ left: idx * pager.clientWidth, behavior: 'auto' });
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [activeTab, STAFF_TAB_ORDER]);
+
+  const getScrollTop = () => {
+    const idx = STAFF_TAB_ORDER.indexOf(activeTab);
+    return slideScrollRefs.current[idx]?.scrollTop || 0;
+  };
 
   useEffect(() => {
     return () => {
       if (pullTimerRef.current !== null) {
         window.clearTimeout(pullTimerRef.current);
+      }
+      if (programmaticSlideTimerRef.current !== null) {
+        window.clearTimeout(programmaticSlideTimerRef.current);
       }
     };
   }, []);
@@ -475,7 +559,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setPullPhaseSync('refreshing');
     onResetToCurrentMonth?.();
     setSelectedDateKey(null);
-    setShowLeaveQuick(false);
     setConfirmDeleteId(null);
     setExpandedMoneyKey(null);
     setEditingMoneyId(null);
@@ -483,8 +566,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setLedgerFormOpen(false);
     setLedgerFeedback(null);
     setQuickMoneyDate(todayKey);
-    if (getScrollTop() > 4) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
+    const idx = STAFF_TAB_ORDER.indexOf(activeTab);
+    if ((slideScrollRefs.current[idx]?.scrollTop || 0) > 4) {
+      slideScrollRefs.current[idx]?.scrollTo({ top: 0, behavior: 'auto' });
     }
 
     if (pullTimerRef.current !== null) {
@@ -513,7 +597,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     const target = e.target as HTMLElement | null;
     if (
       target &&
-      (target.closest('textarea, select') ||
+      (target.closest('textarea, select, [role="dialog"]') ||
         (target.tagName === 'INPUT' && document.activeElement === target))
     ) {
       pullStartRef.current.active = false;
@@ -538,8 +622,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     const dy = e.touches[0].clientY - pullStartRef.current.y;
     const dx = Math.abs(e.touches[0].clientX - pullStartRef.current.x);
 
-    // Yield immediately to horizontal swipe gestures (Duty <-> Calendar)
-    if (dx > 12 && dx > dy) {
+    // Yield immediately to native horizontal tab swipe
+    if (dx > 10 && dx > dy) {
       pullStartRef.current.active = false;
       setPullPhaseSync('idle');
       return;
@@ -580,6 +664,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const todayRecord = isStaffCloud
     ? account.selfDays?.[todayKey] || account.days[todayKey]
     : account.days[todayKey];
+  const staffSelfToday = !isStaffCloud ? account.selfDays?.[todayKey] : undefined;
   const isTodayPresent = todayRecord?.s === 'P';
   const hasPunchedOut = Boolean(todayRecord?.outTime);
 
@@ -652,95 +737,275 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     );
   };
 
-  const handleAddTodayAdvance = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (readOnlyFinance || isStaffSystemLocked) {
-      showToast('🔒 Entries are currently locked');
-      return;
-    }
-    if (isStaffCloud && lockedDates?.has(todayKey)) {
-      showToast('🔒 Today is locked — contact your employer');
-      return;
-    }
-    const amountNum = parseAmountInput(todayAdvAmt);
-    if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      showToast('Please enter the advance amount (₹)');
-      return;
-    }
-    const res = onAddLedgerEntry({
-      t: 'adv',
-      a: amountNum,
-      d: todayKey,
-      n: composeMoneyNote(todayAdvFrom, todayAdvReason),
-    });
-    if (res && !res.ok) {
-      showToast(res.error || 'Could not save advance');
-      return;
-    }
-    const viewYm = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
-    const todayYm = todayKey.slice(0, 7);
-    if (todayYm === viewYm && todayKey > upToDate) {
-      onChangeUpToDate(todayKey);
-    }
-    setTodayAdvAmt('');
-    setTodayAdvFrom('');
-    setTodayAdvReason('');
-    setShowAdvanceQuick(false);
-    showToast(`✓ Today's advance of ${formatRs(amountNum)} saved`);
+  const [slipBusy, setSlipBusy] = useState<'print' | 'pdf' | 'share' | 'bt' | null>(null);
+
+  const slipOrgTitle =
+    (activeShopName || '').trim() ||
+    (prefs.workplace || '').trim() ||
+    'Attendance & Payroll';
+
+  const openSalarySlipModal = (targetId: string | number = account.id) => {
+    setSlipTargetId(targetId);
+    setShareOpen(true);
   };
 
-  const statementText = useMemo(() => {
-    const {
-      counts,
-      salary,
-      perDayRate,
-      payableDays,
-      grossEarned,
-      totalAdvance,
-      totalLoanEmi,
-      totalPayment,
-      netBalance,
-      loanTotalAdded,
-      loanRemaining,
-      monthMoney,
-    } = calculation;
-    const advBreakdownLines = monthMoney
-      .filter((m) => m.t === 'adv' && m.d <= upToDate)
-      .map((m) => {
-        const reason = getMoneyEntryNote(account, m);
-        return `  • ${formatDisplayDate(m.d)}: ${formatRs(m.a)}${reason ? ` (${reason})` : ''}`;
-      });
-    return [
-      `📋 *Attendance & Salary Statement — ${MONTH_NAMES[monthIndex]} ${year}*`,
-      `Name: ${account.name}`,
-      prefs.workplace ? `Workplace: ${prefs.workplace}` : '',
-      `Up to: ${formatDisplayDate(upToDate)}`,
-      `────────────────────`,
-      `✅ Present: ${counts.P} days`,
-      counts.O > 0 ? `🎉 Holidays (Paid): ${counts.O} days` : '',
-      `🟣 Half Day: ${counts.H} days`,
-      `🟡 Leave: ${counts.L} days | 🔴 Absent: ${counts.A} days`,
-      `────────────────────`,
-      salary > 0 ? `Monthly Salary: ${formatRs(salary)} (${formatRs(perDayRate)}/day)` : '',
-      salary > 0 ? `Gross Earnings (${payableDays} days): ${formatRs(grossEarned)}` : '',
-      `Advance Taken: − ${formatRs(totalAdvance)}`,
-      ...advBreakdownLines,
-      totalLoanEmi > 0 ? `Loan EMI Deduction: − ${formatRs(totalLoanEmi)}` : '',
-      totalPayment > 0 ? `Payment Received: − ${formatRs(totalPayment)}` : '',
-      `💰 *Net Payable: ${formatRs(netBalance)}*`,
-      loanTotalAdded > 0 ? `🏦 Loan / Big Advance Balance: ${formatRs(loanRemaining)}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
-  }, [calculation, monthIndex, year, account, prefs.workplace, upToDate]);
+  const hasMultipleStaffs = allAccounts.length > 1;
 
-  const handleCopySlip = async () => {
+  const orderedSlipStaffs = useMemo(() => {
+    if (!hasMultipleStaffs) return [account];
+    return [
+      ...allAccounts.filter((a) => a.id === account.id),
+      ...allAccounts.filter((a) => a.id !== account.id),
+    ];
+  }, [hasMultipleStaffs, allAccounts, account]);
+
+  const slipAccount = useMemo(() => {
+    if (!shareOpen || !hasMultipleStaffs) return account;
+    return allAccounts.find((a) => a.id === slipTargetId) || account;
+  }, [shareOpen, hasMultipleStaffs, allAccounts, slipTargetId, account]);
+
+  const slipCalculation = useMemo(() => {
+    if (slipAccount.id === account.id) return calculation;
+    return calculateMonthSummary(
+      slipAccount,
+      year,
+      monthIndex,
+      upToDate,
+      todayKey,
+      defaultSalaryRule
+    );
+  }, [slipAccount, account.id, calculation, year, monthIndex, upToDate, todayKey, defaultSalaryRule]);
+
+  const buildSlipPdf = () => {
+    const safeName =
+      (slipAccount.name || 'staff')
+        .replace(/[^a-z0-9]+/gi, '-')
+        .replace(/^-|-$/g, '')
+        .toLowerCase() || 'staff';
+    const mm = String(monthIndex + 1).padStart(2, '0');
+    const fileName = `${safeName}-salary-slip-${mm}-${year}.pdf`;
+    const blob = generateSalarySlipPdfBlob({
+      account: slipAccount,
+      calculation: slipCalculation,
+      year,
+      monthIndex,
+      monthStart,
+      upToDate,
+      todayKey,
+      shopName: activeShopName,
+      workplace: prefs.workplace,
+    });
+    return { blob, fileName };
+  };
+
+  const triggerSlipDownload = (blob: Blob, fileName: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  };
+
+  const handleDownloadSlipPdf = () => {
+    setSlipBusy('pdf');
     try {
-      await navigator.clipboard.writeText(statementText);
-      setCopiedSlip(true);
-      setTimeout(() => setCopiedSlip(false), 2000);
+      const { blob, fileName } = buildSlipPdf();
+      triggerSlipDownload(blob, fileName);
+      showToast('✓ Salary Slip PDF downloaded');
+    } catch {
+      showToast('Could not generate PDF');
+    } finally {
+      setSlipBusy(null);
+    }
+  };
+
+  const handleSelectPaperSize = (paperSize: PrintPaperSize) => {
+    const next = { ...printerConfig, paperSize };
+    setPrinterConfig(next);
+    savePrinterConfig(next);
+  };
+
+  const handleSelectSavedPrinter = (printerId: string) => {
+    const next = { ...printerConfig, selectedPrinterId: printerId };
+    setPrinterConfig(next);
+    savePrinterConfig(next);
+    setPrinterHint(null);
+  };
+
+  const handleSaveManualPrinter = () => {
+    const trimmedName = newPrinterName.trim();
+    if (!trimmedName) {
+      setPrinterHint('Please enter a printer name (e.g. HP Shop Printer)');
+      return;
+    }
+    const id = `printer-${Date.now()}`;
+    const entry: SavedPrinterEntry = {
+      id,
+      name: trimmedName,
+      type: newPrinterType,
+      address: newPrinterAddress.trim() || undefined,
+    };
+    const next: SavedPrinterConfig = {
+      ...printerConfig,
+      selectedPrinterId: id,
+      printers: [entry, ...printerConfig.printers],
+    };
+    setPrinterConfig(next);
+    savePrinterConfig(next);
+    setNewPrinterName('');
+    setNewPrinterAddress('');
+    setPrinterHint(null);
+    setAddPrinterOpen(false);
+    showToast(`✓ Printer added: ${trimmedName}`);
+  };
+
+  const handleRemoveSavedPrinter = (printerId: string) => {
+    try {
+      btDeviceMapRef.current[printerId]?.gatt?.disconnect();
     } catch {
       // ignore
+    }
+    delete btDeviceMapRef.current[printerId];
+    const remaining = printerConfig.printers.filter((p) => p.id !== printerId);
+    const nextSelected =
+      printerConfig.selectedPrinterId === printerId
+        ? 'system-default'
+        : printerConfig.selectedPrinterId;
+    const next: SavedPrinterConfig = {
+      ...printerConfig,
+      selectedPrinterId: nextSelected,
+      printers: remaining,
+    };
+    setPrinterConfig(next);
+    savePrinterConfig(next);
+    showToast('Printer removed');
+  };
+
+  const handleSystemPrint = () => {
+    try {
+      document.body.classList.add('printing-salary-slip');
+      if (printerConfig.paperSize === 'receipt') {
+        document.body.classList.add('print-receipt');
+      } else {
+        document.body.classList.remove('print-receipt');
+      }
+      const cleanup = () => {
+        document.body.classList.remove('printing-salary-slip', 'print-receipt');
+      };
+      window.addEventListener('afterprint', cleanup, { once: true });
+      window.setTimeout(cleanup, 60000);
+      window.print();
+    } catch {
+      document.body.classList.remove('printing-salary-slip', 'print-receipt');
+      showToast('Print dialog could not open on this device');
+    }
+  };
+
+  const handleScanBluetoothPrinter = async () => {
+    setPrinterHint(null);
+    if (isRunningInIframe() || !isWebBluetoothAvailable()) {
+      setPrinterHint(
+        'Direct Bluetooth scan works on the live Chrome/installed app (browser preview blocks Bluetooth). Enter your printer name above to save it, or use System Print.'
+      );
+      return;
+    }
+    setSlipBusy('bt');
+    try {
+      const { device, name, id } = await requestBluetoothPrinter();
+      const entryId = `bt-${id}`;
+      btDeviceMapRef.current[entryId] = device;
+      const existing = printerConfig.printers.filter((p) => p.id !== entryId);
+      const next: SavedPrinterConfig = {
+        ...printerConfig,
+        selectedPrinterId: entryId,
+        printers: [{ id: entryId, name, type: 'bluetooth' }, ...existing],
+      };
+      setPrinterConfig(next);
+      savePrinterConfig(next);
+      setNewPrinterName('');
+      setNewPrinterAddress('');
+      setAddPrinterOpen(false);
+      showToast(`✓ Bluetooth printer connected: ${name}`);
+    } catch (err) {
+      const errObj = err as Error;
+      if (errObj?.name !== 'NotFoundError' && errObj?.name !== 'AbortError') {
+        setPrinterHint(
+          'Bluetooth scan is blocked by browser permissions here. Enter your printer name above to save it, or tap Print Now.'
+        );
+      }
+    } finally {
+      setSlipBusy(null);
+    }
+  };
+
+  const handlePrintWithSelectedPrinter = async () => {
+    const selected = printerConfig.printers.find(
+      (p) => p.id === printerConfig.selectedPrinterId
+    );
+    if (selected?.type === 'bluetooth') {
+      const liveDevice = btDeviceMapRef.current[selected.id];
+      if (liveDevice) {
+        setSlipBusy('bt');
+        try {
+          const bytes = buildEscPosReceiptBytes({
+            account: slipAccount,
+            calculation: slipCalculation,
+            year,
+            monthIndex,
+            monthStart,
+            upToDate,
+            todayKey,
+            orgTitle: slipOrgTitle,
+          });
+          await sendBytesToBluetoothPrinter(liveDevice, bytes);
+          showToast(`✓ Printed on ${selected.name}`);
+          return;
+        } catch (err) {
+          const errObj = err as Error;
+          if (errObj?.name !== 'NotFoundError' && errObj?.name !== 'AbortError') {
+            showToast('Direct Bluetooth print unavailable — opening System Print');
+          }
+        } finally {
+          setSlipBusy(null);
+        }
+      }
+    }
+    handleSystemPrint();
+  };
+
+  const handleShareSlipPdf = async () => {
+    setSlipBusy('share');
+    try {
+      const { blob, fileName } = buildSlipPdf();
+      const file = new File([blob], fileName, { type: 'application/pdf' });
+      const nav = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (nav.share && (!nav.canShare || nav.canShare({ files: [file] }))) {
+        await nav.share({
+          files: [file],
+          title: `Salary Slip — ${slipAccount.name} (${MONTH_NAMES[monthIndex]} ${year})`,
+          text: `Salary Slip for ${slipAccount.name} (${MONTH_NAMES[monthIndex]} ${year})`,
+        });
+        return;
+      }
+      triggerSlipDownload(blob, fileName);
+      showToast('✓ PDF downloaded — attach it in WhatsApp');
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        try {
+          const { blob, fileName } = buildSlipPdf();
+          triggerSlipDownload(blob, fileName);
+          showToast('✓ PDF downloaded — attach it in WhatsApp');
+        } catch {
+          showToast('Could not share PDF');
+        }
+      }
+    } finally {
+      setSlipBusy(null);
     }
   };
 
@@ -764,20 +1029,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     .join('')
     .toUpperCase();
 
-  const whatsappNumber = (account.ph || '').replace(/\D/g, '');
-  const formattedWaPhone =
-    whatsappNumber.length === 10 ? `91${whatsappNumber}` : whatsappNumber;
-
   return (
     <div
       onTouchStart={handlePullTouchStart}
       onTouchMove={handlePullTouchMove}
       onTouchEnd={handlePullTouchEnd}
       onTouchCancel={handlePullTouchEnd}
-      className="flex min-h-dvh flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+      className="fixed inset-0 flex flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
     >
       {/* Clean Single-Row Top Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
+      <header className="z-30 shrink-0 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex h-13 max-w-lg items-center justify-between gap-3 px-4">
           <span className="font-display shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-white">
             Attendance
@@ -788,7 +1049,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               type="button"
               onClick={() => {
                 if (!canCreateAccount) {
-                  setActiveTab('profile');
+                  goToTab('profile', true);
                 } else {
                   onOpenAccountList();
                 }
@@ -816,6 +1077,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 <UserPlus className="h-4 w-4" />
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setInstallShareOpen(true)}
+              aria-label="Share or Install App"
+              title="Share & Install App"
+              className="touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
 
             <button
               type="button"
@@ -870,20 +1141,32 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         </div>
       </div>
 
-      {/* Main Mobile-Only Staff Workspace (Desktop mode off) */}
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 pt-2 pb-[76px]">
-        {/* Per-Day Data Lock & Red Mismatch Alert Banner (Always visible on Home & when locked) */}
-        {dataLockBanner}
-
-        {/* TAB 1: MY DUTY & ATTENDANCE */}
-        {activeTab === 'duty' && (() => {
+      {/* Native 4-Tab Horizontal Scroll-Snap ViewPager (Attendance ↔ Salary ↔ Transactions ↔ Profile) */}
+      <main
+        ref={tabPagerRef}
+        onScroll={handleTabPagerScroll}
+        onTouchStart={() => {
+          isProgrammaticSlideRef.current = false;
+        }}
+        className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {/* SLIDE 1: ATTENDANCE */}
+        <div
+          ref={(el) => {
+            slideScrollRefs.current[0] = el;
+          }}
+          className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
+        >
+          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+            {dataLockBanner}
+            {(() => {
           const todayDisabledForStaff =
             isStaffCloud && (isStaffSystemLocked || isTodayLockedForStaff);
-          const todayWeekday = new Date(
+          const todayWeekdayShort = new Date(
             todayYearNum,
             todayMonthIdx,
             todayDayNum
-          ).toLocaleDateString('en-US', { weekday: 'long' });
+          ).toLocaleDateString('en-US', { weekday: 'short' });
           const todayStatusCode = todayRecord?.s || '';
           const todayStatusText = todayStatusCode
             ? STATUS_META[todayStatusCode].label
@@ -901,53 +1184,81 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           const hasOpeningBalance = Math.round(calculation.openingBalance) !== 0;
 
           const dutyHeroCard = (
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-              {/* Header: Date + Semantic Status */}
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h1 className="font-display text-lg font-bold tracking-tight text-slate-900 sm:text-xl dark:text-white">
-                    Today&apos;s Attendance
-                  </h1>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    {todayWeekday}, {todayDayNum} {MONTH_NAMES[todayMonthIdx].slice(0, 3)}{' '}
-                    <span className="font-mono-num">{todayYearNum}</span>
-                    {prefs.workplace ? ` · ${prefs.workplace}` : ''}
-                  </p>
-                </div>
+            <section className="rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-900">
+              {/* Compact Single-Line Date, Status, Calendar & Salary Slip Header */}
+              <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setSelectedDateKey(todayKey)}
-                  className={`shrink-0 pt-0.5 text-right text-xs font-semibold transition-opacity hover:opacity-80 ${todayStatusColorClass}`}
+                  className="touch-manipulation flex min-w-0 items-center gap-1 text-left transition-opacity hover:opacity-80"
                 >
-                  {todayStatusText}
+                  <span className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                    {todayWeekdayShort}, {todayDayNum} {MONTH_NAMES[todayMonthIdx].slice(0, 3)}
+                  </span>
+                  <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className={`truncate text-xs font-semibold ${todayStatusColorClass}`}>
+                    {todayRecord?.inTime
+                      ? `${todayStatusText} ${todayRecord.inTime}`
+                      : todayStatusText}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={openCalendarView}
+                  className="touch-manipulation inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 active:scale-[0.98] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                  <span>Calendar</span>
                 </button>
               </div>
 
-              {/* Clean Shift Time Strip (only when punched in or out) */}
-              {(todayRecord?.inTime || todayRecord?.outTime) && (
-                <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/70">
-                  <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                    <Clock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span className="font-mono-num font-semibold text-slate-900 dark:text-white">
-                      {todayRecord.inTime ? `In ${todayRecord.inTime}` : 'Punched'}
+              {/* Staff Cloud Punch Info (only if staff punched separately) */}
+              {(staffSelfToday?.inTime || staffSelfToday?.outTime) && (() => {
+                const ownerInMin = parseTimeToMinutes(todayRecord?.inTime);
+                const staffInMin = parseTimeToMinutes(staffSelfToday?.inTime);
+                const diffMins =
+                  ownerInMin !== null && staffInMin !== null
+                    ? Math.abs(ownerInMin - staffInMin)
+                    : 0;
+                const diffLabel =
+                  diffMins >= 60
+                    ? `${Math.floor(diffMins / 60)}h ${diffMins % 60}m`
+                    : `${diffMins}m`;
+
+                return (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-2.5 py-1.5 text-[11px] dark:border-indigo-900/70 dark:bg-indigo-950/35">
+                    <span className="flex items-center gap-1.5 text-indigo-900 dark:text-indigo-200">
+                      <Clock className="h-3 w-3 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                      <span className="font-semibold">Staff Punch:</span>
+                      <span className="font-mono-num font-bold">
+                        {staffSelfToday.inTime ? `In ${staffSelfToday.inTime}` : 'Marked'}
+                      </span>
+                      {diffMins >= 15 && (
+                        <span className="rounded bg-amber-100 px-1 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                          ±{diffLabel}
+                        </span>
+                      )}
                     </span>
-                  </span>
-                  <span className="font-mono-num font-medium text-slate-500 dark:text-slate-400">
-                    {todayRecord.outTime ? `Out ${todayRecord.outTime}` : 'On duty'}
-                  </span>
-                </div>
-              )}
+                    <span className="font-mono-num font-semibold text-indigo-700 dark:text-indigo-300">
+                      {staffSelfToday.outTime ? `Out ${staffSelfToday.outTime}` : 'On duty'}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {todayDisabledForStaff && (
-                <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300">
+                <div className="mt-2 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-300">
                   {isStaffSystemLocked
                     ? '🔒 System locked — resolve the data mismatch above before marking further entries.'
                     : '🔒 Today is locked — only your employer can edit this record.'}
                 </div>
               )}
 
-              {/* Primary Duty Row */}
-              <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+              {/* Compact Primary Duty Action Row */}
+              <div className="mt-2 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={
@@ -956,16 +1267,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   }
                   onClick={() => {
                     onMarkTodayPresent();
-                    setShowLeaveQuick(false);
                     showToast('Marked Present for today');
                   }}
-                  className={`touch-manipulation flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
+                  className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
                     isTodayPresent
                       ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300'
                       : 'bg-emerald-600 text-white shadow-xs shadow-emerald-600/15 hover:bg-emerald-700'
                   }`}
                 >
-                  <CheckCircle2 className="h-4.5 w-4.5 shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span>{isTodayPresent ? 'Present ✓' : 'Mark Present'}</span>
                 </button>
 
@@ -980,10 +1290,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     }
                     onClick={() => {
                       onQuickTodayStatus('A');
-                      setShowLeaveQuick(false);
                       showToast('Marked Absent for today');
                     }}
-                    className={`touch-manipulation flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
+                    className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
                       todayRecord?.s === 'A'
                         ? 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300'
                         : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
@@ -1003,287 +1312,169 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       onPunchOutToday();
                       showToast('Punch Out time saved');
                     }}
-                    className={`touch-manipulation flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
+                    className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[13px] font-semibold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 ${
                       isTodayPresent && !hasPunchedOut
                         ? 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
                         : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
-                    <LogOut className="h-4 w-4 shrink-0 opacity-80" />
+                    <LogOut className="h-3.5 w-3.5 shrink-0 opacity-80" />
                     <span>{hasPunchedOut ? `Out ${todayRecord?.outTime}` : 'Punch Out'}</span>
                   </button>
                 )}
               </div>
 
-              {/* Secondary Quick Actions (Calm Structural Surfaces) */}
-              <div className="mt-2 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={
-                    todayDisabledForStaff ||
-                    Boolean(readOnlyAttendance && !isStaffCloud)
-                  }
-                  onClick={() => {
-                    setShowLeaveQuick((v) => !v);
-                    setShowAdvanceQuick(false);
-                  }}
-                  className={`touch-manipulation flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                    showLeaveQuick
-                      ? 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Clock className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-400" />
-                  <span>Half Day / Leave</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={
-                    Boolean(readOnlyFinance) ||
-                    isStaffSystemLocked ||
-                    Boolean(isStaffCloud && lockedDates?.has(todayKey))
-                  }
-                  onClick={() => {
-                    setShowAdvanceQuick((v) => !v);
-                    setShowLeaveQuick(false);
-                  }}
-                  className={`touch-manipulation flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                    showAdvanceQuick
-                      ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <IndianRupee className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
-                  <span>Add Advance</span>
-                </button>
-              </div>
-
-              {/* Inline Half Day / Leave Selector */}
-              {showLeaveQuick && (
-                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onQuickTodayStatus('H');
-                      setShowLeaveQuick(false);
-                      showToast('Half Day saved for today');
-                    }}
-                    className="touch-manipulation min-h-[42px] rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
-                  >
-                    Half Day
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onQuickTodayStatus('L');
-                      setShowLeaveQuick(false);
-                      showToast('Leave saved for today');
-                    }}
-                    className="touch-manipulation min-h-[42px] rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
-                  >
-                    Leave
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onQuickTodayStatus('A');
-                      setShowLeaveQuick(false);
-                      showToast('Absent saved for today');
-                    }}
-                    className="touch-manipulation min-h-[42px] rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200"
-                  >
-                    Absent
-                  </button>
-                </div>
-              )}
-
-              {/* Inline Quick Today Advance Drawer */}
-              {showAdvanceQuick && (
-                <form
-                  noValidate
-                  onSubmit={handleAddTodayAdvance}
-                  className="mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      {[200, 500, 1000].map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => setTodayAdvAmt(String(amt))}
-                          className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono-num text-xs font-semibold text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-rose-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
-                        >
-                          +₹{amt}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowAdvanceQuick(false)}
-                      aria-label="Close"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={todayAdvFrom}
-                      onChange={(e) => setTodayAdvFrom(e.target.value)}
-                      placeholder="Received from"
-                      className="min-h-[42px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    />
-                    <input
-                      type="text"
-                      value={todayAdvReason}
-                      onChange={(e) => setTodayAdvReason(e.target.value)}
-                      placeholder="Reason / Note"
-                      className="min-h-[42px] w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      value={todayAdvAmt}
-                      onChange={(e) => setTodayAdvAmt(e.target.value)}
-                      placeholder="Advance Amount (₹)"
-                      className="min-h-[44px] flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                    />
-                    <button
-                      type="submit"
-                      className="touch-manipulation min-h-[44px] shrink-0 rounded-xl bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-700 active:scale-[0.98]"
-                    >
-                      Save
-                    </button>
-                  </div>
-                </form>
-              )}
+              {/* Compact WhatsApp Salary Button (Between Mark Present and Net Payable) */}
+              <button
+                type="button"
+                onClick={() => openSalarySlipModal()}
+                className="touch-manipulation mt-2 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/75 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100/80 active:scale-[0.99] dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
+              >
+                <Share2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>WhatsApp Salary</span>
+              </button>
             </section>
           );
 
           const earningsCard = (
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {MONTH_NAMES[monthIndex]} <span className="font-mono-num">{year}</span>
-                  </div>
+            <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => goToTab('salary', true)}
+                className="touch-manipulation -mx-1.5 -mt-1 block w-[calc(100%+0.75rem)] rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-slate-50/80 active:scale-[0.99] dark:hover:bg-slate-800/50"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+                    {MONTH_NAMES[monthIndex]}{' '}
+                    <span className="font-mono-num">{year}</span>
+                  </span>
+                  {calculation.salary > 0 && (
+                    <span className="font-mono-num text-[11px] font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+                      {formatRs(calculation.perDayRate)} / day
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-1.5 flex flex-col items-center text-center">
                   <div
-                    className={`mt-1 font-mono-num text-[32px] leading-none font-bold tracking-tight ${
+                    className={`font-mono-num text-[36px] leading-none font-extrabold tracking-tight tabular-nums ${
                       calculation.netBalance < 0
-                        ? 'text-red-600 dark:text-red-400'
+                        ? 'text-rose-600 dark:text-rose-400'
                         : 'text-slate-900 dark:text-white'
                     }`}
                   >
                     {formatRs(calculation.netBalance)}
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {calculation.salary > 0 ? (
                       <>
-                        {calculation.todayExcludedUnmarked ? (
-                          <span>Net payable (excl. unmarked today)</span>
-                        ) : (
-                          <>
-                            Net payable up to{' '}
-                            <span className="font-mono-num">
-                              {formatDisplayDate(upToDate)}
-                            </span>
-                          </>
-                        )}{' '}
-                        ·{' '}
-                        <span className="font-mono-num">
-                          {formatRs(calculation.perDayRate)}/day
+                        <span className="whitespace-nowrap">
+                          {calculation.netBalance < 0
+                            ? 'Extra advance taken'
+                            : calculation.todayExcludedUnmarked
+                              ? 'Net payable (excl. today)'
+                              : `Net payable up to ${formatDisplayDate(upToDate)}`}
                         </span>
                         {hasOpeningBalance && (
-                          <span>
-                            {' '}
-                            ·{' '}
+                          <span className="font-mono-num whitespace-nowrap font-semibold text-slate-600 tabular-nums dark:text-slate-300">
+                            · Opening{' '}
                             {calculation.openingBalance > 0
-                              ? `+${formatRs(calculation.openingBalance)} opening`
-                              : `${formatRs(calculation.openingBalance)} opening`}
+                              ? `+${formatRs(calculation.openingBalance)}`
+                              : formatRs(calculation.openingBalance)}
                           </span>
                         )}
                       </>
                     ) : (
-                      'Set monthly salary in Salary tab'
+                      <span>Tap to set monthly salary</span>
                     )}
-                  </p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('salary')}
-                  className="touch-manipulation inline-flex min-h-[36px] shrink-0 items-center gap-0.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
-                >
-                  <span>Salary</span>
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              </button>
 
-              {/* Clean 3-Column Summary Strip */}
-              <div className="mt-4 grid grid-cols-3 gap-1 border-t border-slate-100 pt-3 text-center dark:border-slate-800">
+              {/* Structured 3-Column Metrics Grid */}
+              <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 text-center dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => scrollToDutySlide(1)}
-                  className="touch-manipulation rounded-xl py-1.5 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:hover:bg-slate-800/70"
+                  onClick={openCalendarView}
+                  className="touch-manipulation flex flex-col items-center justify-center rounded-xl border border-emerald-100/90 bg-emerald-50/50 px-2 py-2.5 transition-colors hover:bg-emerald-50 active:scale-[0.98] dark:border-emerald-900/40 dark:bg-emerald-950/25 dark:hover:bg-emerald-950/40"
                 >
-                  <div className="font-mono-num text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                  <span className="font-mono-num text-xl leading-none font-extrabold tracking-tight text-emerald-700 tabular-nums dark:text-emerald-400">
                     {calculation.counts.P}
                     {calculation.counts.O > 0 ? `+${calculation.counts.O}` : ''}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  </span>
+                  <span className="mt-1.5 text-[11px] leading-tight font-semibold text-slate-600 dark:text-slate-400">
                     {calculation.counts.O > 0 ? 'Present + Off' : 'Present'}
-                  </div>
+                  </span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => scrollToDutySlide(1)}
-                  className="touch-manipulation rounded-xl py-1.5 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:hover:bg-slate-800/70"
+                  onClick={openCalendarView}
+                  className="touch-manipulation flex flex-col items-center justify-center rounded-xl border border-amber-100/90 bg-amber-50/50 px-2 py-2.5 transition-colors hover:bg-amber-50 active:scale-[0.98] dark:border-amber-900/40 dark:bg-amber-950/25 dark:hover:bg-amber-950/40"
                 >
-                  <div className="font-mono-num text-lg font-bold text-amber-600 dark:text-amber-400">
+                  <span className="font-mono-num text-xl leading-none font-extrabold tracking-tight text-amber-700 tabular-nums dark:text-amber-400">
                     {calculation.counts.H + calculation.counts.L + calculation.counts.A}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  </span>
+                  <span className="mt-1.5 text-[11px] leading-tight font-semibold text-slate-600 dark:text-slate-400">
                     Absent / Leave
-                  </div>
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
                     pendingLedgerFilterRef.current = 'adv';
-                    setActiveTab('ledger');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    goToTab('ledger', true);
                   }}
-                  className="touch-manipulation rounded-xl py-1.5 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:hover:bg-slate-800/70"
+                  className="touch-manipulation flex flex-col items-center justify-center rounded-xl border border-rose-100/90 bg-rose-50/50 px-2 py-2.5 transition-colors hover:bg-rose-50 active:scale-[0.98] dark:border-rose-900/40 dark:bg-rose-950/25 dark:hover:bg-rose-950/40"
                 >
-                  <div className="font-mono-num text-lg font-bold text-rose-600 dark:text-rose-400">
+                  <span
+                    className={`font-mono-num leading-none font-extrabold tracking-tight text-rose-600 tabular-nums dark:text-rose-400 ${
+                      calculation.totalAdvance >= 100000 ? 'text-base' : 'text-xl'
+                    }`}
+                  >
                     {formatRs(calculation.totalAdvance)}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  </span>
+                  <span className="mt-1.5 text-[11px] leading-tight font-semibold text-slate-600 dark:text-slate-400">
                     Advance
-                  </div>
+                  </span>
                 </button>
               </div>
+
+              {calculation.loanRemaining > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onOpenLoanAccount?.()}
+                  className="touch-manipulation mt-2 flex w-full items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-1.5 text-left transition-colors hover:bg-amber-50 active:scale-[0.99] dark:border-amber-900/50 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                    <Wallet className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span className="truncate">Big Advance</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1 font-mono-num text-xs font-extrabold text-amber-900 tabular-nums dark:text-amber-200">
+                    <span>{formatRs(calculation.loanRemaining)}</span>
+                    {onOpenLoanAccount && (
+                      <ChevronRight className="h-3.5 w-3.5 text-amber-600/80 dark:text-amber-400/80" />
+                    )}
+                  </span>
+                </button>
+              )}
             </section>
           );
 
           const calendarCard = (
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <section
+              id="attendance-calendar-card"
+              className="scroll-mt-16 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-900"
+            >
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   aria-label="Previous month"
                   onClick={onPrevMonth}
-                  className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                  <ChevronLeft className="h-4.5 w-4.5" />
+                  <ChevronLeft className="h-4 w-4" />
                 </button>
 
                 <div className="text-center">
@@ -1291,7 +1482,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     <button
                       type="button"
                       onClick={() => openJumpPicker('month')}
-                      className="font-display inline-flex items-center gap-0.5 text-base font-bold text-slate-900 transition-colors hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
+                      className="font-display inline-flex items-center gap-0.5 text-[15px] font-bold text-slate-900 transition-colors hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
                     >
                       <span>{MONTH_NAMES[monthIndex]}</span>
                       <span className="text-[11px] opacity-60">▾</span>
@@ -1299,7 +1490,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     <button
                       type="button"
                       onClick={() => openJumpPicker('year')}
-                      className="font-mono-num inline-flex items-center gap-0.5 text-base font-bold text-slate-700 transition-colors hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-400"
+                      className="font-mono-num inline-flex items-center gap-0.5 text-[15px] font-bold text-slate-700 transition-colors hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-400"
                     >
                       <span>{year}</span>
                       <span className="text-[11px] opacity-60">▾</span>
@@ -1351,17 +1542,17 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   type="button"
                   aria-label="Next month"
                   onClick={onNextMonth}
-                  className="touch-manipulation flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
-                  <ChevronRight className="h-4.5 w-4.5" />
+                  <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="mt-3 grid grid-cols-7 gap-1.5 sm:gap-2">
+              <div className="mt-2.5 grid grid-cols-7 gap-1 sm:gap-1.5">
                 {WEEKDAYS.map((w, i) => (
                   <div
                     key={w}
-                    className={`py-1 text-center text-[11px] font-semibold ${
+                    className={`py-0.5 text-center text-[11px] font-semibold ${
                       i === 0
                         ? 'text-red-600 dark:text-red-400'
                         : 'text-slate-500 dark:text-slate-400'
@@ -1454,125 +1645,124 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             </section>
           );
 
+          if (dutyView === 'calendar') {
+            return (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDutyView('overview')}
+                    className="touch-manipulation inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
+                    <span>Summary</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openSalarySlipModal()}
+                    className="touch-manipulation inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100/80 active:scale-[0.98] dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300"
+                  >
+                    <Share2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span>WhatsApp Salary</span>
+                  </button>
+                </div>
+                {calendarCard}
+              </div>
+            );
+          }
+
           return (
-            <div>
-              {/* 2-Segment Slide Switcher */}
-              <div
-                role="tablist"
-                aria-label="Switch attendance view"
-                className="mb-3 grid grid-cols-2 rounded-xl border border-slate-200/90 bg-slate-100/90 p-1 dark:border-slate-800 dark:bg-slate-900"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={dutySlide === 0}
-                  onClick={() => scrollToDutySlide(0)}
-                  className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                    dutySlide === 0
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span>Today&apos;s Duty</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={dutySlide === 1}
-                  onClick={() => scrollToDutySlide(1)}
-                  className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                    dutySlide === 1
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <CalendarDays className="h-3.5 w-3.5 shrink-0" />
-                  <span>Calendar</span>
-                </button>
-              </div>
-
-              {/* Native Left/Right Swipeable Horizontal Snap Track */}
-              <div
-                ref={pagerRef}
-                onScroll={handlePagerScroll}
-                className="-mx-4 flex items-start snap-x snap-mandatory overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              >
-                {/* Slide 0 (Default): Today's Attendance + Monthly Overview */}
-                <div className="w-full shrink-0 snap-start snap-always px-4">
-                  <div className="space-y-3">
-                    {dutyHeroCard}
-                    {earningsCard}
-                  </div>
-                </div>
-
-                {/* Slide 1 (Left Swipe): Full Monthly Calendar */}
-                <div className="w-full shrink-0 snap-start snap-always px-4">
-                  <div className="space-y-3">
-                    {calendarCard}
-                  </div>
-                </div>
-              </div>
+            <div className="space-y-2.5">
+              {dutyHeroCard}
+              {earningsCard}
             </div>
           );
         })()}
-
-        {/* TAB 2: MY SALARY BREAKDOWN (Full Detailed HisabCard) */}
-        {activeTab === 'salary' && (
-          <div className="mx-auto w-full max-w-2xl space-y-3 sm:space-y-5">
-            <HisabCard
-              account={account}
-              year={year}
-              monthIndex={monthIndex}
-              upToDate={upToDate}
-              monthStart={monthStart}
-              monthEnd={monthEnd}
-              calculation={calculation}
-              defaultSalaryRule={defaultSalaryRule}
-              readOnlyFinance={readOnlyFinance || isStaffSystemLocked}
-              readOnlyHint={
-                isStaffSystemLocked
-                  ? '🔒 Salary is locked due to a data mismatch — resolve with your employer'
-                  : undefined
-              }
-              salaryMismatch={
-                accountMismatches.find(
-                  (m) =>
-                    m.kind === 'salary' &&
-                    m.ymKey === `${year}-${String(monthIndex + 1).padStart(2, '0')}`
-                ) ||
-                accountMismatches.find((m) => m.kind === 'salary') ||
-                null
-              }
-              onSendMismatchReview={isStaffCloud ? onSendMismatchReview : undefined}
-              isCurrentMonth={year === todayYearNum && monthIndex === todayMonthIdx}
-              onOpenMonthPicker={() => openJumpPicker('month')}
-              onOpenYearPicker={() => openJumpPicker('year')}
-              onResetToCurrentMonth={onResetToCurrentMonth}
-              onChangeUpToDate={onChangeUpToDate}
-              onChangeSalary={onChangeSalary}
-              onChangeSalaryRule={(rule, options) => {
-                onChangeSalaryRule(rule, options);
-                showToast(
-                  options?.setAsDefault
-                    ? 'Default salary rule saved'
-                    : 'Salary calculation rule saved'
-                );
-              }}
-              onShareLedger={() => setShareOpen(true)}
-              onOpenLoanAccount={onOpenLoanAccount}
-              onOpenTransactions={(filter) => {
-                pendingLedgerFilterRef.current = filter;
-                setActiveTab('ledger');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onJumpToMonthYear={onJumpToMonthYear}
-            />
+            {activeTab === 'duty' && (
+              <div className="mt-3">
+                <AdBanner variant="banner" format="horizontal" />
+              </div>
+            )}
           </div>
-        )}
+        </div>
 
-        {/* TAB 3: CLEAN PASSBOOK-FIRST LEDGER (NO DUPLICATE TOGGLES, COLLAPSED ENTRY FORM) */}
-        {activeTab === 'ledger' && (() => {
+        {/* SLIDE 2: SALARY */}
+        <div
+          ref={(el) => {
+            slideScrollRefs.current[1] = el;
+          }}
+          className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
+        >
+          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+            {dataLockBanner}
+            <div className="mx-auto w-full max-w-2xl space-y-3 sm:space-y-5">
+              <HisabCard
+                account={account}
+                year={year}
+                monthIndex={monthIndex}
+                upToDate={upToDate}
+                monthStart={monthStart}
+                monthEnd={monthEnd}
+                calculation={calculation}
+                defaultSalaryRule={defaultSalaryRule}
+                readOnlyFinance={readOnlyFinance || isStaffSystemLocked}
+                readOnlyHint={
+                  isStaffSystemLocked
+                    ? '🔒 Salary is locked due to a data mismatch — resolve with your employer'
+                    : undefined
+                }
+                salaryMismatch={
+                  accountMismatches.find(
+                    (m) =>
+                      m.kind === 'salary' &&
+                      m.ymKey === `${year}-${String(monthIndex + 1).padStart(2, '0')}`
+                  ) ||
+                  accountMismatches.find((m) => m.kind === 'salary') ||
+                  null
+                }
+                onSendMismatchReview={isStaffCloud ? onSendMismatchReview : undefined}
+                isCurrentMonth={year === todayYearNum && monthIndex === todayMonthIdx}
+                onOpenMonthPicker={() => openJumpPicker('month')}
+                onOpenYearPicker={() => openJumpPicker('year')}
+                onResetToCurrentMonth={onResetToCurrentMonth}
+                onChangeUpToDate={onChangeUpToDate}
+                onChangeSalary={onChangeSalary}
+                onChangeSalaryRule={(rule, options) => {
+                  onChangeSalaryRule(rule, options);
+                  showToast(
+                    options?.setAsDefault
+                      ? 'Default salary rule saved'
+                      : 'Salary calculation rule saved'
+                  );
+                }}
+                onShareLedger={() => openSalarySlipModal()}
+                onOpenLoanAccount={onOpenLoanAccount}
+                onOpenTransactions={(filter) => {
+                  pendingLedgerFilterRef.current = filter;
+                  goToTab('ledger', true);
+                }}
+                onJumpToMonthYear={onJumpToMonthYear}
+              />
+            </div>
+            {activeTab === 'salary' && (
+              <div className="mt-3">
+                <AdBanner variant="banner" format="horizontal" />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* SLIDE 3: TRANSACTIONS */}
+        <div
+          ref={(el) => {
+            slideScrollRefs.current[2] = el;
+          }}
+          className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
+        >
+          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+            {dataLockBanner}
+            {(() => {
           const filteredMonthMoney =
             ledgerFilter === 'all'
               ? calculation.monthMoney
@@ -2187,7 +2377,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               </div>
             </section>
 
-            {/* Quiet Compact Big Advance / Loan (EMI) Row Below Passbook */}
+            {/* Quiet Compact Big Advance (EMI) Row Below Passbook */}
             {onOpenLoanAccount && (
               <button
                 type="button"
@@ -2198,8 +2388,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
                   <span className="truncate text-xs font-bold text-amber-950 dark:text-amber-200">
                     {calculation.loanTotalAdded > 0
-                      ? `Loan / Big Advance · Balance ${formatRs(calculation.loanRemaining)}`
-                      : 'Loan / Big Advance (EMI Account)'}
+                      ? `Big Advance · Balance ${formatRs(calculation.loanRemaining)}`
+                      : 'Big Advance (EMI Account)'}
                   </span>
                 </span>
                 <span className="shrink-0 whitespace-nowrap text-xs font-bold text-amber-800 dark:text-amber-300">
@@ -2210,20 +2400,35 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           </div>
           );
         })()}
+            {activeTab === 'ledger' && (
+              <div className="mt-3">
+                <AdBanner variant="banner" format="horizontal" />
+              </div>
+            )}
+          </div>
+        </div>
 
-        {/* TAB 4: PROFILE, SETTINGS, PRIVACY & SUPPORT */}
-        {activeTab === 'profile' && (() => {
+        {/* SLIDE 4: PROFILE */}
+        <div
+          ref={(el) => {
+            slideScrollRefs.current[3] = el;
+          }}
+          className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
+        >
+          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+            {dataLockBanner}
+            {(() => {
           const isPersonalStaff = userType === 'staff' || cloudRole === 'staff';
+          const monthlySal = calculation.salary || calculation.lastKnownSalary || 0;
           const roleText = isPersonalStaff
-            ? 'Staff Account'
+            ? prefs.workplace.trim()
+              ? `Staff · ${prefs.workplace.trim()}`
+              : 'Staff Account'
             : activeShopName
-              ? `Shopkeeper · ${activeShopName} · ${accountsCount} Staff`
-              : `Shopkeeper · ${accountsCount} Staff`;
-          const metaParts = [
-            roleText,
-            prefs.workplace.trim() && isPersonalStaff ? prefs.workplace.trim() : '',
-            account.ph ? account.ph : '',
-          ].filter(Boolean);
+              ? `Shopkeeper · ${activeShopName}`
+              : 'Shopkeeper';
+          const metaParts = [roleText, account.ph ? account.ph : ''].filter(Boolean);
+
           const saveProfileInline = () => {
             const patch: { name?: string; ph?: string } = {};
             const trimmedName = nameInput.trim();
@@ -2242,10 +2447,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           };
 
           return (
-            <div className="mx-auto w-full max-w-xl space-y-4">
-              {/* 1. Clean Identity Hero Card */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                <div className="flex items-center gap-4">
+            <div className="mx-auto w-full max-w-xl space-y-3">
+              {/* 1. Identity + Live Attendance & Payroll Snapshot Card */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center gap-3.5">
                   <div className="relative shrink-0">
                     <Avatar
                       account={account}
@@ -2269,50 +2474,114 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <h1 className="font-display truncate text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    <h1 className="font-display truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">
                       {account.name}
                     </h1>
                     <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                       {metaParts.join(' · ')}
                     </p>
                     {firebaseUserEmail && (
-                      <p className="mt-1 truncate text-xs font-medium text-indigo-600 dark:text-indigo-400">
-                        {firebaseUserEmail}
+                      <p className="mt-1 flex items-center gap-1 truncate text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{firebaseUserEmail}</span>
                       </p>
                     )}
                   </div>
-                </div>
 
-                {/* Focused Primary Action Row */}
-                <div className="mt-4 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setProfileEditOpen((v) => !v)}
-                    className={`touch-manipulation inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${
+                    aria-label={profileEditOpen ? 'Close profile editor' : 'Edit profile'}
+                    className={`touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors active:scale-95 ${
                       profileEditOpen
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                        : 'border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
+                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                     }`}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
-                    <span>{profileEditOpen ? 'Close' : 'Edit Profile'}</span>
+                    {profileEditOpen ? (
+                      <X className="h-4 w-4" />
+                    ) : (
+                      <Pencil className="h-4 w-4" />
+                    )}
                   </button>
-                  {!isPersonalStaff && canCreateAccount && (
+                </div>
+
+                {/* Integrated 3-Column Live Attendance & Pay Strip */}
+                <div className="mt-3.5 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-3 dark:divide-slate-800 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => goToTab('salary', true)}
+                    className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                  >
+                    <span className="font-mono-num block truncate text-sm font-bold text-slate-900 tabular-nums dark:text-white">
+                      {monthlySal > 0 ? formatRs(monthlySal) : 'Set'}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                      Monthly Salary
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => goToTab('duty', true)}
+                    className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                  >
+                    <span className="font-mono-num block truncate text-sm font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                      {calculation.counts.P}P
+                      {calculation.counts.A > 0 ? (
+                        <span className="text-rose-500 dark:text-rose-400">
+                          {' '}· {calculation.counts.A}A
+                        </span>
+                      ) : calculation.counts.H > 0 ? (
+                        <span className="text-amber-500 dark:text-amber-400">
+                          {' '}· {calculation.counts.H}H
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                      {MONTH_NAMES[monthIndex].slice(0, 3)} Attendance
+                    </span>
+                  </button>
+
+                  {isPersonalStaff ? (
                     <button
                       type="button"
-                      onClick={onOpenCreateAccount}
-                      className="touch-manipulation inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 active:scale-[0.98]"
+                      onClick={() => goToTab('salary', true)}
+                      className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                     >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      <span>Add Staff</span>
+                      <span
+                        className={`font-mono-num block truncate text-sm font-bold tabular-nums ${
+                          calculation.netBalance < 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-indigo-600 dark:text-indigo-400'
+                        }`}
+                      >
+                        {formatRs(calculation.netBalance)}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                        Net Payable
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenAccountList}
+                      className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                    >
+                      <span className="font-mono-num block truncate text-sm font-bold text-indigo-600 tabular-nums dark:text-indigo-400">
+                        {accountsCount}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                        Total Staff
+                      </span>
                     </button>
                   )}
                 </div>
 
                 {/* Collapsible Inline Profile Editor */}
                 {profileEditOpen && (
-                  <div className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="mt-3.5 space-y-3 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div className="min-w-0">
                         <label
                           htmlFor="profile-name-input"
@@ -2367,7 +2636,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       />
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
                       {onOpenEditProfile ? (
                         <button
                           type="button"
@@ -2393,27 +2662,34 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 )}
               </section>
 
+              {/* 1.2 Quick Add Staff Action (Shopkeeper) */}
+              {!isPersonalStaff && canCreateAccount && (
+                <button
+                  type="button"
+                  onClick={onOpenCreateAccount}
+                  className="touch-manipulation inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 active:scale-[0.98]"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>Add Staff</span>
+                </button>
+              )}
+
               {/* 1.5 Owner / Authorized Manager Live Data Lock & Mismatch Panel */}
               {!isPersonalStaff && ownerDataLockPanel && (
                 <div>{ownerDataLockPanel}</div>
               )}
 
-              {/* 2. Shopkeeper / Account & Sync */}
+              {/* 2. Workspace, Sync & Reminder Settings (Single Compact Card) */}
               <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                <div className="px-4 pt-3.5 pb-1">
-                  <h2 className="font-display text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    {isPersonalStaff ? 'Account & Shop Sync' : 'Shopkeeper Controls'}
-                  </h2>
-                </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {!isPersonalStaff && (
                     <button
                       type="button"
                       onClick={onOpenAccountList}
-                      className="touch-manipulation flex min-h-[60px] w-full items-center gap-3.5 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                      className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
                     >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
-                        <Users className="h-4.5 w-4.5" />
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                        <Users className="h-4 w-4" />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
@@ -2433,10 +2709,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <button
                     type="button"
                     onClick={onOpenShopConnect}
-                    className="touch-manipulation flex min-h-[60px] w-full items-center gap-3.5 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                    className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
-                      <ShieldCheck className="h-4.5 w-4.5" />
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+                      <ShieldCheck className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
@@ -2450,57 +2726,58 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       </span>
                       <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
                         {isPersonalStaff
-                          ? 'Link your account with shopkeeper via Shop Code'
-                          : 'Auto-lock staff on data mismatch & manage team'}
+                          ? 'Link with shopkeeper via Shop Code'
+                          : 'Cloud backup, shop code & mismatch lock'}
                       </span>
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                   </button>
+
+                  {!isPersonalStaff && onOpenLoanAccount && (
+                    <button
+                      type="button"
+                      onClick={onOpenLoanAccount}
+                      className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                        <Wallet className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                          Big Advance (EMI)
+                        </span>
+                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                          {calculation.loanRemaining > 0
+                            ? `Active balance ${formatRs(calculation.loanRemaining)}`
+                            : 'Track big advances & monthly EMI'}
+                        </span>
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    </button>
+                  )}
                 </div>
               </section>
 
-              {/* 3. Support & Privacy (Clean 2-row card) */}
+              {/* 3. Ultra-Compact Support & Privacy Bar (2-Column Split) */}
               {onOpenLegal && (
-                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => onOpenLegal('contact')}
-                      className="touch-manipulation flex min-h-[58px] w-full items-center gap-3.5 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
-                        <Mail className="h-4.5 w-4.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          Developer Contact
-                        </span>
-                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          Help, bug reports &amp; feedback
-                        </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
+                <section className="grid grid-cols-2 divide-x divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('contact')}
+                    className="touch-manipulation flex min-h-[48px] items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 active:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/60"
+                  >
+                    <Mail className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <span>Contact Support</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onOpenLegal('privacy')}
-                      className="touch-manipulation flex min-h-[58px] w-full items-center gap-3.5 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
-                        <ShieldCheck className="h-4.5 w-4.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          Privacy &amp; Terms
-                        </span>
-                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          Data protection &amp; terms of use
-                        </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('privacy')}
+                    className="touch-manipulation flex min-h-[48px] items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 active:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/60"
+                  >
+                    <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>Privacy &amp; Terms</span>
+                  </button>
                 </section>
               )}
 
@@ -2523,10 +2800,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             </div>
           );
         })()}
-
-        {/* Single stable in-flow bottom ad so tab switches & refreshes never stall */}
-        <div className="mx-auto mt-3 w-full max-w-lg">
-          <AdBanner variant="banner" format="horizontal" />
+            {activeTab === 'profile' && (
+              <div className="mt-3">
+                <AdBanner variant="banner" format="horizontal" />
+              </div>
+            )}
+          </div>
         </div>
       </main>
 
@@ -2551,8 +2830,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 if (activeTab === tabKey) {
                   triggerPullRefresh();
                 } else {
-                  setActiveTab(tabKey);
-                  window.scrollTo({ top: 0, behavior: 'auto' });
+                  goToTab(tabKey, true);
                 }
               }}
               className={`touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold tracking-tight transition-colors ${
@@ -2655,62 +2933,708 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         onClose={() => setJumpPicker((p) => ({ ...p, open: false }))}
       />
 
-      {/* WhatsApp Salary Slip Preview Modal */}
-      {shareOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
-          onClick={() => setShareOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                Salary Statement
-              </h3>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setShareOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      {/* Printable Document Form Salary Slip Modal */}
+      {shareOpen &&
+        (() => {
+          const hasOpening = Math.round(slipCalculation.openingBalance) !== 0;
+          const advItems = slipCalculation.monthMoney.filter(
+            (m) => m.t === 'adv' && m.d <= upToDate
+          );
+          const selectedPrinterObj = printerConfig.printers.find(
+            (p) => p.id === printerConfig.selectedPrinterId
+          );
 
-            <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-sans text-xs leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-              {statementText}
-            </pre>
+          const renderPaperDocument = (forPrint = false) => (
+            <div
+              className={`overflow-hidden bg-white text-slate-900 ${
+                forPrint
+                  ? 'w-full border border-slate-300'
+                  : 'rounded-xl border border-slate-300/90 shadow-sm'
+              }`}
+            >
+              {/* Top Indigo Document Accent Bar */}
+              <div className="h-1.5 w-full bg-indigo-600" />
 
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handleCopySlip()}
-                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              >
-                {copiedSlip ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-                <span>{copiedSlip ? 'Copied' : 'Copy Text'}</span>
-              </button>
-              <a
-                href={`https://wa.me/${formattedWaPhone}?text=${encodeURIComponent(statementText)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-              >
-                <Share2 className="h-4 w-4" />
-                <span>Send on WhatsApp</span>
-              </a>
+              <div className={forPrint ? 'space-y-4 p-6' : 'space-y-2 p-3'}>
+                {/* Document Title Header */}
+                <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-2">
+                  <div className="min-w-0">
+                    <p
+                      className={`truncate font-display font-extrabold text-slate-900 ${
+                        forPrint ? 'text-lg' : 'text-sm'
+                      }`}
+                    >
+                      {slipOrgTitle}
+                    </p>
+                    <p
+                      className={`font-medium text-slate-500 ${
+                        forPrint ? 'text-xs' : 'text-[10px]'
+                      }`}
+                    >
+                      Monthly Employee Payslip Statement
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p
+                      className={`font-extrabold tracking-wider text-indigo-700 uppercase ${
+                        forPrint ? 'text-base' : 'text-xs'
+                      }`}
+                    >
+                      SALARY SLIP
+                    </p>
+                    <p
+                      className={`font-semibold text-slate-700 ${
+                        forPrint ? 'text-xs' : 'text-[11px]'
+                      }`}
+                    >
+                      {MONTH_NAMES[monthIndex]} {year}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Employee & Pay Period Form Box */}
+                <div
+                  className={`grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 ${
+                    forPrint ? 'text-xs' : 'text-[11px]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className="block text-[9px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Employee Name
+                    </span>
+                    <span className="block truncate font-bold text-slate-900">
+                      {slipAccount.name}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-[9px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Pay Period
+                    </span>
+                    <span className="block truncate font-semibold text-slate-800">
+                      {formatDisplayDate(monthStart)} – {formatDisplayDate(upToDate)}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-[9px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Mobile No.
+                    </span>
+                    <span className="block truncate font-semibold text-slate-800">
+                      {slipAccount.ph || '—'}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="block text-[9px] font-semibold tracking-wide text-slate-500 uppercase">
+                      Monthly Salary
+                    </span>
+                    <span className="font-mono-num block truncate font-bold text-slate-900 tabular-nums">
+                      {slipCalculation.salary > 0
+                        ? `${formatRs(slipCalculation.salary)} (${formatRs(slipCalculation.perDayRate)}/d)`
+                        : 'Not Set'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 1. Attendance Summary Table */}
+                <div>
+                  <p className="mb-1 text-[10px] font-bold tracking-wider text-slate-600 uppercase">
+                    1. Attendance Summary
+                  </p>
+                  <div className="grid grid-cols-5 divide-x divide-slate-200 overflow-hidden rounded-lg border border-slate-200 text-center">
+                    <div className="bg-emerald-50/70 py-1">
+                      <span className="font-mono-num block text-xs font-extrabold text-emerald-700 tabular-nums">
+                        {slipCalculation.counts.P}
+                      </span>
+                      <span className="text-[9px] font-semibold text-slate-600">
+                        Present
+                      </span>
+                    </div>
+                    <div className="bg-violet-50/70 py-1">
+                      <span className="font-mono-num block text-xs font-extrabold text-violet-700 tabular-nums">
+                        {slipCalculation.counts.H}
+                      </span>
+                      <span className="text-[9px] font-semibold text-slate-600">
+                        Half Day
+                      </span>
+                    </div>
+                    <div className="bg-slate-50 py-1">
+                      <span className="font-mono-num block text-xs font-extrabold text-slate-700 tabular-nums">
+                        {slipCalculation.counts.O}
+                      </span>
+                      <span className="text-[9px] font-semibold text-slate-600">
+                        Holiday
+                      </span>
+                    </div>
+                    <div className="bg-amber-50/70 py-1">
+                      <span className="font-mono-num block text-xs font-extrabold text-amber-700 tabular-nums">
+                        {slipCalculation.counts.L}
+                      </span>
+                      <span className="text-[9px] font-semibold text-slate-600">
+                        Leave
+                      </span>
+                    </div>
+                    <div className="bg-rose-50/70 py-1">
+                      <span className="font-mono-num block text-xs font-extrabold text-rose-700 tabular-nums">
+                        {slipCalculation.counts.A}
+                      </span>
+                      <span className="text-[9px] font-semibold text-slate-600">
+                        Absent
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between rounded-md bg-slate-100 px-2.5 py-0.5 text-[10px]">
+                    <span className="font-semibold text-slate-600">
+                      Total Payable Days
+                    </span>
+                    <span className="font-mono-num font-extrabold text-slate-900 tabular-nums">
+                      {slipCalculation.payableDays} days
+                    </span>
+                  </div>
+                </div>
+
+                {/* 2. Earnings & Deductions Formal Table */}
+                <div>
+                  <p className="mb-1 text-[10px] font-bold tracking-wider text-slate-600 uppercase">
+                    2. Earnings &amp; Deductions
+                  </p>
+                  <div className="overflow-hidden rounded-lg border border-slate-200 text-[11px]">
+                    <div className="flex items-center justify-between bg-slate-800 px-2.5 py-1 text-[10px] font-bold tracking-wide text-white uppercase">
+                      <span>Particulars</span>
+                      <span>Amount (₹)</span>
+                    </div>
+
+                    <div className="divide-y divide-slate-200">
+                      {hasOpening && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">
+                            Previous Balance (Opening)
+                          </span>
+                          <span
+                            className={`font-mono-num shrink-0 font-bold tabular-nums ${
+                              slipCalculation.openingBalance > 0
+                                ? 'text-emerald-700'
+                                : 'text-rose-700'
+                            }`}
+                          >
+                            {slipCalculation.openingBalance > 0
+                              ? `+ ${formatRs(slipCalculation.openingBalance)}`
+                              : `− ${formatRs(Math.abs(slipCalculation.openingBalance))}`}
+                          </span>
+                        </div>
+                      )}
+
+                      {slipCalculation.salary > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">
+                            This Month Earned ({slipCalculation.payableDays}d)
+                          </span>
+                          <span className="font-mono-num shrink-0 font-bold text-emerald-700 tabular-nums">
+                            + {formatRs(slipCalculation.grossEarned)}
+                          </span>
+                        </div>
+                      )}
+
+                      {slipCalculation.totalAdvance > 0 && (
+                        <div className="px-2.5 py-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-slate-700">
+                              Advance Taken
+                            </span>
+                            <span className="font-mono-num shrink-0 font-bold text-rose-700 tabular-nums">
+                              − {formatRs(slipCalculation.totalAdvance)}
+                            </span>
+                          </div>
+                          {advItems.length > 0 && (
+                            <div className="mt-0.5 space-y-0.5 pl-3 text-[10px] text-slate-500">
+                              {advItems.map((m) => {
+                                const reason = getMoneyEntryNote(slipAccount, m);
+                                return (
+                                  <div
+                                    key={m.id}
+                                    className="flex items-center justify-between gap-2"
+                                  >
+                                    <span className="truncate">
+                                      ↳ {formatDisplayDate(m.d)}
+                                      {reason ? ` · ${reason}` : ''}
+                                    </span>
+                                    <span className="font-mono-num shrink-0 tabular-nums">
+                                      {formatRs(m.a)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {slipCalculation.totalLoanEmi > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">
+                            Big Advance EMI
+                          </span>
+                          <span className="font-mono-num shrink-0 font-bold text-amber-700 tabular-nums">
+                            − {formatRs(slipCalculation.totalLoanEmi)}
+                          </span>
+                        </div>
+                      )}
+
+                      {slipCalculation.totalPayment > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">
+                            Salary Paid
+                          </span>
+                          <span className="font-mono-num shrink-0 font-bold text-rose-700 tabular-nums">
+                            − {formatRs(slipCalculation.totalPayment)}
+                          </span>
+                        </div>
+                      )}
+
+                      {!hasOpening &&
+                        slipCalculation.salary <= 0 &&
+                        slipCalculation.totalAdvance <= 0 &&
+                        slipCalculation.totalLoanEmi <= 0 &&
+                        slipCalculation.totalPayment <= 0 && (
+                          <div className="px-2.5 py-1.5 text-[11px] text-slate-500">
+                            No salary or advance entries recorded yet.
+                          </div>
+                        )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Final Net Payable Highlight Box */}
+                <div
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 ${
+                    slipCalculation.netBalance < 0
+                      ? 'border-rose-300 bg-rose-50'
+                      : 'border-indigo-300 bg-indigo-50/90'
+                  }`}
+                >
+                  <span className="text-xs font-extrabold tracking-wide text-slate-900 uppercase">
+                    Final Net Payable
+                  </span>
+                  <span
+                    className={`font-mono-num text-lg font-extrabold tabular-nums ${
+                      slipCalculation.netBalance < 0
+                        ? 'text-rose-700'
+                        : 'text-indigo-800'
+                    }`}
+                  >
+                    {formatRs(slipCalculation.netBalance)}
+                  </span>
+                </div>
+
+                {slipCalculation.loanTotalAdded > 0 && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900">
+                    <span>Big Advance Remaining</span>
+                    <span className="font-mono-num tabular-nums">
+                      {formatRs(slipCalculation.loanRemaining)}
+                    </span>
+                  </div>
+                )}
+
+                {/* Formal Signature Strip */}
+                <div
+                  className={`grid grid-cols-2 gap-6 text-[10px] text-slate-500 ${
+                    forPrint ? 'pt-10' : 'pt-3.5'
+                  }`}
+                >
+                  <div className="border-t border-slate-300 pt-1">
+                    <span className="font-semibold text-slate-700">
+                      Employer Signature
+                    </span>
+                  </div>
+                  <div className="border-t border-slate-300 pt-1 text-right">
+                    <span className="font-semibold text-slate-700">
+                      Employee Signature
+                    </span>
+                  </div>
+                </div>
+                <p className="text-center text-[9px] text-slate-400">
+                  Generated on {formatDisplayDate(todayKey)} · Computer-generated Payslip
+                </p>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+
+          return (
+            <>
+              {typeof document !== 'undefined' &&
+                createPortal(
+                  <div id="salary-slip-print-root">
+                    {renderPaperDocument(true)}
+                  </div>,
+                  document.body
+                )}
+
+              <div
+                className="fixed inset-0 z-50 flex flex-col bg-slate-100 sm:items-center sm:justify-center sm:bg-black/60 sm:p-4 sm:backdrop-blur-xs dark:bg-slate-950"
+                onClick={() => {
+                  setAddPrinterOpen(false);
+                  setPrinterPanelOpen(false);
+                  setShareOpen(false);
+                }}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex h-full w-full flex-col bg-slate-100 sm:h-auto sm:max-h-[94dvh] sm:max-w-lg sm:overflow-hidden sm:rounded-2xl sm:border sm:border-slate-200 sm:shadow-2xl dark:bg-slate-950 dark:sm:border-slate-800"
+                >
+                  {/* Compact Top Action Bar (Close Button + Multi-Staff Selector when applicable) */}
+                  <div className="flex shrink-0 items-center justify-between gap-2 px-2.5 pt-2 pt-safe">
+                    {hasMultipleStaffs ? (
+                      <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+                        {orderedSlipStaffs.map((staffItem, idx) => {
+                          const isSelected = staffItem.id === slipAccount.id;
+                          return (
+                            <button
+                              key={staffItem.id}
+                              type="button"
+                              onClick={() => setSlipTargetId(staffItem.id)}
+                              className={`touch-manipulation inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                isSelected
+                                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                              }`}
+                            >
+                              <Avatar account={staffItem} index={idx} size="sm" className="!h-5 !w-5 !text-[10px]" />
+                              <span className="max-w-[110px] truncate">{staffItem.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div />
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Close"
+                      onClick={() => {
+                        setAddPrinterOpen(false);
+                        setPrinterPanelOpen(false);
+                        setShareOpen(false);
+                      }}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-500 shadow-2xs hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Full-Height Printable Paper Sheet View */}
+                  <div className="flex-1 overflow-y-auto px-2.5 pt-2 pb-2.5 sm:px-3.5 sm:pb-3.5">
+                    {renderPaperDocument(false)}
+                  </div>
+
+                  {/* Sticky Bottom Controls & Printer Setup */}
+                  <div className="shrink-0 border-t border-slate-200 bg-white px-3.5 py-2.5 pb-safe dark:border-slate-800 dark:bg-slate-900">
+                  {/* Printer & Print Setup Panel */}
+                  {printerPanelOpen && (
+                    <div className="mb-2.5 max-h-[42vh] space-y-2.5 overflow-y-auto rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3 dark:border-indigo-900/70 dark:bg-indigo-950/40">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          Printer &amp; Paper Setup
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPrinterHint(null);
+                              setAddPrinterOpen((prev) => !prev);
+                            }}
+                            className="flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>{addPrinterOpen ? 'Close' : 'Add Printer'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddPrinterOpen(false);
+                              setPrinterPanelOpen(false);
+                            }}
+                            className="rounded-lg p-1 text-slate-400 hover:bg-white/70 hover:text-slate-700 dark:hover:bg-slate-800"
+                            aria-label="Close printer setup"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Paper Format Choice */}
+                      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/90 p-1 dark:bg-slate-900/80">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPaperSize('a4')}
+                          className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                            printerConfig.paperSize === 'a4'
+                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                          }`}
+                        >
+                          A4 Full Sheet
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPaperSize('receipt')}
+                          className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                            printerConfig.paperSize === 'receipt'
+                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                          }`}
+                        >
+                          Receipt (80mm / 58mm)
+                        </button>
+                      </div>
+
+                      {/* Inline Add Printer Form */}
+                      {addPrinterOpen && (
+                        <div className="space-y-2 rounded-xl border border-indigo-200 bg-white p-2.5 dark:border-indigo-800 dark:bg-slate-900">
+                          <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
+                            {(
+                              [
+                                { id: 'wifi', label: 'Wi-Fi' },
+                                { id: 'bluetooth', label: 'Bluetooth' },
+                                { id: 'usb', label: 'USB' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setNewPrinterType(opt.id);
+                                  setPrinterHint(null);
+                                }}
+                                className={`rounded-md py-1 text-[11px] font-semibold transition ${
+                                  newPrinterType === opt.id
+                                    ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-900 dark:text-indigo-300'
+                                    : 'text-slate-600 dark:text-slate-400'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          <input
+                            type="text"
+                            value={newPrinterName}
+                            onChange={(e) => {
+                              setNewPrinterName(e.target.value);
+                              if (printerHint) setPrinterHint(null);
+                            }}
+                            placeholder={
+                              newPrinterType === 'bluetooth'
+                                ? 'Printer Name (e.g. RPP02N Thermal)'
+                                : newPrinterType === 'usb'
+                                  ? 'Printer Name (e.g. Canon LBP2900)'
+                                  : 'Printer Name (e.g. HP LaserJet Wi-Fi)'
+                            }
+                            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                          />
+
+                          {newPrinterType === 'wifi' && (
+                            <input
+                              type="text"
+                              value={newPrinterAddress}
+                              onChange={(e) => setNewPrinterAddress(e.target.value)}
+                              placeholder="Optional IP / Host (e.g. 192.168.1.50)"
+                              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                            />
+                          )}
+
+                          {newPrinterType === 'bluetooth' && (
+                            <button
+                              type="button"
+                              disabled={slipBusy !== null}
+                              onClick={() => void handleScanBluetoothPrinter()}
+                              className="flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                            >
+                              <Bluetooth className="h-3.5 w-3.5" />
+                              <span>
+                                {slipBusy === 'bt'
+                                  ? 'Scanning Nearby…'
+                                  : 'Scan Nearby Bluetooth Printer'}
+                              </span>
+                            </button>
+                          )}
+
+                          {printerHint && (
+                            <p className="rounded-lg bg-amber-50 px-2 py-1.5 text-[10px] leading-snug font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                              {printerHint}
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddPrinterOpen(false);
+                                setPrinterHint(null);
+                              }}
+                              className="rounded-lg border border-slate-200 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveManualPrinter}
+                              className="rounded-lg bg-indigo-600 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                            >
+                              Save Printer
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Saved Printers Selector List */}
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectSavedPrinter('system-default')}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
+                            printerConfig.selectedPrinterId === 'system-default'
+                              ? 'border-indigo-500 bg-white ring-1 ring-indigo-500/30 dark:bg-slate-900'
+                              : 'border-slate-200/90 bg-white/80 hover:bg-white dark:border-slate-700 dark:bg-slate-900/70'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <span className="block truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+                              System Printer (Wi-Fi / USB / OS)
+                            </span>
+                            <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                              Uses phone/PC Print Manager
+                            </span>
+                          </div>
+                          {printerConfig.selectedPrinterId === 'system-default' && (
+                            <Check className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                          )}
+                        </button>
+
+                        {printerConfig.printers.map((pr) => {
+                          const isSelected =
+                            printerConfig.selectedPrinterId === pr.id;
+                          const typeTag =
+                            pr.type === 'bluetooth'
+                              ? 'Bluetooth'
+                              : pr.type === 'usb'
+                                ? 'USB'
+                                : 'Wi-Fi';
+                          return (
+                            <div
+                              key={pr.id}
+                              className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 transition ${
+                                isSelected
+                                  ? 'border-indigo-500 bg-white ring-1 ring-indigo-500/30 dark:bg-slate-900'
+                                  : 'border-slate-200/90 bg-white/80 dark:border-slate-700 dark:bg-slate-900/70'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleSelectSavedPrinter(pr.id)}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <span className="block truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+                                  {pr.name}
+                                </span>
+                                <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">
+                                  {typeTag}
+                                  {pr.address ? ` · ${pr.address}` : ''}
+                                  {btDeviceMapRef.current[pr.id]
+                                    ? ' · Live Connected'
+                                    : ''}
+                                </span>
+                              </button>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {isSelected && (
+                                  <Check className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveSavedPrinter(pr.id)}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                                  aria-label={`Remove ${pr.name}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Primary Print Trigger */}
+                      <button
+                        type="button"
+                        disabled={slipBusy !== null}
+                        onClick={() => void handlePrintWithSelectedPrinter()}
+                        className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                      >
+                        <Printer className="h-4 w-4 shrink-0" />
+                        <span className="truncate">
+                          {slipBusy === 'bt'
+                            ? 'Printing…'
+                            : selectedPrinterObj
+                              ? `Print Now (${selectedPrinterObj.name})`
+                              : 'Select Printer & Print'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Clean 3-Button Action Row: Print | PDF | WhatsApp */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      disabled={slipBusy !== null}
+                      onClick={() => {
+                        setPrinterPanelOpen((prev) => {
+                          if (prev) setAddPrinterOpen(false);
+                          return !prev;
+                        });
+                      }}
+                      className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-semibold transition disabled:opacity-60 ${
+                        printerPanelOpen
+                          ? 'bg-indigo-700 text-white ring-2 ring-indigo-300 dark:ring-indigo-700'
+                          : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                      }`}
+                    >
+                      <Printer className="h-4 w-4 shrink-0" />
+                      <span>Print</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={slipBusy !== null}
+                      onClick={handleDownloadSlipPdf}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      <Download className="h-4 w-4 shrink-0" />
+                      <span>{slipBusy === 'pdf' ? 'Saving…' : 'PDF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={slipBusy !== null}
+                      onClick={() => void handleShareSlipPdf()}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-2.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      <Share2 className="h-4 w-4 shrink-0" />
+                      <span>{slipBusy === 'share' ? 'Opening…' : 'WhatsApp'}</span>
+                    </button>
+                  </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          );
+        })()}
 
       {/* Save Confirmation Toast */}
       {toastMessage && (
-        <div className="fixed inset-x-4 bottom-18 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-xl dark:border-slate-700 dark:bg-slate-800">
+        <div
+          className={`fixed inset-x-4 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-xl dark:border-slate-700 dark:bg-slate-800 ${
+            shareOpen ? 'top-4' : 'bottom-18'
+          }`}
+        >
           <span className="truncate">{toastMessage}</span>
         </div>
       )}

@@ -204,7 +204,12 @@ export default function App() {
   const [todayKey, setTodayKey] = useState<string>(initialToday.key);
   const [year, setYear] = useState<number>(initialToday.y);
   const [monthIndex, setMonthIndex] = useState<number>(initialToday.m);
-  const [upToDate, setUpToDate] = useState<string>(initialToday.key);
+  const [manualUpToDate, setManualUpToDate] = useState<{
+    accountId: string;
+    ym: string;
+    date: string;
+  } | null>(null);
+  const currentAccountIdRef = useRef<string>('');
   const [resumeTick, setResumeTick] = useState<number>(0);
 
   const resetToCurrentMonth = useCallback(() => {
@@ -212,22 +217,17 @@ export default function App() {
     setTodayKey(live.key);
     setYear(live.y);
     setMonthIndex(live.m);
-    setUpToDate(live.key);
+    setManualUpToDate(null);
     setSelectedDateKey(null);
   }, [getLiveToday]);
 
   const handleJumpToMonthYear = useCallback(
     (nextYear: number, nextMonthIndex: number) => {
-      const targetDays = new Date(nextYear, nextMonthIndex + 1, 0).getDate();
-      const targetStart = makeDateKey(nextYear, nextMonthIndex, 1);
-      const targetEnd = makeDateKey(nextYear, nextMonthIndex, targetDays);
-      const nextUpTo =
-        todayKey >= targetStart && todayKey <= targetEnd ? todayKey : targetEnd;
       setYear(nextYear);
       setMonthIndex(nextMonthIndex);
-      setUpToDate(nextUpTo);
+      setManualUpToDate(null);
     },
-    [todayKey]
+    []
   );
 
   const handleChangeUpToDate = useCallback((nextDateKey: string) => {
@@ -243,11 +243,19 @@ export default function App() {
       ) {
         setYear(parsedYear);
         setMonthIndex(parsedMonth);
-        setUpToDate(nextDateKey);
+        setManualUpToDate({
+          accountId: currentAccountIdRef.current,
+          ym: `${match[1]}-${match[2]}`,
+          date: nextDateKey,
+        });
         return;
       }
     }
-    setUpToDate(nextDateKey);
+    setManualUpToDate({
+      accountId: currentAccountIdRef.current,
+      ym: nextDateKey.slice(0, 7),
+      date: nextDateKey,
+    });
   }, []);
 
   // Whenever the app is exited/minimized and reopened (mobile PWA / browser resume),
@@ -726,25 +734,14 @@ export default function App() {
     return idx >= 0 ? idx : 0;
   }, [activeAccounts, currentAccount.id]);
 
-  // Month boundaries and clamped upToDate
+  currentAccountIdRef.current = currentAccount.id;
+
+  // Month boundaries
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const monthStart = makeDateKey(year, monthIndex, 1);
   const monthEnd = makeDateKey(year, monthIndex, daysInMonth);
-
-  useEffect(() => {
-    if (upToDate < monthStart || upToDate > monthEnd) {
-      const nextDefault =
-        todayKey >= monthStart && todayKey <= monthEnd ? todayKey : monthEnd;
-      setUpToDate(nextDefault);
-    }
-  }, [year, monthIndex, monthStart, monthEnd, todayKey, upToDate]);
-
-  const effectiveUpToDate =
-    upToDate >= monthStart && upToDate <= monthEnd
-      ? upToDate
-      : todayKey >= monthStart && todayKey <= monthEnd
-        ? todayKey
-        : monthEnd;
+  const viewYm = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+  const isCurrentMonthView = todayKey >= monthStart && todayKey <= monthEnd;
 
   // Keep live HH:MM clock fresh every 30s so shop closing Auto-Lock activates right on time
   useEffect(() => {
@@ -927,6 +924,44 @@ export default function App() {
     }
     return currentAccount;
   }, [isCloudActive, isCloudStaff, shop, currentAccount, todayKey, nowHHMM]);
+
+  // In the current month, only include today in "Calculate Up To" once today's
+  // attendance/punch or an advance/payment entry has actually been recorded.
+  // Otherwise default to yesterday (clamped to the 1st on day 1 of the month).
+  const todayHasEntry = useMemo(() => {
+    if (!isCurrentMonthView) return false;
+    if (displayAccount.days[todayKey]?.s) return true;
+    return displayAccount.money.some(
+      (m) => (m.t === 'adv' || m.t === 'pay') && m.d === todayKey
+    );
+  }, [isCurrentMonthView, displayAccount.days, displayAccount.money, todayKey]);
+
+  const defaultMonthUpToDate = useMemo(() => {
+    if (!isCurrentMonthView) return monthEnd;
+    if (todayHasEntry) return todayKey;
+    const todayDayNum = parseInt(todayKey.slice(8, 10), 10);
+    if (Number.isFinite(todayDayNum) && todayDayNum > 1) {
+      return makeDateKey(year, monthIndex, todayDayNum - 1);
+    }
+    return monthStart;
+  }, [
+    isCurrentMonthView,
+    todayHasEntry,
+    todayKey,
+    year,
+    monthIndex,
+    monthStart,
+    monthEnd,
+  ]);
+
+  const effectiveUpToDate =
+    manualUpToDate &&
+    manualUpToDate.accountId === currentAccount.id &&
+    manualUpToDate.ym === viewYm &&
+    manualUpToDate.date >= monthStart &&
+    manualUpToDate.date <= monthEnd
+      ? manualUpToDate.date
+      : defaultMonthUpToDate;
 
   const calculation = useMemo(
     () =>
@@ -1983,12 +2018,12 @@ export default function App() {
   const handleSelectAccount = (id: string) => {
     if (isCloudActive) {
       setSelectedCloudStaffId(id);
-      setUpToDate(todayKey);
+      setManualUpToDate(null);
       return;
     }
     if (id === root.cur) return;
     setRoot((prev) => ({ ...prev, cur: id }));
-    setUpToDate(todayKey);
+    setManualUpToDate(null);
   };
 
   const handleChangeUserType = (nextType: UserAccountType) => {
@@ -2056,7 +2091,7 @@ export default function App() {
         cur: targetAcct ? targetAcct.id : prev.cur,
       };
     });
-    setUpToDate(todayKey);
+    setManualUpToDate(null);
   };
 
   const handleCreateLocalShop = ({
@@ -2104,7 +2139,7 @@ export default function App() {
         accts: [...prev.accts, ownerAcct],
       };
     });
-    setUpToDate(todayKey);
+    setManualUpToDate(null);
   };
 
   const handleSaveAccount = async (
@@ -2152,7 +2187,7 @@ export default function App() {
           initialSalaryRule: defaultSalaryRule,
         });
         setSelectedCloudStaffId(createdId);
-        setUpToDate(todayKey);
+        setManualUpToDate(null);
         return;
       }
       if (mode === 'edit' && payload.id) {
@@ -2256,7 +2291,7 @@ export default function App() {
       };
 
       applyLocalStaffAdd(baseAcct);
-      setUpToDate(todayKey);
+      setManualUpToDate(null);
     } else if (payload.id) {
       const cleanPh = normalizeMobileNumber(payload.ph) || payload.ph.trim();
       setRoot((prev) => ({
@@ -2783,6 +2818,7 @@ export default function App() {
           onOpenLoanAccount={() => setLoanModalOpen(true)}
           onSaveDefaultLoanEmi={handleSaveDefaultLoanEmi}
           accountsCount={activeAccounts.length}
+          allAccounts={activeAccounts}
           firebaseUserEmail={firebaseUser?.email || ''}
           canCreateAccount={canCreateNewAccount}
           userType={effectiveUserType}
@@ -3131,7 +3167,7 @@ export default function App() {
                 onSendMismatchReview={
                   isCloudStaff ? handleSendMismatchReview : undefined
                 }
-                onChangeUpToDate={setUpToDate}
+                onChangeUpToDate={handleChangeUpToDate}
                 onChangeSalary={handleChangeSalary}
                 onChangeSalaryRule={handleChangeSalaryRule}
                 onShareLedger={() => setLedgerShareOpen(true)}
@@ -3152,7 +3188,7 @@ export default function App() {
               <LedgerCard
                 account={displayAccount}
                 entries={calculation.monthMoney}
-                defaultDate={effectiveUpToDate}
+                defaultDate={isCurrentMonthView ? todayKey : effectiveUpToDate}
                 readOnlyFinance={
                   isCloudStaff
                     ? isStaffSystemLocked
@@ -3185,8 +3221,8 @@ export default function App() {
                   <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
                   <span className="truncate text-xs font-bold text-amber-950 dark:text-amber-200">
                     {calculation.loanTotalAdded > 0
-                      ? `Loan / Big Advance · Balance ${formatRs(calculation.loanRemaining)}`
-                      : 'Loan / Big Advance (EMI Account)'}
+                      ? `Big Advance · Balance ${formatRs(calculation.loanRemaining)}`
+                      : 'Big Advance (EMI Account)'}
                   </span>
                 </span>
                 <span className="shrink-0 whitespace-nowrap text-xs font-bold text-amber-800 dark:text-amber-300">
@@ -3214,7 +3250,7 @@ export default function App() {
                     ),
                     defaultSalaryRule: nextDefault,
                   });
-                  setUpToDate(todayKey);
+                  setManualUpToDate(null);
                 }}
               />
             </div>
@@ -3727,9 +3763,9 @@ export default function App() {
         }
         readOnlyHint={
           isStaffSystemLocked
-            ? '🔒 Loan / EMI entries are locked due to a data mismatch — reconcile with the owner'
+            ? '🔒 Big Advance / EMI entries are locked due to a data mismatch — reconcile with the owner'
             : cloudRole === 'manager'
-              ? 'Advance and Loan management is disabled for this Manager — request permission from the owner.'
+              ? 'Advance and Big Advance management is disabled for this Manager — request permission from the owner.'
               : undefined
         }
         onAddEntry={handleAddLedgerEntry}

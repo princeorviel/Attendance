@@ -144,7 +144,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
     const cleanDate = isOldUnknown ? '' : newLoanDate || todayKey;
     const cleanNote =
       newLoanNote.trim() ||
-      (isOldUnknown ? 'Previous Balance / Loan' : 'Big Advance / Loan');
+      (isOldUnknown ? 'Previous Big Advance' : 'Big Advance');
 
     onAddEntry({
       t: 'loan_add',
@@ -157,7 +157,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
     setNewLoanNote('');
     setShowAddLoan(false);
     notify(
-      `✓ Added ${formatRs(amt)} to Loan account (monthly salary stays unaffected)`
+      `✓ Added ${formatRs(amt)} to Big Advance account (monthly salary stays unaffected)`
     );
   };
 
@@ -178,13 +178,13 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
     setCashRepayAmount('');
     setCashRepayNote('');
     setShowCashRepay(false);
-    notify(`✓ Recorded ${formatRs(amt)} cash repayment — loan balance reduced`);
+    notify(`✓ Recorded ${formatRs(amt)} cash repayment — Big Advance balance reduced`);
   };
 
   const handleCutMonthEmi = () => {
     if (readOnlyFinance) return;
     if (loanSummary.remaining <= 0) {
-      notify('Loan / Big Advance is fully repaid ✓');
+      notify('Big Advance is fully repaid ✓');
       return;
     }
     if (effectiveEmi <= 0) {
@@ -216,7 +216,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
     const nextRem = Math.max(0, loanSummary.remaining - effectiveEmi);
     notify(
       nextRem === 0
-        ? `🎉 Deducted ${formatRs(effectiveEmi)} for ${currentMonthLabel} — loan is fully repaid!`
+        ? `🎉 Deducted ${formatRs(effectiveEmi)} for ${currentMonthLabel} — Big Advance is fully repaid!`
         : `✓ Deducted ${formatRs(effectiveEmi)} for ${currentMonthLabel} · Remaining ${formatRs(nextRem)}`
     );
   };
@@ -237,7 +237,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
               <Wallet className="h-3.5 w-3.5 shrink-0" />
-              <span>Loan / Big Advance Balance</span>
+              <span>Big Advance Balance</span>
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono-num text-[28px] leading-tight font-extrabold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
@@ -245,7 +245,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               </span>
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 {loanSummary.totalLoanAdded === 0
-                  ? 'No active loan'
+                  ? 'No active Big Advance'
                   : loanSummary.remaining === 0
                     ? 'Fully Paid ✓'
                     : 'Remaining'}
@@ -287,7 +287,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               }`}
             >
               <Plus className="h-4 w-4 shrink-0" />
-              <span>{showAddLoan ? 'Close Form' : 'Add Loan / Advance'}</span>
+              <span>{showAddLoan ? 'Close Form' : 'Add Big Advance'}</span>
             </button>
 
             <button
@@ -322,7 +322,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
             className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800"
           >
             <div className="text-xs font-bold text-slate-900 dark:text-white">
-              Add Loan / Big Advance (New or Previous Balance)
+              Add Big Advance (New or Previous Balance)
             </div>
 
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
@@ -386,14 +386,14 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
             )}
 
             <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-              Tracked in a separate loan balance so this month&apos;s salary does not turn negative.
+              Tracked in a separate Big Advance balance so this month&apos;s salary does not turn negative.
             </p>
 
             <button
               type="submit"
               className="min-h-[44px] w-full rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-amber-700"
             >
-              Save to Loan Account
+              Save Big Advance
             </button>
           </form>
         )}
@@ -602,14 +602,14 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
             <div className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-300">
               {loanSummary.remaining > 0 ? (
                 <>
-                  Loan balance after EMI:{' '}
+                  Big Advance balance after EMI:{' '}
                   <strong className="font-mono-num">
                     {formatRs(remainingAfterCut)}
                   </strong>
                   {estimatedMonthsLeft > 0 && ` (~${estimatedMonthsLeft} mo left)`}
                 </>
               ) : (
-                'No active loan — full net salary payable in hand'
+                'No active Big Advance — full net salary payable in hand'
               )}
             </div>
           </div>
@@ -649,7 +649,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
               className="mt-3.5 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-100 sm:text-sm dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
             >
               <Plus className="h-4 w-4 shrink-0" />
-              <span>Add New or Previous Loan</span>
+              <span>Add New or Previous Big Advance</span>
             </button>
           ))}
       </section>
@@ -658,7 +658,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 sm:text-base dark:text-white">
-            Loan &amp; EMI Passbook
+            Big Advance &amp; EMI Passbook
           </h3>
           <span className="font-mono-num text-xs text-slate-500 dark:text-slate-400">
             {loanSummary.entries.length}{' '}
@@ -668,7 +668,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
 
         {loanSummary.entries.length === 0 ? (
           <p className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
-            No loan, big advance, or EMI entries recorded yet
+            No Big Advance or EMI entries recorded yet
           </p>
         ) : (
           <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
@@ -709,7 +709,7 @@ export const LoanEmiSection: React.FC<LoanEmiSectionProps> = ({
                         <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                           {entry.n ||
                             (isAdd
-                              ? 'Big Advance / Loan'
+                              ? 'Big Advance'
                               : entry.t === 'loan_emi'
                                 ? 'Monthly EMI'
                                 : 'Cash Repayment')}
@@ -787,7 +787,7 @@ export const LoanEmiModal: React.FC<LoanEmiModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Loan & EMI Account"
+        aria-label="Big Advance & EMI Account"
         onClick={(e) => e.stopPropagation()}
         className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-slate-50 p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-950"
       >
@@ -795,7 +795,7 @@ export const LoanEmiModal: React.FC<LoanEmiModalProps> = ({
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h2 className="font-display truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-              {sectionProps.account.name} — Loan / Big Advance (EMI)
+              {sectionProps.account.name} — Big Advance (EMI)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Track large advances separately and deduct flexible monthly EMIs

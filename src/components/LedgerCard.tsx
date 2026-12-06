@@ -120,8 +120,8 @@ export const LedgerCard: React.FC<LedgerCardProps> = ({
             <Wallet className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
             <span className="truncate">
               {loanTotalAdded > 0
-                ? `Long-Term Loan / EMI · Remaining ${formatRs(loanRemaining)}`
-                : 'Long-Term Loan / EMI Account'}
+                ? `Big Advance (EMI) · Remaining ${formatRs(loanRemaining)}`
+                : 'Big Advance (EMI Account)'}
             </span>
           </span>
           <span className="shrink-0 whitespace-nowrap font-bold text-amber-800 dark:text-amber-300">

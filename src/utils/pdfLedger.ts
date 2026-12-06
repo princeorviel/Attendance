@@ -1,6 +1,7 @@
 import { Account } from '../types';
 import {
   MONTH_NAMES,
+  MonthCalculation,
   calculateLoanSummary,
   calculateMonthSummary,
   formatDisplayDate,
@@ -448,7 +449,7 @@ export function generateLedgerPdfBlob(
     });
     if (calc.totalLoanEmi > 0) {
       statementRows.push({
-        label: 'Loan EMI Deducted',
+        label: 'Big Advance EMI Deducted',
         value: `− ${formatRs(calc.totalLoanEmi)}`,
         color: '#b45309',
       });
@@ -470,7 +471,7 @@ export function generateLedgerPdfBlob(
     });
     if (calc.loanTotalAdded > 0) {
       statementRows.push({
-        label: 'Loan Balance Remaining',
+        label: 'Big Advance Balance Remaining',
         value: formatRs(calc.loanRemaining),
         color: '#b45309',
         bold: true,
@@ -706,7 +707,7 @@ export function generateLedgerPdfBlob(
       ctx.fill();
       ctx.fillStyle = '#92400e';
       ctx.font = `700 20px ${fontStack}`;
-      ctx.fillText('Loan Balance Remaining', MARGIN_X + 16, y + 30);
+      ctx.fillText('Big Advance Balance Remaining', MARGIN_X + 16, y + 30);
       ctx.textAlign = 'right';
       ctx.fillText(formatRs(allLoan.remaining), PAGE_W - MARGIN_X - 16, y + 30);
       ctx.textAlign = 'left';
@@ -811,6 +812,450 @@ export function generateLedgerPdfBlob(
     pctx.font = `500 16px ${fontStack}`;
     pctx.fillText(
       `Attendance & Payroll  ·  Date: ${formatDisplayDate(todayKey)}`,
+      MARGIN_X,
+      PAGE_H - 34
+    );
+    pctx.textAlign = 'right';
+    pctx.fillText(
+      `Page ${idx + 1} / ${totalPages}`,
+      PAGE_W - MARGIN_X,
+      PAGE_H - 34
+    );
+    pctx.textAlign = 'left';
+  });
+
+  const jpegPages = pages.map(canvasToJpegBytes);
+  return buildPdfFromJpegs(jpegPages);
+}
+
+export interface SalarySlipPdfParams {
+  account: Account;
+  calculation: MonthCalculation;
+  year: number;
+  monthIndex: number;
+  monthStart: string;
+  upToDate: string;
+  todayKey: string;
+  shopName?: string;
+  workplace?: string;
+}
+
+export function generateSalarySlipPdfBlob({
+  account,
+  calculation,
+  year,
+  monthIndex,
+  monthStart,
+  upToDate,
+  todayKey,
+  shopName,
+  workplace,
+}: SalarySlipPdfParams): Blob {
+  const fontStack =
+    '"Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif';
+  const pages: HTMLCanvasElement[] = [];
+  let current = createPageCanvas();
+  pages.push(current.canvas);
+  let ctx = current.ctx;
+  let y = 70;
+
+  const ensureSpace = (needed: number, onNewPage?: () => void) => {
+    if (y + needed <= BOTTOM_LIMIT - 120) return;
+    current = createPageCanvas();
+    pages.push(current.canvas);
+    ctx = current.ctx;
+    y = 70;
+    if (onNewPage) onNewPage();
+  };
+
+  const orgTitle =
+    (shopName || '').trim() ||
+    (workplace || '').trim() ||
+    'Attendance & Payroll';
+  const monthLabel = `${MONTH_NAMES[monthIndex]} ${year}`;
+  const periodRange = `${formatDisplayDate(monthStart)} – ${formatDisplayDate(upToDate)}`;
+
+  // ── Document Header ──
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 34px ${fontStack}`;
+  ctx.fillText(truncateText(ctx, orgTitle, CONTENT_W - 360), MARGIN_X, y);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#4338ca';
+  ctx.font = `800 26px ${fontStack}`;
+  ctx.fillText('SALARY SLIP', PAGE_W - MARGIN_X, y - 2);
+  ctx.textAlign = 'left';
+
+  y += 32;
+  ctx.fillStyle = '#64748b';
+  ctx.font = `500 19px ${fontStack}`;
+  ctx.fillText('Monthly Employee Payslip Statement', MARGIN_X, y);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 20px ${fontStack}`;
+  ctx.fillText(monthLabel, PAGE_W - MARGIN_X, y);
+  ctx.textAlign = 'left';
+
+  y += 26;
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(MARGIN_X, y);
+  ctx.lineTo(PAGE_W - MARGIN_X, y);
+  ctx.stroke();
+  y += 30;
+
+  // ── Employee & Pay Period Form Box ──
+  const metaH = 148;
+  ctx.fillStyle = '#f8fafc';
+  drawRoundedRect(ctx, MARGIN_X, y, CONTENT_W, metaH, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const colMid = MARGIN_X + CONTENT_W / 2;
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(colMid, y + 18);
+  ctx.lineTo(colMid, y + metaH - 18);
+  ctx.stroke();
+
+  const drawMetaPair = (
+    x: number,
+    rowY: number,
+    label: string,
+    value: string,
+    maxW: number
+  ) => {
+    ctx.fillStyle = '#64748b';
+    ctx.font = `600 17px ${fontStack}`;
+    ctx.fillText(label, x, rowY);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = `700 19px ${fontStack}`;
+    ctx.fillText(truncateText(ctx, value, maxW), x + 172, rowY);
+  };
+
+  const halfW = CONTENT_W / 2 - 200;
+  drawMetaPair(MARGIN_X + 22, y + 40, 'Employee Name:', account.name, halfW);
+  drawMetaPair(MARGIN_X + 22, y + 82, 'Mobile Number:', account.ph || '—', halfW);
+  drawMetaPair(
+    MARGIN_X + 22,
+    y + 124,
+    'Workplace / Shop:',
+    (workplace || shopName || '—').trim() || '—',
+    halfW
+  );
+
+  drawMetaPair(colMid + 22, y + 40, 'Pay Period:', periodRange, halfW);
+  drawMetaPair(
+    colMid + 22,
+    y + 82,
+    'Monthly Salary:',
+    calculation.salary > 0 ? formatRs(calculation.salary) : 'Not Set',
+    halfW
+  );
+  drawMetaPair(
+    colMid + 22,
+    y + 124,
+    'Per-Day Rate:',
+    calculation.salary > 0
+      ? `${formatRs(calculation.perDayRate)} / day (÷ ${calculation.divisorDays}d)`
+      : '—',
+    halfW
+  );
+
+  y += metaH + 34;
+
+  // ── Section 1: Attendance Summary ──
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 22px ${fontStack}`;
+  ctx.fillText('1. Attendance Summary', MARGIN_X, y);
+  y += 18;
+
+  const attItems: Array<{
+    label: string;
+    val: number;
+    color: string;
+    bg: string;
+  }> = [
+    { label: 'Present (P)', val: calculation.counts.P, color: '#15803d', bg: '#f0fdf4' },
+    { label: 'Half Day (H)', val: calculation.counts.H, color: '#6d28d9', bg: '#f5f3ff' },
+    { label: 'Holiday (O)', val: calculation.counts.O, color: '#334155', bg: '#f8fafc' },
+    { label: 'Leave (L)', val: calculation.counts.L, color: '#b45309', bg: '#fffbeb' },
+    { label: 'Absent (A)', val: calculation.counts.A, color: '#b91c1c', bg: '#fef2f2' },
+  ];
+  const gap = 14;
+  const boxW = (CONTENT_W - gap * 4) / 5;
+  const boxH = 92;
+
+  attItems.forEach((item, idx) => {
+    const bx = MARGIN_X + idx * (boxW + gap);
+    ctx.fillStyle = item.bg;
+    drawRoundedRect(ctx, bx, y, boxW, boxH, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = item.color;
+    ctx.font = `800 34px ${fontStack}`;
+    ctx.fillText(String(item.val), bx + boxW / 2, y + 48);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = `600 17px ${fontStack}`;
+    ctx.fillText(item.label, bx + boxW / 2, y + 76);
+    ctx.textAlign = 'left';
+  });
+
+  y += boxH + 14;
+
+  // Total Payable Days bar
+  ctx.fillStyle = '#f1f5f9';
+  drawRoundedRect(ctx, MARGIN_X, y, CONTENT_W, 44, 8);
+  ctx.fill();
+  ctx.fillStyle = '#334155';
+  ctx.font = `600 18px ${fontStack}`;
+  ctx.fillText('Total Payable Days (Present + Holiday + Half×0.5)', MARGIN_X + 18, y + 29);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `800 20px ${fontStack}`;
+  ctx.fillText(`${calculation.payableDays} days`, PAGE_W - MARGIN_X - 18, y + 29);
+  ctx.textAlign = 'left';
+
+  y += 78;
+
+  // ── Section 2: Salary & Deductions Table ──
+  const drawTableHeader = () => {
+    ctx.fillStyle = '#0f172a';
+    ctx.font = `700 22px ${fontStack}`;
+    ctx.fillText('2. Earnings & Deductions Statement', MARGIN_X, y);
+    y += 18;
+
+    ctx.fillStyle = '#1e293b';
+    drawRoundedRect(ctx, MARGIN_X, y, CONTENT_W, 48, 8);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 18px ${fontStack}`;
+    ctx.fillText('Particulars / Description', MARGIN_X + 18, y + 31);
+    ctx.textAlign = 'right';
+    ctx.fillText('Amount (₹)', PAGE_W - MARGIN_X - 18, y + 31);
+    ctx.textAlign = 'left';
+    y += 50;
+  };
+
+  drawTableHeader();
+
+  interface SlipRow {
+    label: string;
+    amount: string;
+    color: string;
+    bold?: boolean;
+    indent?: boolean;
+  }
+
+  const rows: SlipRow[] = [];
+  const hasOpening = Math.round(calculation.openingBalance) !== 0;
+
+  if (hasOpening) {
+    rows.push({
+      label:
+        calculation.openingBalance > 0
+          ? 'Previous Balance (Opening Carry Forward)'
+          : 'Previous Advance / Dues (Opening Carry Forward)',
+      amount:
+        calculation.openingBalance > 0
+          ? `+ ${formatRs(calculation.openingBalance)}`
+          : `− ${formatRs(Math.abs(calculation.openingBalance))}`,
+      color: calculation.openingBalance > 0 ? '#15803d' : '#b91c1c',
+      bold: true,
+    });
+  }
+
+  if (calculation.salary > 0) {
+    rows.push({
+      label: `This Month Earned (${calculation.payableDays} payable days × ${formatRs(calculation.perDayRate)}/day)`,
+      amount: `+ ${formatRs(calculation.grossEarned)}`,
+      color: '#15803d',
+      bold: true,
+    });
+  }
+
+  const advItems = calculation.monthMoney.filter(
+    (m) => m.t === 'adv' && m.d <= upToDate
+  );
+
+  if (calculation.totalAdvance > 0) {
+    rows.push({
+      label: 'Advance Taken',
+      amount: `− ${formatRs(calculation.totalAdvance)}`,
+      color: '#b91c1c',
+      bold: true,
+    });
+    advItems.forEach((m) => {
+      const reason = getMoneyEntryNote(account, m);
+      rows.push({
+        label: `↳ ${formatDisplayDate(m.d)}${reason ? `  ·  ${reason}` : ''}`,
+        amount: formatRs(m.a),
+        color: '#64748b',
+        indent: true,
+      });
+    });
+  }
+
+  if (calculation.totalLoanEmi > 0) {
+    rows.push({
+      label: 'Big Advance EMI',
+      amount: `− ${formatRs(calculation.totalLoanEmi)}`,
+      color: '#b45309',
+      bold: true,
+    });
+  }
+
+  if (calculation.totalPayment > 0) {
+    rows.push({
+      label: 'Salary Paid',
+      amount: `− ${formatRs(calculation.totalPayment)}`,
+      color: '#b91c1c',
+      bold: true,
+    });
+  }
+
+  if (rows.length === 0) {
+    rows.push({
+      label: 'No salary or advance entries recorded for this period yet.',
+      amount: formatRs(0),
+      color: '#64748b',
+    });
+  }
+
+  rows.forEach((row, idx) => {
+    const rowH = row.indent ? 38 : 48;
+    ensureSpace(rowH + 12, drawTableHeader);
+
+    if (!row.indent && idx % 2 === 1) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(MARGIN_X, y, CONTENT_W, rowH);
+    }
+
+    ctx.fillStyle = row.indent ? '#64748b' : '#1e293b';
+    ctx.font = `${row.bold ? 700 : 500} ${row.indent ? 17 : 19}px ${fontStack}`;
+    const leftX = row.indent ? MARGIN_X + 40 : MARGIN_X + 18;
+    ctx.fillText(
+      truncateText(ctx, row.label, CONTENT_W - 260),
+      leftX,
+      y + (row.indent ? 25 : 31)
+    );
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = row.color;
+    ctx.font = `${row.bold ? 700 : 600} ${row.indent ? 17 : 20}px ${fontStack}`;
+    ctx.fillText(row.amount, PAGE_W - MARGIN_X - 18, y + (row.indent ? 25 : 31));
+    ctx.textAlign = 'left';
+
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(MARGIN_X, y + rowH);
+    ctx.lineTo(PAGE_W - MARGIN_X, y + rowH);
+    ctx.stroke();
+
+    y += rowH;
+  });
+
+  // ── Final Net Payable Highlight Box ──
+  y += 22;
+  ensureSpace(115);
+
+  const isNegative = calculation.netBalance < 0;
+
+  ctx.fillStyle = isNegative ? '#fef2f2' : '#eef2ff';
+  drawRoundedRect(ctx, MARGIN_X, y, CONTENT_W, 74, 12);
+  ctx.fill();
+  ctx.strokeStyle = isNegative ? '#fca5a5' : '#a5b4fc';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `800 24px ${fontStack}`;
+  ctx.fillText('FINAL NET PAYABLE', MARGIN_X + 24, y + 46);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = isNegative ? '#b91c1c' : '#3730a3';
+  ctx.font = `800 34px ${fontStack}`;
+  ctx.fillText(formatRs(calculation.netBalance), PAGE_W - MARGIN_X - 24, y + 49);
+  ctx.textAlign = 'left';
+
+  y += 94;
+
+  if (calculation.loanTotalAdded > 0) {
+    ensureSpace(64);
+    ctx.fillStyle = '#fffbeb';
+    drawRoundedRect(ctx, MARGIN_X, y, CONTENT_W, 52, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#fcd34d';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#92400e';
+    ctx.font = `700 19px ${fontStack}`;
+    ctx.fillText('Big Advance Balance Remaining', MARGIN_X + 20, y + 33);
+    ctx.textAlign = 'right';
+    ctx.font = `800 21px ${fontStack}`;
+    ctx.fillText(formatRs(calculation.loanRemaining), PAGE_W - MARGIN_X - 20, y + 33);
+    ctx.textAlign = 'left';
+    y += 72;
+  }
+
+  // ── Signature & Verification Block on Last Page ──
+  const sigY = Math.max(y + 90, PAGE_H - 220);
+  if (sigY + 90 > PAGE_H - 76) {
+    current = createPageCanvas();
+    pages.push(current.canvas);
+    ctx = current.ctx;
+  }
+  const finalSigY = Math.min(Math.max(y + 90, PAGE_H - 220), PAGE_H - 180);
+
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(MARGIN_X, finalSigY);
+  ctx.lineTo(MARGIN_X + 320, finalSigY);
+  ctx.moveTo(PAGE_W - MARGIN_X - 320, finalSigY);
+  ctx.lineTo(PAGE_W - MARGIN_X, finalSigY);
+  ctx.stroke();
+
+  ctx.fillStyle = '#334155';
+  ctx.font = `700 18px ${fontStack}`;
+  ctx.fillText('Employer / Authorized Signatory', MARGIN_X, finalSigY + 28);
+
+  ctx.textAlign = 'right';
+  ctx.fillText(
+    truncateText(ctx, `Employee Signature (${account.name})`, 340),
+    PAGE_W - MARGIN_X,
+    finalSigY + 28
+  );
+  ctx.textAlign = 'left';
+
+  // ── Footers on All Pages ──
+  const totalPages = pages.length;
+  pages.forEach((canvas, idx) => {
+    const pctx = canvas.getContext('2d');
+    if (!pctx) return;
+    pctx.strokeStyle = '#e2e8f0';
+    pctx.lineWidth = 1.5;
+    pctx.beginPath();
+    pctx.moveTo(MARGIN_X, PAGE_H - 64);
+    pctx.lineTo(PAGE_W - MARGIN_X, PAGE_H - 64);
+    pctx.stroke();
+
+    pctx.fillStyle = '#64748b';
+    pctx.font = `500 16px ${fontStack}`;
+    pctx.fillText(
+      `Salary Slip  ·  ${orgTitle}  ·  Generated: ${formatDisplayDate(todayKey)}`,
       MARGIN_X,
       PAGE_H - 34
     );

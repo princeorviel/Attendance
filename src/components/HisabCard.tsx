@@ -584,7 +584,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="font-medium text-amber-800 dark:text-amber-300">
-                Loan EMI Deduction
+                Big Advance EMI
               </span>
               {onOpenLoanAccount && (
                 <button
@@ -1309,7 +1309,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         )}
                         {item.totalLoanEmi > 0 && (
                           <div className="flex items-center justify-between gap-1">
-                            <span className="text-amber-700 dark:text-amber-300">Loan EMI</span>
+                            <span className="text-amber-700 dark:text-amber-300">Big Advance EMI</span>
                             <span className="font-mono-num font-semibold text-amber-700 dark:text-amber-300">
                               − {formatRs(item.totalLoanEmi)}
                             </span>

@@ -30,7 +30,7 @@ export default defineConfig(() => {
           background_color: '#f8fafc',
           display: 'standalone',
           display_override: ['standalone', 'minimal-ui'],
-          orientation: 'portrait',
+          orientation: 'any',
           categories: ['business', 'productivity', 'finance'],
           start_url: '/',
           scope: '/',
@@ -161,6 +161,10 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+    },
+    build: {
+      target: ['es2020', 'chrome87', 'edge88', 'firefox78', 'safari14'],
+      cssTarget: ['chrome87', 'safari14'],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

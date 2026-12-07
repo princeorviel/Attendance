@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownRight,
@@ -20,6 +20,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  MessageSquare,
   Moon,
   Pencil,
   Plus,
@@ -28,7 +29,6 @@ import {
   Send,
   Share2,
   ShieldCheck,
-  Store,
   Sun,
   Trash2,
   Type,
@@ -91,6 +91,7 @@ import {
 import { parseTimeToMinutes } from '../utils/dataLock';
 
 type StaffTab = 'duty' | 'salary' | 'ledger' | 'profile';
+type PagerSlide = 'calendar' | StaffTab;
 
 const STAFF_PREFS_KEY = 'meri_hazri_staff_prefs_v1';
 
@@ -289,15 +290,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     Record<string, boolean>
   >({});
   const [activeTab, setActiveTab] = useState<StaffTab>('duty');
-  const [dutyView, setDutyView] = useState<'overview' | 'calendar'>('overview');
+  const [currentSlide, setCurrentSlide] = useState<PagerSlide>('duty');
   const pendingLedgerFilterRef = useRef<'all' | 'adv' | 'pay' | null>(null);
   const [prefs, setPrefs] = useState<StaffPrefs>(() => loadStaffPrefs());
   const [profileEditOpen, setProfileEditOpen] = useState(false);
+  const [moreInfoOpen, setMoreInfoOpen] = useState(false);
 
   useEffect(() => {
-    if (activeTab === 'duty') {
-      setDutyView('overview');
-    }
     if (activeTab === 'ledger' && pendingLedgerFilterRef.current) {
       setLedgerFilter(pendingLedgerFilterRef.current);
       pendingLedgerFilterRef.current = null;
@@ -305,6 +304,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       setLedgerFilter('all');
     }
     setProfileEditOpen(false);
+    setMoreInfoOpen(false);
     setLedgerFormOpen(false);
     setExpandedMoneyKey(null);
     setEditingMoneyId(null);
@@ -330,11 +330,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       devTapRef.current.count = 0;
       onOpenDeveloperDemo();
     }
-  };
-
-  const openCalendarView = () => {
-    setDutyView('calendar');
-    slideScrollRefs.current[0]?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -401,36 +396,52 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     });
   }, [year, monthIndex, todayKey, monthEnd]);
 
+  const resetToAttendanceHome = useCallback(() => {
+    setCurrentSlide('duty');
+    setActiveTab('duty');
+    setSelectedDateKey(null);
+    setShareOpen(false);
+    setMoreInfoOpen(false);
+    setProfileEditOpen(false);
+    setJumpPicker((p) => (p.open ? { ...p, open: false } : p));
+    setQuickMoneyDate(todayKey);
+    setLedgerFilter('all');
+    setLedgerFormOpen(false);
+    setExpandedMoneyKey(null);
+    setEditingMoneyId(null);
+    setConfirmDeleteId(null);
+    const snapHome = () => {
+      const pager = tabPagerRef.current;
+      if (pager && pager.clientWidth > 0) {
+        isProgrammaticSlideRef.current = true;
+        pager.scrollLeft = 1 * pager.clientWidth;
+        window.setTimeout(() => {
+          isProgrammaticSlideRef.current = false;
+        }, 80);
+      }
+      if ((slideScrollRefs.current[1]?.scrollTop || 0) > 0) {
+        slideScrollRefs.current[1]?.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    };
+    snapHome();
+    window.requestAnimationFrame(snapHome);
+  }, [todayKey]);
+
   useEffect(() => {
     if (resumeTick > 0) {
-      setSelectedDateKey(null);
-      setJumpPicker((p) => (p.open ? { ...p, open: false } : p));
-      setQuickMoneyDate(todayKey);
-      setLedgerFilter('all');
-      setLedgerFormOpen(false);
-      setExpandedMoneyKey(null);
-      setEditingMoneyId(null);
-      setConfirmDeleteId(null);
+      resetToAttendanceHome();
     }
-  }, [resumeTick, todayKey]);
+  }, [resumeTick, resetToAttendanceHome]);
 
-  // Reset Transactions filter to default (all: Advance + Payment) whenever user leaves/exits the app
+  // Reset back to Attendance home page & clear filters whenever user exits/minimizes the app or website
   useEffect(() => {
     const handleAppExit = () => {
       if (document.visibilityState === 'hidden') {
-        setLedgerFilter('all');
-        setLedgerFormOpen(false);
-        setExpandedMoneyKey(null);
-        setEditingMoneyId(null);
-        setConfirmDeleteId(null);
+        resetToAttendanceHome();
       }
     };
     const handlePageHide = () => {
-      setLedgerFilter('all');
-      setLedgerFormOpen(false);
-      setExpandedMoneyKey(null);
-      setEditingMoneyId(null);
-      setConfirmDeleteId(null);
+      resetToAttendanceHome();
     };
     document.addEventListener('visibilitychange', handleAppExit);
     window.addEventListener('pagehide', handlePageHide);
@@ -438,7 +449,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       document.removeEventListener('visibilitychange', handleAppExit);
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, []);
+  }, [resetToAttendanceHome]);
   const [printerPanelOpen, setPrinterPanelOpen] = useState(false);
   const [addPrinterOpen, setAddPrinterOpen] = useState(false);
   const [newPrinterName, setNewPrinterName] = useState('');
@@ -469,8 +480,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setPullPhase(next);
   };
 
-  const STAFF_TAB_ORDER = useMemo<StaffTab[]>(
-    () => ['duty', 'salary', 'ledger', 'profile'],
+  const PAGER_SLIDES = useMemo<PagerSlide[]>(
+    () => ['calendar', 'duty', 'salary', 'ledger', 'profile'],
     []
   );
   const tabPagerRef = useRef<HTMLDivElement | null>(null);
@@ -479,15 +490,30 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     null,
     null,
     null,
+    null,
   ]);
   const isProgrammaticSlideRef = useRef(false);
   const programmaticSlideTimerRef = useRef<number | null>(null);
 
-  const goToTab = useCallback(
-    (tab: StaffTab, scrollTop = false) => {
-      const idx = STAFF_TAB_ORDER.indexOf(tab);
+  useLayoutEffect(() => {
+    const pager = tabPagerRef.current;
+    if (!pager) return;
+    const snapToDuty = () => {
+      if (pager.clientWidth > 0) {
+        pager.scrollLeft = 1 * pager.clientWidth;
+      }
+    };
+    snapToDuty();
+    const raf = window.requestAnimationFrame(snapToDuty);
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  const goToSlide = useCallback(
+    (slide: PagerSlide, scrollTop = false) => {
+      const idx = PAGER_SLIDES.indexOf(slide);
       if (idx < 0) return;
-      setActiveTab(tab);
+      setCurrentSlide(slide);
+      setActiveTab(slide === 'calendar' ? 'duty' : slide);
       const pager = tabPagerRef.current;
       if (pager && pager.clientWidth > 0) {
         isProgrammaticSlideRef.current = true;
@@ -507,8 +533,19 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         slideScrollRefs.current[idx]?.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [STAFF_TAB_ORDER]
+    [PAGER_SLIDES]
   );
+
+  const goToTab = useCallback(
+    (tab: StaffTab, scrollTop = false) => {
+      goToSlide(tab, scrollTop);
+    },
+    [goToSlide]
+  );
+
+  const openCalendarView = useCallback(() => {
+    goToSlide('calendar', true);
+  }, [goToSlide]);
 
   const handleTabPagerScroll = () => {
     const pager = tabPagerRef.current;
@@ -518,11 +555,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     const idx = Math.max(
       0,
       Math.min(
-        STAFF_TAB_ORDER.length - 1,
+        PAGER_SLIDES.length - 1,
         Math.round(pager.scrollLeft / pager.clientWidth)
       )
     );
-    const nextTab = STAFF_TAB_ORDER[idx];
+    const nextSlide = PAGER_SLIDES[idx];
+    setCurrentSlide((prev) => (prev === nextSlide ? prev : nextSlide));
+    const nextTab: StaffTab = nextSlide === 'calendar' ? 'duty' : nextSlide;
     setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
   };
 
@@ -530,17 +569,23 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     const handleResize = () => {
       const pager = tabPagerRef.current;
       if (!pager || pager.clientWidth <= 0) return;
-      const idx = STAFF_TAB_ORDER.indexOf(activeTab);
+      const idx = PAGER_SLIDES.indexOf(currentSlide);
       if (idx >= 0) {
         pager.scrollTo({ left: idx * pager.clientWidth, behavior: 'auto' });
       }
     };
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [activeTab, STAFF_TAB_ORDER]);
+    window.addEventListener('orientationchange', handleResize);
+    window.visualViewport?.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
+    };
+  }, [currentSlide, PAGER_SLIDES]);
 
   const getScrollTop = () => {
-    const idx = STAFF_TAB_ORDER.indexOf(activeTab);
+    const idx = PAGER_SLIDES.indexOf(currentSlide);
     return slideScrollRefs.current[idx]?.scrollTop || 0;
   };
 
@@ -566,7 +611,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setLedgerFormOpen(false);
     setLedgerFeedback(null);
     setQuickMoneyDate(todayKey);
-    const idx = STAFF_TAB_ORDER.indexOf(activeTab);
+    const idx = PAGER_SLIDES.indexOf(currentSlide);
     if ((slideScrollRefs.current[idx]?.scrollTop || 0) > 4) {
       slideScrollRefs.current[idx]?.scrollTo({ top: 0, behavior: 'auto' });
     }
@@ -776,6 +821,88 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     );
   }, [slipAccount, account.id, calculation, year, monthIndex, upToDate, todayKey, defaultSalaryRule]);
 
+  const slipWhatsAppUrl = useMemo(() => {
+    const attendanceParts = [
+      `${slipCalculation.counts.P} Present`,
+      `${slipCalculation.counts.A} Absent`,
+    ];
+    if (slipCalculation.counts.H > 0) attendanceParts.push(`${slipCalculation.counts.H} Half`);
+    if (slipCalculation.counts.L > 0) attendanceParts.push(`${slipCalculation.counts.L} Leave`);
+    if (slipCalculation.counts.O > 0) attendanceParts.push(`${slipCalculation.counts.O} Holiday`);
+
+    const lines: string[] = [
+      `*SALARY SLIP — ${MONTH_NAMES[monthIndex]} ${year}*`,
+      `${slipOrgTitle}`,
+      `Name: ${slipAccount.name}`,
+      `Period: ${formatDisplayDate(monthStart)} – ${formatDisplayDate(upToDate)}`,
+      '',
+      `Attendance: ${attendanceParts.join(' · ')} (${slipCalculation.payableDays}d payable)`,
+    ];
+
+    if (slipCalculation.salary > 0) {
+      lines.push(
+        `Monthly Salary: ${formatRs(slipCalculation.salary)} (${formatRs(slipCalculation.perDayRate)}/day)`
+      );
+    }
+    if (Math.round(slipCalculation.openingBalance) !== 0) {
+      const openingSign = slipCalculation.openingBalance > 0 ? '+' : '−';
+      lines.push(
+        `Opening Balance: ${openingSign} ${formatRs(Math.abs(slipCalculation.openingBalance))}`
+      );
+    }
+    if (slipCalculation.salary > 0) {
+      lines.push(`This Month Earned: + ${formatRs(slipCalculation.grossEarned)}`);
+    }
+    if (slipCalculation.totalAdvance > 0) {
+      lines.push(`Advance Taken: − ${formatRs(slipCalculation.totalAdvance)}`);
+      const slipAdvItems = slipCalculation.monthMoney.filter(
+        (m) => m.t === 'adv' && m.d <= upToDate
+      );
+      slipAdvItems.forEach((m) => {
+        const reason = getMoneyEntryNote(slipAccount, m);
+        lines.push(`  • ${formatDisplayDate(m.d)}${reason ? ` (${reason})` : ''}: ${formatRs(m.a)}`);
+      });
+    }
+    if (slipCalculation.totalLoanEmi > 0) {
+      lines.push(`Big Advance EMI: − ${formatRs(slipCalculation.totalLoanEmi)}`);
+    }
+    if (slipCalculation.totalPayment > 0) {
+      lines.push(`Salary Paid: − ${formatRs(slipCalculation.totalPayment)}`);
+    }
+
+    lines.push('');
+    lines.push(`*FINAL NET PAYABLE: ${formatRs(slipCalculation.netBalance)}*`);
+    if (slipCalculation.loanTotalAdded > 0) {
+      lines.push(`Big Advance Remaining: ${formatRs(slipCalculation.loanRemaining)}`);
+    }
+
+    const encoded = encodeURIComponent(lines.join('\n'));
+    const useStaffDirectPhone =
+      hasMultipleStaffs && (userType === 'shopkeeper' || slipAccount.id !== account.id);
+    let targetPhone = '';
+    if (useStaffDirectPhone) {
+      const digits = (slipAccount.ph || '').replace(/\D/g, '');
+      if (digits.length === 10) targetPhone = `91${digits}`;
+      else if (digits.length === 11 && digits.startsWith('0')) targetPhone = `91${digits.slice(1)}`;
+      else if (digits.length >= 11 && digits.length <= 15) targetPhone = digits;
+    }
+
+    return targetPhone
+      ? `https://wa.me/${targetPhone}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+  }, [
+    slipAccount,
+    slipCalculation,
+    monthIndex,
+    year,
+    slipOrgTitle,
+    monthStart,
+    upToDate,
+    hasMultipleStaffs,
+    userType,
+    account.id,
+  ]);
+
   const buildSlipPdf = () => {
     const safeName =
       (slipAccount.name || 'staff')
@@ -976,39 +1103,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     handleSystemPrint();
   };
 
-  const handleShareSlipPdf = async () => {
-    setSlipBusy('share');
-    try {
-      const { blob, fileName } = buildSlipPdf();
-      const file = new File([blob], fileName, { type: 'application/pdf' });
-      const nav = navigator as Navigator & {
-        canShare?: (data: ShareData) => boolean;
-      };
-      if (nav.share && (!nav.canShare || nav.canShare({ files: [file] }))) {
-        await nav.share({
-          files: [file],
-          title: `Salary Slip — ${slipAccount.name} (${MONTH_NAMES[monthIndex]} ${year})`,
-          text: `Salary Slip for ${slipAccount.name} (${MONTH_NAMES[monthIndex]} ${year})`,
-        });
-        return;
-      }
-      triggerSlipDownload(blob, fileName);
-      showToast('✓ PDF downloaded — attach it in WhatsApp');
-    } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') {
-        try {
-          const { blob, fileName } = buildSlipPdf();
-          triggerSlipDownload(blob, fileName);
-          showToast('✓ PDF downloaded — attach it in WhatsApp');
-        } catch {
-          showToast('Could not share PDF');
-        }
-      }
-    } finally {
-      setSlipBusy(null);
-    }
-  };
-
   // Calendar cells
   const firstDayOfWeek = new Date(year, monthIndex, 1).getDay();
   const calendarCells: Array<{ day: number; key: string; dow: number } | null> = [];
@@ -1038,7 +1132,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       className="fixed inset-0 flex flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
     >
       {/* Clean Single-Row Top Header */}
-      <header className="z-30 shrink-0 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
+      <header className="pt-safe z-30 shrink-0 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex h-13 max-w-lg items-center justify-between gap-3 px-4">
           <span className="font-display shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-white">
             Attendance
@@ -1150,10 +1244,229 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         }}
         className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {/* SLIDE 1: ATTENDANCE */}
+        {/* SLIDE 0: CALENDAR (Swipe right from Attendance to open smoothly) */}
         <div
           ref={(el) => {
             slideScrollRefs.current[0] = el;
+          }}
+          className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
+        >
+          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+            {dataLockBanner}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => openSalarySlipModal()}
+                  className="touch-manipulation inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100/80 active:scale-[0.98] dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300"
+                >
+                  <Share2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>WhatsApp Salary</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => goToSlide('duty', true)}
+                  className="touch-manipulation inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <span>Summary</span>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                </button>
+              </div>
+
+              <section
+                id="attendance-calendar-card"
+                className="scroll-mt-16 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    aria-label="Previous month"
+                    onClick={onPrevMonth}
+                    className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+
+                  <div className="text-center">
+                    <div className="flex items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openJumpPicker('month')}
+                        className="font-display inline-flex items-center gap-0.5 text-[15px] font-bold text-slate-900 transition-colors hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
+                      >
+                        <span>{MONTH_NAMES[monthIndex]}</span>
+                        <span className="text-[11px] opacity-60">▾</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openJumpPicker('year')}
+                        className="font-mono-num inline-flex items-center gap-0.5 text-[15px] font-bold text-slate-700 transition-colors hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-400"
+                      >
+                        <span>{year}</span>
+                        <span className="text-[11px] opacity-60">▾</span>
+                      </button>
+                      {onResetToCurrentMonth &&
+                        (year !== todayYearNum || monthIndex !== todayMonthIdx) && (
+                          <button
+                            type="button"
+                            onClick={onResetToCurrentMonth}
+                            className="ml-1 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                          >
+                            Today
+                          </button>
+                        )}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
+                        {calculation.counts.P} Present
+                      </span>
+                      {calculation.counts.A > 0 && (
+                        <>
+                          {' · '}
+                          <span className="font-mono-num font-semibold text-red-600 dark:text-red-400">
+                            {calculation.counts.A} Absent
+                          </span>
+                        </>
+                      )}
+                      {calculation.counts.L > 0 && (
+                        <>
+                          {' · '}
+                          <span className="font-mono-num font-semibold text-amber-600 dark:text-amber-400">
+                            {calculation.counts.L} Leave
+                          </span>
+                        </>
+                      )}
+                      {calculation.counts.H > 0 && (
+                        <>
+                          {' · '}
+                          <span className="font-mono-num font-semibold text-violet-600 dark:text-violet-400">
+                            {calculation.counts.H} Half
+                          </span>
+                        </>
+                      )}
+                      {' · '}Tap any date to edit
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Next month"
+                    onClick={onNextMonth}
+                    className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-2.5 grid grid-cols-7 gap-1 sm:gap-1.5">
+                  {WEEKDAYS.map((w, i) => (
+                    <div
+                      key={w}
+                      className={`py-0.5 text-center text-[11px] font-semibold ${
+                        i === 0
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {w}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-1 grid grid-cols-7 gap-1.5 sm:gap-2">
+                  {calendarCells.map((cell, idx) => {
+                    if (!cell) return <div key={`e-${idx}`} className="h-[46px] sm:h-auto sm:aspect-square" />;
+                    const hasOfficial = Boolean(account.days[cell.key]?.s);
+                    const selfStatus = account.selfDays?.[cell.key]?.s || '';
+                    const status: AttendanceStatus = hasOfficial
+                      ? account.days[cell.key].s
+                      : selfStatus || getEffectiveStatus(account, cell.key, cell.dow);
+                    const isToday = cell.key === todayKey;
+                    const hasMoney = hasMoneyOnDate(account, cell.key);
+                    const holiday = getHolidayName(cell.key);
+                    const isMismatched = Boolean(mismatchedDates?.has(cell.key));
+
+                    const styleClass = isMismatched
+                      ? 'bg-red-50 border-2 border-red-600 text-red-900 hover:bg-red-100 dark:bg-red-950/60 dark:border-red-500 dark:text-red-100'
+                      : status
+                        ? TILE_STYLES[status]
+                        : 'bg-slate-50/80 border-slate-200/80 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/60 dark:border-slate-700/80 dark:text-slate-100';
+
+                    return (
+                      <button
+                        key={cell.key}
+                        type="button"
+                        title={
+                          isMismatched
+                            ? 'Data mismatch — tap to send review request'
+                            : holiday || undefined
+                        }
+                        onClick={() => setSelectedDateKey(cell.key)}
+                        className={`touch-manipulation relative flex h-[46px] flex-col items-center justify-center rounded-xl border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[48px] sm:p-1 ${styleClass} ${
+                          isToday
+                            ? 'ring-2 ring-indigo-600 ring-offset-1 ring-offset-white sm:ring-offset-2 dark:ring-indigo-400 dark:ring-offset-slate-900'
+                            : ''
+                        }`}
+                      >
+                        {isMismatched && (
+                          <span
+                            aria-label="Data mismatch"
+                            className="absolute -top-1.5 -right-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white shadow-sm ring-1 ring-white sm:h-5 sm:w-5 sm:text-[10px] dark:ring-slate-900"
+                          >
+                            ❌
+                          </span>
+                        )}
+                        {!isMismatched && hasMoney && (
+                          <span
+                            className={`absolute top-0.5 right-1 font-mono-num text-[9px] font-bold sm:text-[10px] ${
+                              status && status !== 'O'
+                                ? 'text-white/95'
+                                : 'text-indigo-600 dark:text-indigo-400'
+                            }`}
+                          >
+                            ₹
+                          </span>
+                        )}
+                        <span className="font-mono-num text-xs font-semibold leading-none sm:text-sm">
+                          {cell.day}
+                        </span>
+                        <span className="mt-1 text-[9.5px] font-bold leading-none sm:text-[10.5px]">
+                          {isMismatched ? '❌' : status === 'O' ? 'OFF' : status || '·'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Clean Legend */}
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  <span>P Present</span>
+                  <span aria-hidden="true">·</span>
+                  <span>H Half</span>
+                  <span aria-hidden="true">·</span>
+                  <span>L Leave</span>
+                  <span aria-hidden="true">·</span>
+                  <span>A Absent</span>
+                  <span aria-hidden="true">·</span>
+                  <span>OFF Holiday</span>
+                  <span aria-hidden="true">·</span>
+                  <span>₹ Cash</span>
+                </div>
+              </section>
+            </div>
+            {currentSlide === 'calendar' && (
+              <div className="mt-3">
+                <AdBanner variant="banner" format="horizontal" />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* SLIDE 1: ATTENDANCE */}
+        <div
+          ref={(el) => {
+            slideScrollRefs.current[1] = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
@@ -1462,216 +1775,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             </section>
           );
 
-          const calendarCard = (
-            <section
-              id="attendance-calendar-card"
-              className="scroll-mt-16 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-900"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  aria-label="Previous month"
-                  onClick={onPrevMonth}
-                  className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-
-                <div className="text-center">
-                  <div className="flex items-center justify-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => openJumpPicker('month')}
-                      className="font-display inline-flex items-center gap-0.5 text-[15px] font-bold text-slate-900 transition-colors hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
-                    >
-                      <span>{MONTH_NAMES[monthIndex]}</span>
-                      <span className="text-[11px] opacity-60">▾</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openJumpPicker('year')}
-                      className="font-mono-num inline-flex items-center gap-0.5 text-[15px] font-bold text-slate-700 transition-colors hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-400"
-                    >
-                      <span>{year}</span>
-                      <span className="text-[11px] opacity-60">▾</span>
-                    </button>
-                    {onResetToCurrentMonth &&
-                      (year !== todayYearNum || monthIndex !== todayMonthIdx) && (
-                        <button
-                          type="button"
-                          onClick={onResetToCurrentMonth}
-                          className="ml-1 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                        >
-                          Today
-                        </button>
-                      )}
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
-                      {calculation.counts.P} Present
-                    </span>
-                    {calculation.counts.A > 0 && (
-                      <>
-                        {' · '}
-                        <span className="font-mono-num font-semibold text-red-600 dark:text-red-400">
-                          {calculation.counts.A} Absent
-                        </span>
-                      </>
-                    )}
-                    {calculation.counts.L > 0 && (
-                      <>
-                        {' · '}
-                        <span className="font-mono-num font-semibold text-amber-600 dark:text-amber-400">
-                          {calculation.counts.L} Leave
-                        </span>
-                      </>
-                    )}
-                    {calculation.counts.H > 0 && (
-                      <>
-                        {' · '}
-                        <span className="font-mono-num font-semibold text-violet-600 dark:text-violet-400">
-                          {calculation.counts.H} Half
-                        </span>
-                      </>
-                    )}
-                    {' · '}Tap any date to edit
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  aria-label="Next month"
-                  onClick={onNextMonth}
-                  className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="mt-2.5 grid grid-cols-7 gap-1 sm:gap-1.5">
-                {WEEKDAYS.map((w, i) => (
-                  <div
-                    key={w}
-                    className={`py-0.5 text-center text-[11px] font-semibold ${
-                      i === 0
-                        ? 'text-red-600 dark:text-red-400'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {w}
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-1 grid grid-cols-7 gap-1.5 sm:gap-2">
-                {calendarCells.map((cell, idx) => {
-                  if (!cell) return <div key={`e-${idx}`} className="h-[46px] sm:h-auto sm:aspect-square" />;
-                  const hasOfficial = Boolean(account.days[cell.key]?.s);
-                  const selfStatus = account.selfDays?.[cell.key]?.s || '';
-                  const status: AttendanceStatus = hasOfficial
-                    ? account.days[cell.key].s
-                    : selfStatus || getEffectiveStatus(account, cell.key, cell.dow);
-                  const isToday = cell.key === todayKey;
-                  const hasMoney = hasMoneyOnDate(account, cell.key);
-                  const holiday = getHolidayName(cell.key);
-                  const isMismatched = Boolean(mismatchedDates?.has(cell.key));
-
-                  const styleClass = isMismatched
-                    ? 'bg-red-50 border-2 border-red-600 text-red-900 hover:bg-red-100 dark:bg-red-950/60 dark:border-red-500 dark:text-red-100'
-                    : status
-                      ? TILE_STYLES[status]
-                      : 'bg-slate-50/80 border-slate-200/80 text-slate-800 hover:bg-slate-100 dark:bg-slate-800/60 dark:border-slate-700/80 dark:text-slate-100';
-
-                  return (
-                    <button
-                      key={cell.key}
-                      type="button"
-                      title={
-                        isMismatched
-                          ? 'Data mismatch — tap to send review request'
-                          : holiday || undefined
-                      }
-                      onClick={() => setSelectedDateKey(cell.key)}
-                      className={`touch-manipulation relative flex h-[46px] flex-col items-center justify-center rounded-xl border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[48px] sm:p-1 ${styleClass} ${
-                        isToday
-                          ? 'ring-2 ring-indigo-600 ring-offset-1 ring-offset-white sm:ring-offset-2 dark:ring-indigo-400 dark:ring-offset-slate-900'
-                          : ''
-                      }`}
-                    >
-                      {isMismatched && (
-                        <span
-                          aria-label="Data mismatch"
-                          className="absolute -top-1.5 -right-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-black text-white shadow-sm ring-1 ring-white sm:h-5 sm:w-5 sm:text-[10px] dark:ring-slate-900"
-                        >
-                          ❌
-                        </span>
-                      )}
-                      {!isMismatched && hasMoney && (
-                        <span
-                          className={`absolute top-0.5 right-1 font-mono-num text-[9px] font-bold sm:text-[10px] ${
-                            status && status !== 'O'
-                              ? 'text-white/95'
-                              : 'text-indigo-600 dark:text-indigo-400'
-                          }`}
-                        >
-                          ₹
-                        </span>
-                      )}
-                      <span className="font-mono-num text-xs font-semibold leading-none sm:text-sm">
-                        {cell.day}
-                      </span>
-                      <span className="mt-1 text-[9.5px] font-bold leading-none sm:text-[10.5px]">
-                        {isMismatched ? '❌' : status === 'O' ? 'OFF' : status || '·'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Clean Legend */}
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                <span>P Present</span>
-                <span aria-hidden="true">·</span>
-                <span>H Half</span>
-                <span aria-hidden="true">·</span>
-                <span>L Leave</span>
-                <span aria-hidden="true">·</span>
-                <span>A Absent</span>
-                <span aria-hidden="true">·</span>
-                <span>OFF Holiday</span>
-                <span aria-hidden="true">·</span>
-                <span>₹ Cash</span>
-              </div>
-            </section>
-          );
-
-          if (dutyView === 'calendar') {
-            return (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDutyView('overview')}
-                    className="touch-manipulation inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
-                    <span>Summary</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openSalarySlipModal()}
-                    className="touch-manipulation inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100/80 active:scale-[0.98] dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300"
-                  >
-                    <Share2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    <span>WhatsApp Salary</span>
-                  </button>
-                </div>
-                {calendarCard}
-              </div>
-            );
-          }
-
           return (
             <div className="space-y-2.5">
               {dutyHeroCard}
@@ -1679,7 +1782,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             </div>
           );
         })()}
-            {activeTab === 'duty' && (
+            {currentSlide === 'duty' && (
               <div className="mt-3">
                 <AdBanner variant="banner" format="horizontal" />
               </div>
@@ -1690,7 +1793,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {/* SLIDE 2: SALARY */}
         <div
           ref={(el) => {
-            slideScrollRefs.current[1] = el;
+            slideScrollRefs.current[2] = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
@@ -1756,7 +1859,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {/* SLIDE 3: TRANSACTIONS */}
         <div
           ref={(el) => {
-            slideScrollRefs.current[2] = el;
+            slideScrollRefs.current[3] = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
@@ -2411,7 +2514,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {/* SLIDE 4: PROFILE */}
         <div
           ref={(el) => {
-            slideScrollRefs.current[3] = el;
+            slideScrollRefs.current[4] = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
@@ -2679,10 +2782,93 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 <div>{ownerDataLockPanel}</div>
               )}
 
-              {/* 2. Workspace, Sync & Reminder Settings (Single Compact Card) */}
-              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {!isPersonalStaff && (
+              {/* 2. Connect Your Shop — Glassy Mint-Pink Compact Card */}
+              <button
+                type="button"
+                onClick={onOpenShopConnect}
+                className="group touch-manipulation relative flex w-full items-center gap-3 overflow-hidden rounded-2xl border border-white/90 bg-gradient-to-r from-teal-100/80 via-white/80 to-pink-100/85 px-3.5 py-3.5 text-left shadow-md shadow-emerald-200/25 ring-1 ring-emerald-200/60 backdrop-blur-xl transition-all active:scale-[0.985] dark:border-white/15 dark:from-teal-950/60 dark:via-slate-900/80 dark:to-pink-950/60 dark:ring-emerald-500/20"
+              >
+                {/* Ambient Mint & Pink Glass Glows + Specular Highlight */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-12 right-8 h-28 w-28 rounded-full bg-pink-300/45 blur-2xl dark:bg-pink-400/20"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-12 left-6 h-28 w-28 rounded-full bg-emerald-300/40 blur-2xl dark:bg-emerald-400/20"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/55 to-transparent dark:from-white/10"
+                />
+
+                {/* Frosted Glass QR Shop-Code Emblem */}
+                <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/90 bg-white/80 shadow-xs backdrop-blur-md dark:border-white/15 dark:bg-white/10">
+                  <svg
+                    viewBox="0 0 28 28"
+                    fill="none"
+                    aria-hidden="true"
+                    className="h-6 w-6"
+                  >
+                    <defs>
+                      <linearGradient
+                        id="shopQrGlass"
+                        x1="3"
+                        y1="3"
+                        x2="25"
+                        y2="25"
+                        gradientUnits="userSpaceOnUse"
+                      >
+                        <stop offset="0%" stopColor="#10b981" />
+                        <stop offset="100%" stopColor="#f43f5e" />
+                      </linearGradient>
+                    </defs>
+                    <rect x="4" y="4" width="8.5" height="8.5" rx="2.4" stroke="url(#shopQrGlass)" strokeWidth="2.2" />
+                    <rect x="6.75" y="6.75" width="3" height="3" rx="0.9" fill="url(#shopQrGlass)" />
+                    <rect x="15.5" y="4" width="8.5" height="8.5" rx="2.4" stroke="url(#shopQrGlass)" strokeWidth="2.2" />
+                    <rect x="18.25" y="6.75" width="3" height="3" rx="0.9" fill="url(#shopQrGlass)" />
+                    <rect x="4" y="15.5" width="8.5" height="8.5" rx="2.4" stroke="url(#shopQrGlass)" strokeWidth="2.2" />
+                    <rect x="6.75" y="18.25" width="3" height="3" rx="0.9" fill="url(#shopQrGlass)" />
+                    <rect x="15.5" y="15.5" width="3.6" height="3.6" rx="1.1" fill="#ec4899" />
+                    <rect x="20.4" y="15.5" width="3.6" height="3.6" rx="1.1" fill="url(#shopQrGlass)" />
+                    <rect x="15.5" y="20.4" width="3.6" height="3.6" rx="1.1" fill="url(#shopQrGlass)" />
+                    <rect x="20.4" y="20.4" width="3.6" height="3.6" rx="1.1" fill="#ec4899" fillOpacity="0.55" />
+                  </svg>
+                </span>
+
+                <div className="relative min-w-0 flex-1">
+                  <div className="font-display truncate text-[15px] font-bold text-slate-900 dark:text-white">
+                    {isPersonalStaff
+                      ? firebaseUserEmail
+                        ? 'Live Shop Sync'
+                        : 'Connect Your Shop'
+                      : ownerDataLockPanel
+                        ? 'Shop Code & Team Sync'
+                        : 'Shop Cloud Hub'}
+                  </div>
+                  <p className="mt-0.5 line-clamp-1 text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
+                    {isPersonalStaff
+                      ? 'Auto-sync attendance & salary with Shop Code'
+                      : 'Cloud backup, Shop Code & mismatch protection'}
+                  </p>
+                </div>
+
+                <span className="relative inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-white/90 bg-gradient-to-r from-teal-100/55 via-white/45 to-pink-100/60 px-3 py-2 text-[11px] font-bold text-slate-800 ring-1 ring-pink-200/50 backdrop-blur-md transition-colors group-hover:bg-white/60 dark:border-white/20 dark:from-teal-950/50 dark:via-slate-900/45 dark:to-pink-950/50 dark:text-white dark:ring-white/10">
+                  <span>
+                    {isPersonalStaff
+                      ? firebaseUserEmail
+                        ? 'Manage'
+                        : 'Enter Code'
+                      : 'Open Hub'}
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </span>
+              </button>
+
+              {/* 2.5 Shopkeeper Quick Tools (Manage Staff & Big Advance) */}
+              {!isPersonalStaff && (
+                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
                     <button
                       type="button"
                       onClick={onOpenAccountList}
@@ -2704,99 +2890,112 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       </span>
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                     </button>
-                  )}
 
-                  <button
-                    type="button"
-                    onClick={onOpenShopConnect}
-                    className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                  >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
-                      <ShieldCheck className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                        {isPersonalStaff
-                          ? firebaseUserEmail
-                            ? 'Shop Sync & Code'
-                            : 'Join Shop (Staff Sync)'
-                          : ownerDataLockPanel
-                            ? 'Shop Code & Authorised Managers'
-                            : 'Shop Sync & Data Lock'}
-                      </span>
-                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                        {isPersonalStaff
-                          ? 'Link with shopkeeper via Shop Code'
-                          : 'Cloud backup, shop code & mismatch lock'}
-                      </span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                  </button>
-
-                  {!isPersonalStaff && onOpenLoanAccount && (
-                    <button
-                      type="button"
-                      onClick={onOpenLoanAccount}
-                      className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
-                        <Wallet className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          Big Advance (EMI)
+                    {onOpenLoanAccount && (
+                      <button
+                        type="button"
+                        onClick={onOpenLoanAccount}
+                        className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                      >
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                          <Wallet className="h-4 w-4" />
                         </span>
-                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          {calculation.loanRemaining > 0
-                            ? `Active balance ${formatRs(calculation.loanRemaining)}`
-                            : 'Track big advances & monthly EMI'}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                            Big Advance (EMI)
+                          </span>
+                          <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                            {calculation.loanRemaining > 0
+                              ? `Active balance ${formatRs(calculation.loanRemaining)}`
+                              : 'Track big advances & monthly EMI'}
+                          </span>
                         </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                    </button>
-                  )}
-                </div>
-              </section>
-
-              {/* 3. Ultra-Compact Support & Privacy Bar (2-Column Split) */}
-              {onOpenLegal && (
-                <section className="grid grid-cols-2 divide-x divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-                  <button
-                    type="button"
-                    onClick={() => onOpenLegal('contact')}
-                    className="touch-manipulation flex min-h-[48px] items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 active:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/60"
-                  >
-                    <Mail className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    <span>Contact Support</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenLegal('privacy')}
-                    className="touch-manipulation flex min-h-[48px] items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 active:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800/60"
-                  >
-                    <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>Privacy &amp; Terms</span>
-                  </button>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                      </button>
+                    )}
+                  </div>
                 </section>
               )}
 
-              {/* Quiet Attribution Footer (Developer Sandbox trigger active only for verified developer) */}
-              <footer className="px-2 pt-0.5 pb-2 text-center text-[11px] text-slate-400 dark:text-slate-500">
-                {onOpenDeveloperDemo ? (
-                  <button
-                    type="button"
-                    onClick={handleDeveloperFooterTap}
-                    className="select-none bg-transparent p-1 text-inherit focus:outline-none"
-                  >
-                    Developed by Prince Orviel
-                  </button>
-                ) : (
-                  <span className="inline-block select-none p-1">
-                    Developed by Prince Orviel
-                  </span>
+              {/* 3. Subtle Collapsible More Menu (Hidden by default) */}
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={() => setMoreInfoOpen((prev) => !prev)}
+                  aria-expanded={moreInfoOpen}
+                  className="touch-manipulation inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800/70 dark:hover:text-slate-300"
+                >
+                  <span>More</span>
+                  <ChevronDown
+                    className={`h-3 w-3 transition-transform duration-200 ${
+                      moreInfoOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {moreInfoOpen && (
+                  <div className="mt-2 overflow-hidden rounded-2xl border border-slate-200/90 bg-white text-left shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                    {onOpenLegal && (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => onOpenLegal('contact')}
+                          className="touch-manipulation flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                        >
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
+                            <MessageSquare className="h-4 w-4" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
+                              Help &amp; Feedback
+                            </span>
+                            <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              Suggestion, report a problem &amp; screenshot
+                            </span>
+                          </span>
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onOpenLegal('privacy')}
+                          className="touch-manipulation flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                        >
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                            <ShieldCheck className="h-4 w-4" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
+                              Privacy &amp; Legal
+                            </span>
+                            <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              Privacy policy, terms of use &amp; about app
+                            </span>
+                          </span>
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Quiet Attribution Footer inside collapsible panel (Developer Sandbox strictly developer-gated) */}
+                    <div className="border-t border-slate-100 bg-slate-50/80 px-3.5 py-2 text-center text-[11px] font-medium text-slate-400 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-500">
+                      {onOpenDeveloperDemo ? (
+                        <button
+                          type="button"
+                          onClick={handleDeveloperFooterTap}
+                          className="select-none bg-transparent p-0.5 text-inherit focus:outline-none"
+                        >
+                          Developed by Prince Orviel
+                        </button>
+                      ) : (
+                        <span className="inline-block select-none p-0.5">
+                          Developed by Prince Orviel
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 )}
-              </footer>
+              </div>
             </div>
           );
         })()}
@@ -2827,7 +3026,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               key={tabKey}
               type="button"
               onClick={() => {
-                if (activeTab === tabKey) {
+                if (tabKey === 'duty' && currentSlide === 'calendar') {
+                  goToSlide('duty', true);
+                } else if (activeTab === tabKey) {
                   triggerPullRefresh();
                 } else {
                   goToTab(tabKey, true);
@@ -3611,15 +3812,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       <Download className="h-4 w-4 shrink-0" />
                       <span>{slipBusy === 'pdf' ? 'Saving…' : 'PDF'}</span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={slipBusy !== null}
-                      onClick={() => void handleShareSlipPdf()}
-                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-2.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    <a
+                      href={slipWhatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="touch-manipulation flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-2.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 active:scale-[0.98]"
                     >
                       <Share2 className="h-4 w-4 shrink-0" />
-                      <span>{slipBusy === 'share' ? 'Opening…' : 'WhatsApp'}</span>
-                    </button>
+                      <span>WhatsApp</span>
+                    </a>
                   </div>
                   </div>
                 </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CalendarOff,
   Check,
   CheckCircle2,
@@ -9,7 +10,6 @@ import {
   Phone,
   Send,
   Sun,
-  X,
   XCircle,
 } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
@@ -83,56 +83,51 @@ const STATUS_BUTTONS: StatusButtonConfig[] = [
   {
     code: 'P',
     label: 'Present',
-    activeBg: 'bg-emerald-600 shadow-emerald-600/25',
+    activeBg: 'bg-emerald-600 shadow-[0_12px_26px_-8px_rgba(5,150,105,0.58)]',
     inactiveClasses:
-      'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-900/70 dark:bg-emerald-950/35 dark:text-emerald-300 dark:hover:bg-emerald-950/60',
-    badgeClasses:
-      'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300',
-    ringColor: 'ring-emerald-400/50',
+      'border-white/90 bg-white/94 text-emerald-800 hover:bg-white shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl',
+    badgeClasses: 'bg-emerald-100 text-emerald-800',
+    ringColor: 'ring-emerald-300/60',
     Icon: CheckCircle2,
   },
   {
     code: 'A',
     label: 'Absent',
-    activeBg: 'bg-red-600 shadow-red-600/25',
+    activeBg: 'bg-rose-600 shadow-[0_12px_26px_-8px_rgba(225,29,72,0.58)]',
     inactiveClasses:
-      'border-red-200 bg-red-50/70 text-red-800 hover:bg-red-100/80 dark:border-red-900/70 dark:bg-red-950/35 dark:text-red-300 dark:hover:bg-red-950/60',
-    badgeClasses:
-      'bg-red-100 text-red-800 dark:bg-red-950/70 dark:text-red-300',
-    ringColor: 'ring-red-400/50',
+      'border-white/90 bg-white/94 text-rose-700 hover:bg-white shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl',
+    badgeClasses: 'bg-rose-100 text-rose-800',
+    ringColor: 'ring-rose-300/60',
     Icon: XCircle,
   },
   {
     code: 'L',
     label: 'Leave',
-    activeBg: 'bg-amber-600 shadow-amber-600/25',
+    activeBg: 'bg-amber-600 shadow-[0_12px_26px_-8px_rgba(217,119,6,0.58)]',
     inactiveClasses:
-      'border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100/80 dark:border-amber-900/70 dark:bg-amber-950/35 dark:text-amber-300 dark:hover:bg-amber-950/60',
-    badgeClasses:
-      'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300',
-    ringColor: 'ring-amber-400/50',
+      'border-white/90 bg-white/94 text-amber-800 hover:bg-white shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl',
+    badgeClasses: 'bg-amber-100 text-amber-800',
+    ringColor: 'ring-amber-300/60',
     Icon: CalendarOff,
   },
   {
     code: 'H',
     label: 'Half Day',
-    activeBg: 'bg-violet-600 shadow-violet-600/25',
+    activeBg: 'bg-violet-600 shadow-[0_12px_26px_-8px_rgba(124,58,237,0.58)]',
     inactiveClasses:
-      'border-violet-200 bg-violet-50/70 text-violet-800 hover:bg-violet-100/80 dark:border-violet-900/70 dark:bg-violet-950/35 dark:text-violet-300 dark:hover:bg-violet-950/60',
-    badgeClasses:
-      'bg-violet-100 text-violet-800 dark:bg-violet-950/70 dark:text-violet-300',
-    ringColor: 'ring-violet-400/50',
+      'border-white/90 bg-white/94 text-violet-800 hover:bg-white shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl',
+    badgeClasses: 'bg-violet-100 text-violet-800',
+    ringColor: 'ring-violet-300/60',
     Icon: Clock,
   },
   {
     code: 'O',
     label: 'Holiday',
-    activeBg: 'bg-slate-600 shadow-slate-600/25',
+    activeBg: 'bg-slate-700 shadow-[0_12px_26px_-8px_rgba(51,65,85,0.55)]',
     inactiveClasses:
-      'border-slate-200 bg-slate-100/80 text-slate-700 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800',
-    badgeClasses:
-      'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
-    ringColor: 'ring-slate-400/50',
+      'border-white/90 bg-white/94 text-slate-800 hover:bg-white shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl',
+    badgeClasses: 'bg-slate-200 text-slate-800',
+    ringColor: 'ring-slate-300/60',
     colSpan: 'col-span-2',
     Icon: Sun,
   },
@@ -308,66 +303,63 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-slate-950/28 px-4 py-6 backdrop-blur-[6px] pt-safe pb-safe"
           onClick={handleCloseSheet}
         >
           <motion.div
             key={`day-sheet-${dateKey}`}
             role="dialog"
             aria-modal="true"
-            initial={{ opacity: 0, y: 24, scale: 0.98 }}
+            initial={{ opacity: 0, y: 18, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.98 }}
+            exit={{ opacity: 0, y: 16, scale: 0.97 }}
             transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
+            className="my-auto flex w-full max-w-[390px] flex-col items-center gap-2.5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
-
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-mono-num text-base font-bold text-slate-900 dark:text-white">
-                    {formatDisplayDate(dateKey)}
-                  </h3>
-                  {selectedStatus && activeStatusBadge && (
-                    <motion.span
-                      key={selectedStatus}
-                      initial={{ opacity: 0, y: -4, scale: 0.92 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ duration: 0.18, ease: 'easeOut' }}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-bold ${activeStatusBadge.badgeClasses}`}
-                    >
-                      <activeStatusBadge.Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{STATUS_META[selectedStatus].label}</span>
-                    </motion.span>
-                  )}
-                </div>
-                {selectedStatus === 'O' && holidayName && (
-                  <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {holidayName}
-                  </p>
-                )}
-              </div>
+            {/* Floating Circular Back + Date Pill Header */}
+            <div className="flex w-full items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleCloseSheet}
-                aria-label="Close"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                aria-label="Back"
+                className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/85 bg-white/92 text-slate-900 shadow-[0_14px_32px_-12px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-transform active:scale-95"
               >
-                <X className="h-5 w-5" />
+                <ArrowLeft className="h-4 w-4" />
               </button>
+              <div className="flex min-h-[44px] min-w-0 flex-1 flex-wrap items-center justify-center gap-2 rounded-full border border-white/85 bg-white/92 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                <h3 className="font-mono-num text-[14px] font-bold text-slate-900">
+                  {formatDisplayDate(dateKey)}
+                </h3>
+                {selectedStatus && activeStatusBadge && (
+                  <motion.span
+                    key={selectedStatus}
+                    initial={{ opacity: 0, y: -4, scale: 0.92 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${activeStatusBadge.badgeClasses}`}
+                  >
+                    <activeStatusBadge.Icon className="h-3 w-3 shrink-0" />
+                    <span>{STATUS_META[selectedStatus].label}</span>
+                  </motion.span>
+                )}
+                {selectedStatus === 'O' && holidayName && (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    · {holidayName}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Self-attendance & Punch metadata banner */}
             {showSelfBanner && (
-              <div className="mt-3 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+              <div className="flex w-full items-start gap-3 rounded-[24px] border border-emerald-200/90 bg-white/94 px-4 py-3 text-xs text-emerald-950 shadow-[0_14px_32px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
                 {selfie && (
                   <img
                     src={selfie}
                     alt="Selfie punch"
                     referrerPolicy="no-referrer"
-                    className="h-12 w-12 shrink-0 rounded-lg border border-emerald-200 object-cover dark:border-emerald-800"
+                    className="h-12 w-12 shrink-0 rounded-full border-2 border-emerald-200 object-cover"
                   />
                 )}
                 <div className="min-w-0 flex-1 space-y-1">
@@ -388,7 +380,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     </div>
                   )}
                   {(inTime || outTime) && (
-                    <div className="space-y-0.5 font-mono-num text-[11px] text-emerald-800 dark:text-emerald-300">
+                    <div className="space-y-0.5 font-mono-num text-[11px] text-emerald-800">
                       <div className="flex flex-wrap items-center gap-2">
                         <Clock className="h-3 w-3 shrink-0" />
                         <span>
@@ -401,7 +393,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         (officialEntry?.inTime || officialEntry?.outTime) &&
                         (officialEntry?.inTime !== inTime ||
                           officialEntry?.outTime !== outTime) && (
-                          <div className="flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
+                          <div className="flex flex-wrap items-center gap-2 text-slate-600">
                             <Clock className="h-3 w-3 shrink-0" />
                             <span>
                               Shopkeeper Marked:{' '}
@@ -415,13 +407,13 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     </div>
                   )}
                   {gps && (
-                    <div className="flex items-center gap-1 font-mono-num text-[11px] text-emerald-800 dark:text-emerald-300">
+                    <div className="flex items-center gap-1 font-mono-num text-[11px] text-emerald-800">
                       <MapPin className="h-3 w-3 shrink-0" />
                       <span className="truncate">{gps}</span>
                     </div>
                   )}
                   {!isStaffMode && !officialEntry?.s && allowAttendance && (
-                    <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                    <div className="text-[11px] text-emerald-700">
                       Tap a status below to confirm as official attendance.
                     </div>
                   )}
@@ -431,15 +423,15 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
 
             {/* Mismatch Alert inside DaySheet (Staff & Owner) */}
             {dateMismatches.length > 0 && (
-              <div className="mt-3 space-y-2 rounded-xl border-2 border-red-400 bg-red-50/90 p-3 text-xs dark:border-red-700 dark:bg-red-950/50">
+              <div className="w-full space-y-2 rounded-[24px] border-2 border-rose-400 bg-white/96 p-3.5 text-xs shadow-[0_14px_32px_-12px_rgba(225,29,72,0.28)] backdrop-blur-2xl">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-extrabold text-red-700 dark:text-red-300">
+                  <span className="font-extrabold text-rose-700">
                     Data Mismatch on This Date
                   </span>
                   {isStaffMode && ownerPhone && (
                     <a
                       href={`tel:${ownerPhone}`}
-                      className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700"
+                      className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-bold text-white"
                     >
                       <Phone className="h-3 w-3" />
                       Call
@@ -449,17 +441,13 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                 {dateMismatches.map((m) => (
                   <div
                     key={m.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 dark:bg-slate-900/90"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-rose-50/90 px-3 py-2"
                   >
                     <div className="text-[11px]">
-                      <div className="font-bold text-red-700 dark:text-red-300">
-                        {m.title}
-                      </div>
-                      <div className="text-slate-600 dark:text-slate-300">
+                      <div className="font-bold text-rose-700">{m.title}</div>
+                      <div className="text-slate-600">
                         Staff: <strong>{m.staffDisplay}</strong> · Owner:{' '}
-                        <strong className="text-red-700 dark:text-red-300">
-                          {m.ownerDisplay}
-                        </strong>
+                        <strong className="text-rose-700">{m.ownerDisplay}</strong>
                       </div>
                     </div>
                     {isStaffMode && onSendMismatchReview && (
@@ -473,7 +461,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                           );
                           setReviewSentIds((prev) => ({ ...prev, [m.id]: true }));
                         }}
-                        className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700 disabled:bg-amber-600"
+                        className="inline-flex min-h-[30px] items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-bold text-white disabled:bg-amber-600"
                       >
                         <Send className="h-3 w-3" />
                         <span>
@@ -487,7 +475,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
             )}
 
             {isStaffMode && staffBlocked && (
-              <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/70 px-3 py-2 text-[11px] font-medium text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+              <div className="flex w-full items-start gap-2 rounded-[22px] border border-rose-200 bg-white/94 px-3.5 py-2.5 text-[11.5px] font-medium text-rose-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
                   {isStaffSystemLocked
@@ -498,13 +486,13 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
             )}
 
             {isStaffMode && !staffBlocked && (
-              <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11px] text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
-                This date is open — you can save your <strong>Attendance, Advance &amp; Payment</strong>. It will sync with the owner upon daily lock.
+              <div className="w-full rounded-[22px] border border-white/90 bg-white/90 px-4 py-2 text-center text-[11px] font-medium text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
+                Open date — save your <strong className="text-slate-900">Attendance, Advance &amp; Payment</strong>.
               </div>
             )}
 
             {!isStaffMode && isDateLocked && (
-              <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              <div className="flex w-full items-start gap-2 rounded-[22px] border border-amber-200 bg-white/94 px-3.5 py-2.5 text-[11.5px] font-medium text-amber-900 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
                   This date is Data Locked. Any changes here that differ from staff records will show a mismatch alert.
@@ -513,18 +501,18 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
             )}
 
             {!isStaffMode && !allowAttendance && (
-              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+              <div className="w-full rounded-[22px] border border-amber-200 bg-white/94 px-3.5 py-2.5 text-xs font-medium text-amber-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
                 Attendance editing is disabled for your Manager role — only the Owner or an authorized Manager can update attendance.
               </div>
             )}
 
-            {/* Animated Status Toggle Buttons (Framer Motion) */}
+            {/* Animated Floating Pill Status Buttons */}
             {allowAttendance && (
               <LayoutGroup id={`day-status-${dateKey}`}>
                 <div
                   role="radiogroup"
                   aria-label="Select attendance status"
-                  className="mt-4 grid grid-cols-2 gap-2.5"
+                  className="grid w-full grid-cols-2 gap-2"
                 >
                   {STATUS_BUTTONS.map((btn) => {
                     const isSelected = selectedStatus === btn.code;
@@ -545,7 +533,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                           damping: 28,
                         }}
                         onClick={() => handleSelectStatus(btn.code)}
-                        className={`relative flex min-h-[50px] items-center justify-center gap-2 overflow-hidden rounded-xl border px-4 py-3 text-sm font-semibold transition-colors ${
+                        className={`relative flex min-h-[48px] items-center justify-center gap-2 overflow-hidden rounded-full border px-4 py-2.5 text-[13.5px] font-bold transition-colors ${
                           btn.colSpan || ''
                         } ${
                           isSelected
@@ -561,7 +549,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                               stiffness: 440,
                               damping: 32,
                             }}
-                            className={`absolute inset-0 rounded-xl shadow-md ${btn.activeBg}`}
+                            className={`absolute inset-0 rounded-full ${btn.activeBg}`}
                           />
                         )}
 
@@ -602,20 +590,27 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               </LayoutGroup>
             )}
 
-            {/* Advance & Payment Inputs — click/focus activates only that field's options & button */}
+            {/* Floating Frosted Advance & Payment Pill Inputs */}
             {allowMoney && (
-              <div className="mt-4 space-y-2.5">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div onClick={() => setActiveMoneyField('adv')}>
-                    <label
-                      className={`block cursor-pointer text-xs font-semibold transition-colors ${
+              <div className="w-full space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <label
+                    onClick={() => setActiveMoneyField('adv')}
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                      activeMoneyField === 'adv'
+                        ? 'border-[#ff2b7a] ring-2 ring-[#ff2b7a]/25'
+                        : 'border-white/90'
+                    }`}
+                  >
+                    <span
+                      className={`text-[10px] font-semibold leading-tight ${
                         activeMoneyField === 'adv'
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-slate-600 dark:text-slate-400'
+                          ? 'text-[#ff2b7a]'
+                          : 'text-slate-500'
                       }`}
                     >
                       Advance (₹)
-                    </label>
+                    </span>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -628,23 +623,27 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         setActiveMoneyField('adv');
                       }}
                       placeholder="0"
-                      className={`mt-1 min-h-[44px] w-full rounded-xl border px-3 py-2 font-mono-num text-sm text-slate-900 transition-colors focus:outline-none dark:bg-slate-800 dark:text-slate-100 ${
-                        activeMoneyField === 'adv'
-                          ? 'border-rose-400 bg-rose-50/50 ring-2 ring-rose-200/70 focus:border-rose-500 dark:border-rose-700 dark:bg-rose-950/30 dark:ring-rose-900/50'
-                          : 'border-slate-200 bg-slate-50 focus:border-rose-400 dark:border-slate-700'
-                      }`}
+                      className="w-full bg-transparent font-mono-num text-[14.5px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
                     />
-                  </div>
-                  <div onClick={() => setActiveMoneyField('pay')}>
-                    <label
-                      className={`block cursor-pointer text-xs font-semibold transition-colors ${
+                  </label>
+
+                  <label
+                    onClick={() => setActiveMoneyField('pay')}
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                      activeMoneyField === 'pay'
+                        ? 'border-emerald-500 ring-2 ring-emerald-400/25'
+                        : 'border-white/90'
+                    }`}
+                  >
+                    <span
+                      className={`text-[10px] font-semibold leading-tight ${
                         activeMoneyField === 'pay'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-slate-600 dark:text-slate-400'
+                          ? 'text-emerald-600'
+                          : 'text-slate-500'
                       }`}
                     >
                       Payment (₹)
-                    </label>
+                    </span>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -657,16 +656,12 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         setActiveMoneyField('pay');
                       }}
                       placeholder="0"
-                      className={`mt-1 min-h-[44px] w-full rounded-xl border px-3 py-2 font-mono-num text-sm text-slate-900 transition-colors focus:outline-none dark:bg-slate-800 dark:text-slate-100 ${
-                        activeMoneyField === 'pay'
-                          ? 'border-emerald-400 bg-emerald-50/50 ring-2 ring-emerald-200/70 focus:border-emerald-500 dark:border-emerald-700 dark:bg-emerald-950/30 dark:ring-emerald-900/50'
-                          : 'border-slate-200 bg-slate-50 focus:border-emerald-400 dark:border-slate-700'
-                      }`}
+                      className="w-full bg-transparent font-mono-num text-[14.5px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
                     />
-                  </div>
+                  </label>
                 </div>
 
-                {/* Only show detail fields for whichever box (Advance or Payment) the user clicked */}
+                {/* Contextual detail pills */}
                 <AnimatePresence initial={false} mode="wait">
                   {activeMoneyField === 'adv' && (
                     <motion.div
@@ -675,32 +670,32 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.14 }}
-                      className="grid grid-cols-2 gap-2 rounded-xl border border-rose-200/80 bg-rose-50/40 p-2.5 dark:border-rose-900/60 dark:bg-rose-950/20"
+                      className="grid grid-cols-2 gap-2"
                     >
-                      <div>
-                        <label className="block text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                      <label className="flex min-h-[50px] flex-col justify-center rounded-full border border-rose-200/90 bg-white/95 px-4 py-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                        <span className="text-[10px] font-semibold text-rose-600">
                           Received From
-                        </label>
+                        </span>
                         <input
                           type="text"
                           value={advFrom}
                           onChange={(e) => setAdvFrom(e.target.value)}
                           placeholder="e.g. Ram Bhaiya"
-                          className="mt-1 min-h-[40px] w-full rounded-xl border border-rose-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-rose-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full bg-transparent text-[13px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                         />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                      </label>
+                      <label className="flex min-h-[50px] flex-col justify-center rounded-full border border-rose-200/90 bg-white/95 px-4 py-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                        <span className="text-[10px] font-semibold text-rose-600">
                           Reason / Note
-                        </label>
+                        </span>
                         <input
                           type="text"
                           value={advReason}
                           onChange={(e) => setAdvReason(e.target.value)}
                           placeholder="e.g. Rent, Travel"
-                          className="mt-1 min-h-[40px] w-full rounded-xl border border-rose-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-rose-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full bg-transparent text-[13px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                         />
-                      </div>
+                      </label>
                     </motion.div>
                   )}
 
@@ -711,38 +706,39 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4 }}
                       transition={{ duration: 0.14 }}
-                      className="grid grid-cols-2 gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+                      className="grid grid-cols-2 gap-2"
                     >
-                      <div>
-                        <label className="block text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                      <label className="flex min-h-[50px] flex-col justify-center rounded-full border border-emerald-200/90 bg-white/95 px-4 py-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                        <span className="text-[10px] font-semibold text-emerald-700">
                           Received From
-                        </label>
+                        </span>
                         <input
                           type="text"
                           value={payFrom}
                           onChange={(e) => setPayFrom(e.target.value)}
                           placeholder="e.g. Ram Bhaiya"
-                          className="mt-1 min-h-[40px] w-full rounded-xl border border-emerald-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full bg-transparent text-[13px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                         />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                      </label>
+                      <label className="flex min-h-[50px] flex-col justify-center rounded-full border border-emerald-200/90 bg-white/95 px-4 py-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                        <span className="text-[10px] font-semibold text-emerald-700">
                           Mode / Note
-                        </label>
+                        </span>
                         <input
                           type="text"
                           value={payReason}
                           onChange={(e) => setPayReason(e.target.value)}
                           placeholder="e.g. UPI, Cash, Salary"
-                          className="mt-1 min-h-[40px] w-full rounded-xl border border-emerald-200/90 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-emerald-400 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          className="w-full bg-transparent text-[13px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                         />
-                      </div>
+                      </label>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
             )}
 
+            {/* Primary Floating Gradient CTA */}
             {(allowMoney || allowAttendance) && (
               <button
                 type="button"
@@ -757,25 +753,27 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     allowMoney ? composedPayNote : ''
                   );
                 }}
-                className={`mt-3 min-h-[46px] w-full rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-colors ${
-                  allowMoney && activeMoneyField === 'adv'
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : allowMoney && activeMoneyField === 'pay'
-                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                      : 'bg-indigo-600 hover:bg-indigo-700'
+                className={`touch-manipulation mt-0.5 flex h-[52px] w-full items-center justify-center gap-2 rounded-full px-5 text-[14.5px] font-bold text-white transition-transform active:scale-[0.98] ${
+                  allowMoney && activeMoneyField === 'pay'
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-[0_16px_34px_-10px_rgba(16,185,129,0.52)]'
+                    : 'bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)]'
                 }`}
               >
-                {allowMoney
-                  ? activeMoneyField === 'adv'
-                    ? 'Save Advance'
-                    : activeMoneyField === 'pay'
-                      ? 'Save Payment'
-                      : 'Save Advance / Payment'
-                  : 'Save'}
+                <Check className="h-4.5 w-4.5" />
+                <span>
+                  {allowMoney
+                    ? activeMoneyField === 'adv'
+                      ? 'Save Advance'
+                      : activeMoneyField === 'pay'
+                        ? 'Save Payment'
+                        : 'Save Advance / Payment'
+                    : 'Save'}
+                </span>
               </button>
             )}
 
-            <div className={`mt-2.5 grid gap-2 pb-2 ${footerGridClass}`}>
+            {/* Secondary Floating Pills */}
+            <div className={`grid w-full gap-2 ${footerGridClass}`}>
               {allowMoney && (
                 <button
                   type="button"
@@ -783,7 +781,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     clearPendingTimer();
                     onClearMoney(dateKey);
                   }}
-                  className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="touch-manipulation min-h-[40px] rounded-full border border-white/90 bg-white/90 px-2.5 py-2 text-[11.5px] font-semibold text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl transition-transform active:scale-95"
                 >
                   Clear Money
                 </button>
@@ -796,15 +794,15 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     setSelectedStatus('');
                     onClearStatus(dateKey);
                   }}
-                  className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  className="touch-manipulation min-h-[40px] rounded-full border border-white/90 bg-white/90 px-2.5 py-2 text-[11.5px] font-semibold text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl transition-transform active:scale-95"
                 >
-                  {isStaffMode ? 'Clear Self Status' : 'Clear Status'}
+                  {isStaffMode ? 'Clear Self' : 'Clear Status'}
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleCloseSheet}
-                className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="touch-manipulation min-h-[40px] rounded-full border border-white/90 bg-white/90 px-2.5 py-2 text-[11.5px] font-semibold text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl transition-transform active:scale-95"
               >
                 Close
               </button>

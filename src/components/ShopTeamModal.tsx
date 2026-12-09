@@ -39,9 +39,18 @@ import {
   normalizeMobileNumber,
 } from '../utils/hazri';
 import { getPublicAppUrl } from '../utils/appUrl';
+import {
+  FLOATING_INPUT_CLASS,
+  FloatingFieldPill,
+  FloatingHeaderRow,
+  FloatingPopupOverlay,
+  FloatingPrimaryCta,
+  FloatingSecondaryPill,
+} from './FloatingGlassPrimitives';
 
 interface ShopTeamModalProps {
   isOpen: boolean;
+  embedded?: boolean;
   initialTab?: 'team' | 'share';
   firebaseUser: User | null;
   authLoading: boolean;
@@ -50,6 +59,7 @@ interface ShopTeamModalProps {
   userShops: UserShopSummary[];
   accounts?: Account[];
   userType?: UserAccountType;
+  defaultShopName?: string;
   defaultPhone?: string;
   effectivePermissions: ManagerPermissions;
   directory: StaffDirectoryCard[];
@@ -103,6 +113,7 @@ interface ShopTeamModalProps {
 
 export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   isOpen,
+  embedded = false,
   initialTab = 'team',
   firebaseUser,
   authLoading,
@@ -111,6 +122,7 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   userShops,
   accounts = [],
   userType = 'staff',
+  defaultShopName = '',
   defaultPhone = '',
   effectivePermissions,
   directory,
@@ -185,6 +197,7 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
     setShareTitle(defaultShareTitle);
     setShareBody(defaultShareText);
     const seedPh = normalizeMobileNumber(defaultPhone || currentAccount.ph || '');
+    setShopNameInput(defaultShopName.trim());
     setCreateOwnerPhone(seedPh);
     setJoinStaffPhone(seedPh);
     setOwnerPhoneDraft(normalizeMobileNumber(shop?.ownerPhone || seedPh));
@@ -194,6 +207,7 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
     userType,
     defaultShareTitle,
     defaultShareText,
+    defaultShopName,
     defaultPhone,
     currentAccount.ph,
     shop?.ownerPhone,
@@ -396,353 +410,313 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
     ? `Join our shop "${shop.name}" on the Attendance & Payroll app. Sign in with Google and enter this Shop Code along with your 10-digit mobile number:\n\nShop Code: ${shop.joinCode}\nApp Link: ${getPublicAppUrl()}`
     : '';
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Shop Team & Multi-User Privacy"
-        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
-
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Store className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-            <h3 className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white">
-              Shop Team & Cloud Sync
-            </h3>
+  const innerContent = (
+    <>
+      {/* Step 1: Google Sign-In Gate */}
+      {!firebaseUser ? (
+        <div className="flex w-full flex-col gap-2.5">
+          <div className="rounded-[24px] border border-white/90 bg-white/94 p-4 text-xs leading-relaxed text-slate-700 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+            <div className="flex items-center gap-1.5 font-bold text-[#ff2b7a]">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              <span>Quick Setup · Data Lock &amp; Mismatch Protection</span>
+            </div>
+            <p className="mt-1.5 text-slate-600">
+              Sign in with Google once to create or join a shop. When the shopkeeper or authorised manager locks daily records, any data mismatch automatically locks the staff account until resolved.
+            </p>
           </div>
+
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            disabled={authLoading || busy}
+            onClick={async () => {
+              setBusy(true);
+              setErrorMsg('');
+              try {
+                await onGoogleLogin();
+              } catch (err) {
+                setErrorMsg(
+                  (err as Error)?.message || 'Google Sign-In was cancelled or failed'
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="touch-manipulation flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[14.5px] font-bold text-white shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)] transition-transform active:scale-[0.98] disabled:opacity-60"
           >
-            <X className="h-5 w-5" />
+            <LogIn className="h-4 w-4" />
+            <span>
+              {busy || authLoading ? 'Signing in…' : 'Sign in with Google'}
+            </span>
           </button>
-        </div>
 
-        {/* Step 1: Google Sign-In Gate */}
-        {!firebaseUser ? (
-          <div className="mt-4 space-y-4">
-            <div className="rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 text-xs leading-relaxed text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-100">
-              <div className="flex items-center gap-1.5 font-bold text-indigo-800 dark:text-indigo-300">
-                <ShieldCheck className="h-4 w-4 shrink-0" />
-                <span>Quick Setup · Data Lock &amp; Mismatch Protection</span>
-              </div>
-              <p className="mt-1.5 text-slate-700 dark:text-slate-300">
-                Sign in with Google once to create or join a shop. When the shopkeeper or authorised manager locks daily records, any data mismatch automatically locks the staff account until resolved.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled={authLoading || busy}
-              onClick={async () => {
-                setBusy(true);
-                setErrorMsg('');
-                try {
-                  await onGoogleLogin();
-                } catch (err) {
-                  setErrorMsg(
-                    (err as Error)?.message || 'Google Sign-In was cancelled or failed'
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-            >
-              <LogIn className="h-4 w-4" />
-              <span>
-                {busy || authLoading
-                  ? 'Signing in…'
-                  : 'Sign in with Google'}
-              </span>
-            </button>
-
-            {errorMsg && (
-              <p className="text-center text-xs font-medium text-red-600 dark:text-red-400">
-                {errorMsg}
-              </p>
-            )}
+          {errorMsg && (
+            <p className="rounded-full border border-rose-200 bg-rose-50/95 px-4 py-2 text-center text-xs font-bold text-rose-700 backdrop-blur-2xl">
+              {errorMsg}
+            </p>
+          )}
+          <div className="flex justify-center">
+            <FloatingSecondaryPill onClick={onClose}>Close</FloatingSecondaryPill>
           </div>
-        ) : !shop || !member || showCreateJoin ? (
-          /* Step 2: Saved Shops Switcher + Create Shop (Owner) OR Join Shop (Staff) */
-          <div className="mt-4 space-y-4">
-            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-800/60">
-              <div className="truncate">
-                <span className="font-semibold text-slate-900 dark:text-white">
-                  {firebaseUser.displayName || 'User'}
-                </span>
-                <span className="ml-1.5 text-slate-500 dark:text-slate-400">
-                  ({firebaseUser.email})
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {shop && member && showCreateJoin && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateJoin(false)}
-                    className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                  >
-                    ← Back
-                  </button>
-                )}
+        </div>
+      ) : !shop || !member || showCreateJoin ? (
+        /* Step 2: Saved Shops Switcher + Create Shop (Owner) OR Join Shop (Staff) */
+        <div className="flex w-full flex-col gap-2.5">
+          <div className="flex w-full items-center justify-between gap-2 rounded-full border border-white/90 bg-white/92 px-4 py-2 text-xs shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+            <div className="min-w-0 truncate">
+              <span className="font-bold text-slate-900">
+                {firebaseUser.displayName || 'User'}
+              </span>
+              <span className="ml-1.5 text-slate-500">
+                ({firebaseUser.email})
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {shop && member && showCreateJoin && (
                 <button
                   type="button"
-                  onClick={() => void onGoogleLogout()}
-                  className="inline-flex items-center gap-1 font-semibold text-red-600 hover:underline dark:text-red-400"
+                  onClick={() => setShowCreateJoin(false)}
+                  className="font-bold text-[#ff2b7a] hover:underline"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Sign Out</span>
+                  ← Back
                 </button>
-              </div>
+              )}
+              <button
+                type="button"
+                onClick={() => void onGoogleLogout()}
+                className="inline-flex items-center gap-1 font-bold text-rose-600 hover:underline"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Sign Out</span>
+              </button>
             </div>
+          </div>
 
-            {userShops.length > 0 && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2 dark:border-slate-800 dark:bg-slate-900">
-                <div className="text-xs font-bold text-slate-900 dark:text-white">
-                  Your Shops ({userShops.length}) — Select to Open
-                </div>
-                <div className="space-y-1.5">
-                  {userShops.map((item) => {
-                    const isActive = item.shop.shopId === shop?.shopId;
-                    return (
-                      <button
-                        key={item.shop.shopId}
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleSwitch(item.shop.shopId)}
-                        className={`flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
-                          isActive
-                            ? 'border-indigo-600 bg-indigo-50 text-indigo-950 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-100'
-                            : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+          {userShops.length > 0 && (
+            <div className="w-full space-y-1.5">
+              {userShops.map((item) => {
+                const isActive = item.shop.shopId === shop?.shopId;
+                return (
+                  <button
+                    key={item.shop.shopId}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSwitch(item.shop.shopId)}
+                    className={`touch-manipulation flex min-h-[46px] w-full items-center justify-between gap-2 rounded-full border px-4 py-2 text-left text-xs shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all active:scale-[0.98] ${
+                      isActive
+                        ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_12px_26px_-8px_rgba(255,43,122,0.52)]'
+                        : 'border-white/90 bg-white/94 text-slate-900 hover:bg-white'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-bold">{item.shop.name}</div>
+                      <div
+                        className={`font-mono text-[10px] ${
+                          isActive ? 'text-white/85' : 'text-slate-500'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="truncate font-bold">
-                            {item.shop.name}
-                          </div>
-                          <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                            Code: {item.shop.joinCode} · {item.role}
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                            isActive
-                              ? 'bg-indigo-600 text-white'
-                              : 'bg-white text-indigo-700 border border-indigo-200 dark:bg-slate-900 dark:text-indigo-300 dark:border-indigo-800'
-                          }`}
-                        >
-                          {isActive ? 'Active ✓' : 'Open'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Simple 2-Tab Quick Setup: Create Shop (Shopkeeper) OR Join Shop (Staff) */}
-            <div className="space-y-3">
-              <div
-                role="tablist"
-                aria-label="Shop setup mode"
-                className="grid grid-cols-2 rounded-xl border border-slate-200/90 bg-slate-100/90 p-1 dark:border-slate-800 dark:bg-slate-800/70"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={setupTab === 'create'}
-                  onClick={() => {
-                    setSetupTab('create');
-                    setErrorMsg('');
-                  }}
-                  className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                    setupTab === 'create'
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Crown className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Shopkeeper</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={setupTab === 'join'}
-                  onClick={() => {
-                    setSetupTab('join');
-                    setErrorMsg('');
-                  }}
-                  className={`touch-manipulation flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                    setupTab === 'join'
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Users className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>Staff (Join Shop)</span>
-                </button>
-              </div>
-
-              {setupTab === 'create' ? (
-                <form
-                  onSubmit={handleCreate}
-                  className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Shop Name <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={shopNameInput}
-                      onChange={(e) => setShopNameInput(e.target.value)}
-                      placeholder="e.g., Sharma Textiles"
-                      required
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Owner 10-Digit Mobile <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={14}
-                      value={createOwnerPhone}
-                      onChange={(e) => setCreateOwnerPhone(e.target.value)}
-                      placeholder="9876543210"
-                      required
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                    <input
-                      type="checkbox"
-                      checked={syncLocal}
-                      onChange={(e) => setSyncLocal(e.target.checked)}
-                      className="h-4 w-4 accent-indigo-600"
-                    />
-                    <span>Include existing local staff &amp; records</span>
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>{busy ? 'Creating…' : 'Create Shop & Enable Data Lock'}</span>
+                        Code: {item.shop.joinCode} · {item.role}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-rose-50 text-[#ff2b7a]'
+                      }`}
+                    >
+                      {isActive ? 'Active ✓' : 'Open'}
+                    </span>
                   </button>
-                </form>
-              ) : (
-                <form
-                  onSubmit={handleJoin}
-                  className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-                >
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Shop Code <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={joinCodeInput}
-                      onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                      placeholder="e.g., SHOP-4K8P2A"
-                      required
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm uppercase tracking-wider text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                      Your 10-Digit Mobile <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={14}
-                      value={joinStaffPhone}
-                      onChange={(e) => setJoinStaffPhone(e.target.value)}
-                      placeholder="9876543210"
-                      required
-                      className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    <UserCheck className="h-4 w-4" />
-                    <span>{busy ? 'Joining…' : 'Join Shop'}</span>
-                  </button>
-                </form>
-              )}
+                );
+              })}
             </div>
+          )}
 
-            {/* Quiet Delete Account Control */}
-            {confirmDeleteMode === 'account' ? (
-              <div
-                ref={confirmBannerRef}
-                className="rounded-2xl border border-red-200 bg-red-50/70 p-3.5 space-y-2.5 dark:border-red-900/70 dark:bg-red-950/30"
+          {/* 2-Tab Segmented Pink/White Pill: Shopkeeper vs Staff (Join Shop) */}
+          <div
+            role="tablist"
+            aria-label="Shop setup mode"
+            className="grid w-full grid-cols-2 rounded-full border border-white/85 bg-white/88 p-1 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={setupTab === 'create'}
+              onClick={() => {
+                setSetupTab('create');
+                setErrorMsg('');
+              }}
+              className={`touch-manipulation flex min-h-[38px] items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition-all ${
+                setupTab === 'create'
+                  ? 'bg-[#ff2b7a] text-white shadow-[0_8px_20px_-6px_rgba(255,43,122,0.6)]'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Crown className="h-3.5 w-3.5" />
+              <span>My Shop (Get Code)</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={setupTab === 'join'}
+              onClick={() => {
+                setSetupTab('join');
+                setErrorMsg('');
+              }}
+              className={`touch-manipulation flex min-h-[38px] items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition-all ${
+                setupTab === 'join'
+                  ? 'bg-[#ff2b7a] text-white shadow-[0_8px_20px_-6px_rgba(255,43,122,0.6)]'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>Join as Staff</span>
+            </button>
+          </div>
+
+          {setupTab === 'create' ? (
+            <form onSubmit={handleCreate} className="flex w-full flex-col gap-2.5">
+              <FloatingFieldPill
+                label="Shop Name *"
+                icon={<Store className="h-4 w-4" />}
               >
-                <div className="flex items-center gap-1.5 text-xs font-bold text-red-700 dark:text-red-300">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>Permanently Delete Cloud Account?</span>
-                </div>
-                <p className="text-[11px] leading-relaxed text-red-800 dark:text-red-200">
-                  Your cloud account <strong>{firebaseUser.email}</strong> and all owned shops ({ownedShopsCount}) will be permanently removed.
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleConfirmDeleteAccount()}
-                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>{busy ? 'Deleting…' : 'Yes, Delete Permanently'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setConfirmDeleteMode(null)}
-                    className="min-h-[38px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                  >
-                    Cancel
-                  </button>
-                </div>
+                <input
+                  type="text"
+                  value={shopNameInput}
+                  onChange={(e) => setShopNameInput(e.target.value)}
+                  placeholder="e.g., Sharma Textiles"
+                  required
+                  className={FLOATING_INPUT_CLASS}
+                />
+              </FloatingFieldPill>
+
+              <FloatingFieldPill
+                label="Owner 10-Digit Mobile *"
+                icon={<Phone className="h-4 w-4" />}
+                iconBgClass="bg-sky-50 text-sky-600"
+              >
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={14}
+                  value={createOwnerPhone}
+                  onChange={(e) => setCreateOwnerPhone(e.target.value)}
+                  placeholder="9876543210"
+                  required
+                  className={`${FLOATING_INPUT_CLASS} font-mono-num`}
+                />
+              </FloatingFieldPill>
+
+              <label className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-white/90 bg-white/92 px-4 py-2 text-xs font-semibold text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
+                <input
+                  type="checkbox"
+                  checked={syncLocal}
+                  onChange={(e) => setSyncLocal(e.target.checked)}
+                  className="h-4 w-4 accent-[#ff2b7a]"
+                />
+                <span>Include existing local staff &amp; records</span>
+              </label>
+
+              <FloatingPrimaryCta
+                type="submit"
+                disabled={busy}
+                label={busy ? 'Saving Online…' : 'Save Online & Get Shop Code'}
+              />
+            </form>
+          ) : (
+            <form onSubmit={handleJoin} className="flex w-full flex-col gap-2.5">
+              <FloatingFieldPill
+                label="Shop Code *"
+                icon={<Store className="h-4 w-4" />}
+              >
+                <input
+                  type="text"
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  placeholder="e.g., SHOP-4K8P2A"
+                  required
+                  className={`${FLOATING_INPUT_CLASS} font-mono uppercase tracking-wider`}
+                />
+              </FloatingFieldPill>
+
+              <FloatingFieldPill
+                label="Your 10-Digit Mobile *"
+                icon={<Phone className="h-4 w-4" />}
+                iconBgClass="bg-emerald-50 text-emerald-600"
+              >
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={14}
+                  value={joinStaffPhone}
+                  onChange={(e) => setJoinStaffPhone(e.target.value)}
+                  placeholder="9876543210"
+                  required
+                  className={`${FLOATING_INPUT_CLASS} font-mono-num`}
+                />
+              </FloatingFieldPill>
+
+              <FloatingPrimaryCta
+                type="submit"
+                disabled={busy}
+                label={busy ? 'Joining…' : 'Join Shop'}
+              />
+            </form>
+          )}
+
+          {/* Quiet Delete Account Control */}
+          {confirmDeleteMode === 'account' ? (
+            <div
+              ref={confirmBannerRef}
+              className="w-full space-y-2.5 rounded-[24px] border border-rose-200 bg-white/95 p-3.5 shadow-[0_14px_32px_-12px_rgba(225,29,72,0.25)] backdrop-blur-2xl"
+            >
+              <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>Permanently Delete Cloud Account?</span>
               </div>
-            ) : (
-              <div className="pt-1 text-center">
+              <p className="text-[11px] leading-relaxed text-slate-600">
+                Your cloud account <strong>{firebaseUser.email}</strong> and all owned shops ({ownedShopsCount}) will be permanently removed.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => setConfirmDeleteMode('account')}
-                  className="text-xs font-medium text-red-600/80 hover:text-red-600 hover:underline dark:text-red-400/80 dark:hover:text-red-400"
+                  onClick={() => void handleConfirmDeleteAccount()}
+                  className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60"
                 >
-                  Delete Cloud Account
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{busy ? 'Deleting…' : 'Yes, Delete'}</span>
                 </button>
+                <FloatingSecondaryPill
+                  disabled={busy}
+                  onClick={() => setConfirmDeleteMode(null)}
+                >
+                  Cancel
+                </FloatingSecondaryPill>
               </div>
-            )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <FloatingSecondaryPill onClick={onClose}>Close</FloatingSecondaryPill>
+              <FloatingSecondaryPill
+                danger
+                disabled={busy}
+                onClick={() => setConfirmDeleteMode('account')}
+              >
+                Delete Cloud Account
+              </FloatingSecondaryPill>
+            </div>
+          )}
 
-            {errorMsg && (
-              <p className="text-center text-xs font-medium text-red-600 dark:text-red-400">
-                {errorMsg}
-              </p>
-            )}
-          </div>
-        ) : (
-          /* Step 3: Active Cloud Shop Workspace */
-          <div className="mt-4 space-y-3">
+          {errorMsg && (
+            <p className="rounded-full border border-rose-200 bg-rose-50/95 px-4 py-2 text-center text-xs font-bold text-rose-700 backdrop-blur-2xl">
+              {errorMsg}
+            </p>
+          )}
+        </div>
+      ) : (
+        /* Step 3: Active Cloud Shop Workspace inside Frosted Floating Surface */
+        <div className="max-h-[76vh] w-full space-y-3 overflow-y-auto rounded-[28px] border border-white/85 bg-white/94 p-4 shadow-[0_18px_42px_-14px_rgba(15,23,42,0.28)] backdrop-blur-2xl">
             {/* Multi-Shop Switcher Strip */}
             {userShops.length > 0 && (
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -1622,7 +1596,33 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
             </div>
           </div>
         )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex w-full flex-col items-center gap-2.5">
+        {innerContent}
       </div>
-    </div>
+    );
+  }
+
+  return (
+    <FloatingPopupOverlay
+      onClose={onClose}
+      ariaLabel="Shop Team & Multi-User Privacy"
+      maxWidthClass={!firebaseUser || !shop || !member || showCreateJoin ? 'max-w-[395px]' : 'max-w-xl'}
+    >
+      <FloatingHeaderRow
+        onBack={onClose}
+        title="Staff Code & Cloud Sync"
+        subtitle={
+          shop && member && !showCreateJoin
+            ? `${shop.name} · Code: ${shop.joinCode}`
+            : 'Get Shop Code & online backup for your shop'
+        }
+      />
+      {innerContent}
+    </FloatingPopupOverlay>
   );
 };

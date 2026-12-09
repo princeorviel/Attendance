@@ -40,7 +40,9 @@ import {
 } from './DomainDashboardViews';
 
 export function getShopStaffAccounts(accounts: Account[]): Account[] {
+  const hasExplicitOwner = accounts.some((a) => a.roleLabel === 'owner');
   const staffOnly = accounts.filter((a) => a.roleLabel !== 'owner');
+  if (hasExplicitOwner) return staffOnly;
   return staffOnly.length > 0 ? staffOnly : accounts;
 }
 
@@ -472,16 +474,24 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
                   >
                     <Avatar account={account} index={index} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
                           {account.name}
                         </span>
+                        {account.post && (
+                          <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            {account.post}
+                          </span>
+                        )}
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       </div>
                       <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                        {baseSal > 0
-                          ? `${formatRs(baseSal)}/mo`
-                          : domain.copy.baseAmountNotSet}
+                        {calc.salaryRule.customDailyRate &&
+                        calc.salaryRule.customDailyRate > 0
+                          ? `${formatRs(calc.salaryRule.customDailyRate)}/day`
+                          : baseSal > 0
+                            ? `${formatRs(baseSal)}/mo`
+                            : domain.copy.baseAmountNotSet}
                         {' · '}
                         <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                           {calc.counts.P}P
@@ -562,7 +572,8 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
         const statutory = calculateStaffStatutoryPayroll(
           r.calc.salary,
           r.calc.grossEarned,
-          businessProfile
+          businessProfile,
+          r.account
         );
         return {
           ...r,
@@ -739,13 +750,25 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
               >
                 <Avatar account={account} index={index} size="sm" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                    {account.name}
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                      {account.name}
+                    </span>
+                    {account.post && (
+                      <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        {account.post}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
                     {calc.counts.P}P · {calc.counts.A}A
                     {calc.counts.H > 0 ? ` · ${calc.counts.H}H` : ''}
-                    {calc.salary > 0 ? ` · Base ${formatRs(calc.salary)}` : ' · Tap to set salary'}
+                    {calc.salaryRule.customDailyRate &&
+                    calc.salaryRule.customDailyRate > 0
+                      ? ` · ${formatRs(calc.salaryRule.customDailyRate)}/day`
+                      : calc.salary > 0
+                        ? ` · Base ${formatRs(calc.salary)}`
+                        : ' · Tap to set salary'}
                     {statutory.totalStatutoryDeductions > 0
                       ? ` · Ded ${formatRs(statutory.totalStatutoryDeductions)}`
                       : ''}
@@ -1071,10 +1094,15 @@ export const ShopkeeperCalendarOverview: React.FC<ShopkeeperCommonProps> = ({
                 >
                   <Avatar account={acct} index={origIdx} size="sm" />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
                         {acct.name}
                       </span>
+                      {acct.post && (
+                        <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                          {acct.post}
+                        </span>
+                      )}
                       <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     </div>
                     <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">

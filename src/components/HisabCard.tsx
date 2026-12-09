@@ -33,6 +33,15 @@ import {
   BusinessDomainConfig,
   getDomainConfigById,
 } from '../utils/businessDomain';
+import {
+  FLOATING_INPUT_CLASS,
+  FloatingFieldPill,
+  FloatingHeaderRow,
+  FloatingPopupOverlay,
+  FloatingPrimaryCta,
+  FloatingSecondaryPill,
+  floatingPillToggleClass,
+} from './FloatingGlassPrimitives';
 
 interface HisabCardProps {
   account: Account;
@@ -66,6 +75,7 @@ interface HisabCardProps {
   onOpenLoanAccount?: () => void;
   onOpenTransactions?: (filter: 'all' | 'adv' | 'pay') => void;
   onJumpToMonthYear?: (nextYear: number, nextMonthIndex: number) => void;
+  onEditStaffAllowances?: () => void;
 }
 
 const STAT_KEYS: Array<{
@@ -105,6 +115,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   onOpenLoanAccount,
   onOpenTransactions,
   onJumpToMonthYear,
+  onEditStaffAllowances,
 }) => {
   const activeDomain = domain || getDomainConfigById(businessProfile?.businessTypeId);
   const isLandlordMode = activeDomain.mode === 'landlord';
@@ -202,7 +213,8 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   const statutory = calculateStaffStatutoryPayroll(
     salary,
     grossEarned,
-    businessProfile
+    businessProfile,
+    account
   );
   const collectionTotalBilled = (salary || 0) + (totalAdvance || 0);
   const collectionDue = collectionTotalBilled - (totalPayment || 0);
@@ -726,11 +738,36 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         {statutory.daAmount > 0 && (
           <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
             <span className="text-slate-600 dark:text-slate-300">
-              DA ({businessProfile?.defaultDaPercent || 0}% Allowance)
+              DA ({statutory.appliedDaPercent || businessProfile?.defaultDaPercent || 0}% Allowance)
             </span>
             <span className="font-mono-num shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">
               + {formatRs(statutory.daAmount)}
             </span>
+          </div>
+        )}
+
+        {!readOnlyFinance && !isCollectionMode && onEditStaffAllowances && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {account.taEnabled && (account.taAmount || 0) > 0
+                ? `Staff TA: ₹${account.taAmount}/mo${
+                    account.daEnabled && (account.daPercent || 0) > 0
+                      ? ` · DA ${account.daPercent}%`
+                      : ''
+                  }`
+                : account.daEnabled && (account.daPercent || 0) > 0
+                  ? `Staff DA: ${account.daPercent}%`
+                  : 'Staff TA / DA Allowance'}
+            </span>
+            <button
+              type="button"
+              onClick={onEditStaffAllowances}
+              className="touch-manipulation shrink-0 text-xs font-bold text-[#ff2b7a] hover:underline"
+            >
+              {account.taEnabled || account.daEnabled
+                ? 'Edit TA / DA'
+                : '+ Add TA / DA'}
+            </button>
           </div>
         )}
 
@@ -825,760 +862,702 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         )}
       </div>
 
-      {/* Salary Calculation Rule Picker Modal */}
+      {/* Salary Calculation Rule Picker Floating Frosted-Glass Popup */}
       {ruleModalOpen && canEditRule && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
-          onClick={closeModal}
+        <FloatingPopupOverlay
+          onClose={closeModal}
+          ariaLabel="Choose salary calculation rule"
+          maxWidthClass="max-w-[400px]"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Choose salary calculation rule"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-900"
-          >
-            {!customEditorOpen ? (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      Salary Calculation Rule
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Select how daily rate is calculated each month
+          {!customEditorOpen ? (
+            <>
+              <FloatingHeaderRow
+                onBack={closeModal}
+                title="Salary Calculation Rule"
+                subtitle="Select how daily rate is calculated"
+              />
+
+              <div className="flex max-h-[68vh] w-full flex-col gap-2 overflow-y-auto px-0.5 py-0.5">
+                {/* Save as Default Floating Pill Toggle */}
+                <label className="flex w-full cursor-pointer items-center gap-2.5 rounded-full border border-white/90 bg-white/94 px-4 py-2.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                  <input
+                    type="checkbox"
+                    checked={saveAsDefault}
+                    onChange={(e) => setSaveAsDefault(e.target.checked)}
+                    className="h-4 w-4 shrink-0 rounded accent-[#ff2b7a]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-bold text-slate-900">
+                      Set as Default Rule
+                    </div>
+                    <p className="truncate text-[10.5px] font-medium text-slate-500">
+                      Current:{' '}
+                      <span className="font-semibold text-[#ff2b7a]">
+                        {formatSalaryRuleLabel(
+                          effectiveDefaultRule,
+                          totalWorkingDays,
+                          daysInMonth
+                        )}
+                      </span>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    aria-label="Close"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
+                </label>
 
-                <div className="mt-3 space-y-2.5 max-h-[75vh] overflow-y-auto pr-0.5">
-                  {/* Save as Default Toggle */}
-                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3 py-2.5 dark:border-indigo-900 dark:bg-indigo-950/40">
-                    <input
-                      type="checkbox"
-                      checked={saveAsDefault}
-                      onChange={(e) => setSaveAsDefault(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-indigo-950 dark:text-indigo-100">
-                        Set as Default Rule
-                      </div>
-                      <p className="text-[11px] leading-snug text-indigo-800/80 dark:text-indigo-300/85">
-                        Current Default:{' '}
-                        <span className="font-semibold">
-                          {formatSalaryRuleLabel(
-                            effectiveDefaultRule,
-                            totalWorkingDays,
-                            daysInMonth
-                          )}
-                        </span>
-                      </p>
-                    </div>
-                  </label>
-
-                  {/* Option 1 (Primary Default for all months): Fixed 26 Days (salary ÷ 26) */}
-                  <button
-                    type="button"
-                    onClick={() => applyRule(buildFixedDaysSalaryRule(26))}
-                    className={`flex w-full items-start justify-between gap-3 rounded-xl border p-3 text-left transition-colors ${
-                      salaryBasis === 'custom_days' &&
-                      salaryRule.customDays === 26 &&
-                      !salaryRule.customDailyRate
-                        ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-500 dark:bg-indigo-950/40'
-                        : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        <span>Fixed 26 Days (Salary ÷ 26 · All Months)</span>
-                        {areSalaryRulesEqual(
-                          effectiveDefaultRule,
-                          buildFixedDaysSalaryRule(26)
-                        ) && (
-                          <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                            Default
-                          </span>
-                        )}
-                        {salaryBasis === 'custom_days' &&
-                          salaryRule.customDays === 26 &&
-                          !salaryRule.customDailyRate && (
-                            <Check className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                          )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        26-day base · Only Absent, Unpaid Leave &amp; Half Day are deducted
-                      </p>
-                    </div>
-                    {salary > 0 && (
-                      <span className="font-mono-num shrink-0 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-                        {formatRs(salary / 26)}/day
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Option 2: Auto 28 / 29 / 30 / 31 calendar month days */}
-                  <button
-                    type="button"
-                    onClick={() => applyRule({ basis: 'calendar_days' })}
-                    className={`flex w-full items-start justify-between gap-3 rounded-xl border p-3 text-left transition-colors ${
-                      salaryBasis === 'calendar_days'
-                        ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-500 dark:bg-indigo-950/40'
-                        : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        <span>Calendar Month Days (28 / 29 / 30 / 31)</span>
-                        {areSalaryRulesEqual(effectiveDefaultRule, {
-                          basis: 'calendar_days',
-                        }) && (
-                          <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                            Default
-                          </span>
-                        )}
-                        {salaryBasis === 'calendar_days' && (
-                          <Check className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        Auto ÷ {daysInMonth} days · Only Absent, Leave &amp; Half Day deducted
-                      </p>
-                    </div>
-                    {salary > 0 && (
-                      <span className="font-mono-num shrink-0 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-                        {formatRs(salary / daysInMonth)}/day
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Option 3: Working days (Excluding Sundays) */}
-                  <button
-                    type="button"
-                    onClick={() => applyRule({ basis: 'working_days' })}
-                    className={`flex w-full items-start justify-between gap-3 rounded-xl border p-3 text-left transition-colors ${
-                      salaryBasis === 'working_days'
-                        ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-500 dark:bg-indigo-950/40'
-                        : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        <span>Working Days (Excl. Sundays)</span>
-                        {areSalaryRulesEqual(effectiveDefaultRule, {
-                          basis: 'working_days',
-                        }) && (
-                          <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                            Default
-                          </span>
-                        )}
-                        {salaryBasis === 'working_days' && (
-                          <Check className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        ÷ {totalWorkingDays} working days this month · Paid for Present + Holidays
-                      </p>
-                    </div>
-                    {salary > 0 && totalWorkingDays > 0 && (
-                      <span className="font-mono-num shrink-0 text-xs font-bold text-indigo-700 dark:text-indigo-300">
-                        {formatRs(salary / totalWorkingDays)}/day
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Option 4: Quick Fixed Days Selector (26 / 27 / 28 / 30 / 31 or own 1-31) */}
-                  <div
-                    className={`rounded-xl border p-3 ${
-                      salaryBasis === 'custom_days' && Boolean(salaryRule.customDays)
-                        ? 'border-indigo-500 bg-indigo-50/50 dark:border-indigo-500 dark:bg-indigo-950/30'
-                        : 'border-slate-200 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-800/60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        Custom Fixed Days
-                      </div>
-                      {effectiveDefaultRule.basis === 'custom_days' &&
-                        effectiveDefaultRule.customDays &&
-                        !effectiveDefaultRule.customDailyRate && (
-                          <span className="shrink-0 rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                            Default: {effectiveDefaultRule.customDays}d
-                          </span>
-                        )}
-                    </div>
-                    <div className="mt-2 grid grid-cols-5 gap-1.5">
-                      {[26, 27, 28, 30, 31].map((d) => {
-                        const isSelected =
-                          salaryBasis === 'custom_days' &&
-                          salaryRule.customDays === d;
-                        const isThisDefault =
-                          effectiveDefaultRule.basis === 'custom_days' &&
-                          effectiveDefaultRule.customDays === d &&
-                          !effectiveDefaultRule.customDailyRate;
-                        return (
-                          <button
-                            key={d}
-                            type="button"
-                            onClick={() => applyRule(buildFixedDaysSalaryRule(d))}
-                            className={`flex min-h-[38px] flex-col items-center justify-center rounded-lg border px-1 py-1 text-xs font-bold transition-colors ${
-                              isSelected
-                                ? 'border-indigo-600 bg-indigo-600 text-white'
-                                : isThisDefault
-                                  ? 'border-emerald-500 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-200'
-                                  : 'border-slate-200 bg-white text-slate-800 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            <span className="font-mono-num">{d}</span>
-                            <span
-                              className={`text-[9px] font-medium ${
-                                isSelected
-                                  ? 'text-indigo-100'
-                                  : isThisDefault
-                                    ? 'text-emerald-700 dark:text-emerald-300'
-                                    : 'text-slate-400 dark:text-slate-500'
-                              }`}
-                            >
-                              {isThisDefault ? 'Default' : 'days'}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min={1}
-                        max={31}
-                        inputMode="numeric"
-                        value={quickFixedDaysInput}
-                        onChange={(e) => setQuickFixedDaysInput(e.target.value)}
-                        placeholder="Enter days (1–31)"
-                        className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono-num text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                      />
-                      <button
-                        type="button"
-                        disabled={!parsedQuickFixedDays}
-                        onClick={() => {
-                          if (!parsedQuickFixedDays) return;
-                          applyRule(buildFixedDaysSalaryRule(parsedQuickFixedDays));
-                        }}
-                        className="min-h-[36px] shrink-0 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-45"
-                      >
-                        Apply
-                      </button>
-                    </div>
-                    {salary > 0 && parsedQuickFixedDays && (
-                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                        Daily rate at {parsedQuickFixedDays} days:{' '}
-                        <span className="font-mono-num font-semibold text-indigo-600 dark:text-indigo-400">
-                          {formatRs(salary / parsedQuickFixedDays)}/day
-                        </span>
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Option 5: Advanced Custom (Direct rate, Sunday/Holiday paid toggles) */}
-                  <button
-                    type="button"
-                    onClick={() => setCustomEditorOpen(true)}
-                    className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors ${
-                      salaryBasis === 'custom_days'
-                        ? 'border-indigo-500 bg-indigo-50/70 dark:border-indigo-500 dark:bg-indigo-950/40'
-                        : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                        <span>Advanced Custom Rule</span>
-                        {effectiveDefaultRule.basis === 'custom_days' &&
-                          (Boolean(effectiveDefaultRule.customDailyRate) ||
-                            !areSalaryRulesEqual(
-                              effectiveDefaultRule,
-                              buildFixedDaysSalaryRule(
-                                effectiveDefaultRule.customDays || 30
-                              )
-                            )) && (
-                            <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                              Default
-                            </span>
-                          )}
-                        {salaryBasis === 'custom_days' && (
-                          <Check className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        Direct daily rate ₹, Sunday Paid, Holiday &amp; deduction rules
-                      </p>
-                    </div>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setCustomEditorOpen(false)}
-                      aria-label="Back"
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                    >
-                      <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      Custom Salary Rule
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    aria-label="Close"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
-
-                <div className="mt-3.5 space-y-3">
-                  {/* Rate Mode Selector */}
-                  <div>
-                    <div className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      How should daily rate be calculated?
-                    </div>
-                    <div className="mt-1.5 grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setCustomRateMode('rate')}
-                        className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          customRateMode === 'rate'
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
-                      >
-                        Direct Daily Rate (₹)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCustomRateMode('days')}
-                        className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          customRateMode === 'days'
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300'
-                            : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
-                      >
-                        From Monthly Salary
-                      </button>
-                    </div>
-
-                    {customRateMode === 'rate' ? (
-                      <input
-                        type="number"
-                        min="1"
-                        inputMode="decimal"
-                        value={customRateInput}
-                        onChange={(e) => setCustomRateInput(e.target.value)}
-                        placeholder="Enter daily rate ₹"
-                        className="mt-2 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                      />
-                    ) : (
-                      <input
-                        type="number"
-                        min="1"
-                        max="31"
-                        inputMode="numeric"
-                        value={customDaysInput}
-                        onChange={(e) => setCustomDaysInput(e.target.value)}
-                        placeholder="Total monthly days (1–31)"
-                        className="mt-2 min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                      />
-                    )}
-                  </div>
-
-                  {/* Custom Toggles */}
-                  <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        Sunday Paid
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setCustomSundayPaid((v) => !v)}
-                        className={`min-h-[34px] min-w-[64px] rounded-lg px-3 text-xs font-semibold ${
-                          customSundayPaid
-                            ? 'bg-indigo-600 text-white'
-                            : 'border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
-                      >
-                        {customSundayPaid ? 'Yes' : 'No'}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        Public Holiday Paid
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setCustomHolidayPaid((v) => !v)}
-                        className={`min-h-[34px] min-w-[64px] rounded-lg px-3 text-xs font-semibold ${
-                          customHolidayPaid
-                            ? 'bg-indigo-600 text-white'
-                            : 'border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                        }`}
-                      >
-                        {customHolidayPaid ? 'Yes' : 'No'}
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        Calculation Mode
-                      </span>
-                      <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => setCustomDeductMode(false)}
-                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                            !customDeductMode
-                              ? 'bg-white text-indigo-700 shadow-xs dark:bg-slate-900 dark:text-indigo-300'
-                              : 'text-slate-600 dark:text-slate-400'
-                          }`}
-                        >
-                          Count Present
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCustomDeductMode(true)}
-                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                            customDeductMode
-                              ? 'bg-white text-indigo-700 shadow-xs dark:bg-slate-900 dark:text-indigo-300'
-                              : 'text-slate-600 dark:text-slate-400'
-                          }`}
-                        >
-                          Deduct Absent
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={saveAsDefault}
-                      onChange={(e) => setSaveAsDefault(e.target.checked)}
-                      className="h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>Set this as my Default salary rule</span>
-                  </label>
-
-                  <button
-                    type="button"
-                    disabled={!canSaveCustom}
-                    onClick={handleSaveCustomRule}
-                    className="min-h-[44px] w-full rounded-xl bg-indigo-600 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {saveAsDefault ? 'Save & Set as Default' : 'Save Rule'}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Carry Forward Detailed Breakdown Modal */}
-      {carryForwardOpen && hasCarryForward && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
-          onClick={() => setCarryForwardOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Opening Balance Breakdown"
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[86vh] w-full max-w-md flex-col rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-          >
-            {/* Header */}
-            <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-4 pt-4 pb-3 sm:px-5 dark:border-slate-800">
-              <div className="min-w-0">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {openingBalance > 0
-                    ? 'Opening Balance Breakdown'
-                    : 'Previous Advance Balance'}
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  {typeof monthIndex === 'number' && typeof year === 'number'
-                    ? `${carryForwardBreakdown.length} prior ${carryForwardBreakdown.length === 1 ? 'month' : 'months'} before ${MONTH_NAMES[monthIndex]} ${year}`
-                    : `Summary of ${carryForwardBreakdown.length} previous months`}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCarryForwardOpen(false)}
-                aria-label="Close"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Total Summary Banner */}
-            <div className="px-4 pt-3 sm:px-5">
-              <div
-                className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 ${
-                  openingBalance > 0
-                    ? 'border-emerald-200 bg-emerald-50/75 dark:border-emerald-900/70 dark:bg-emerald-950/35'
-                    : 'border-rose-200 bg-rose-50/75 dark:border-rose-900/70 dark:bg-rose-950/35'
-                }`}
-              >
-                <div>
-                  <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    {openingBalance > 0
-                      ? 'Total Carry Forward Due'
-                      : 'Total Previous Advance'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Tap any month below to open its full statement
-                  </div>
-                </div>
-                <div
-                  className={`font-mono-num shrink-0 text-lg font-extrabold ${
-                    openingBalance > 0
-                      ? 'text-emerald-700 dark:text-emerald-300'
-                      : 'text-rose-700 dark:text-rose-300'
-                  }`}
-                >
-                  {openingBalance > 0
-                    ? `+ ${formatRs(openingBalance)}`
-                    : `− ${formatRs(Math.abs(openingBalance))}`}
-                </div>
-              </div>
-            </div>
-
-            {/* Month-by-Month Breakdown List */}
-            <div className="mt-3 flex-1 space-y-2.5 overflow-y-auto px-4 pb-4 sm:px-5">
-              {carryForwardBreakdown.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No previous month history available.
-                </p>
-              ) : (
-                carryForwardBreakdown.map((item) => {
-                  const monthNetPositive = item.monthNet >= 0;
-                  const runningPositive = item.runningBalance >= 0;
-                  const priorAdvEntries = (account.money || []).filter(
-                    (m) =>
-                      isRegularMoneyEntry(m) &&
-                      m.t === 'adv' &&
-                      m.d.slice(0, 7) === item.ymKey
-                  );
-                  const priorAdvWithReason = priorAdvEntries
-                    .map((m) => ({
-                      id: m.id,
-                      amount: m.a,
-                      date: m.d,
-                      reason: getMoneyEntryNote(account, m),
-                    }))
-                    .filter((x) => Boolean(x.reason));
-
-                  const handleJumpToPriorMonth = () => {
-                    if (!onJumpToMonthYear) return;
-                    setCarryForwardOpen(false);
-                    onJumpToMonthYear(item.year, item.monthIndex);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  };
-
-                  return (
-                    <div
-                      key={item.ymKey}
-                      role={onJumpToMonthYear ? 'button' : undefined}
-                      tabIndex={onJumpToMonthYear ? 0 : undefined}
-                      onClick={onJumpToMonthYear ? handleJumpToPriorMonth : undefined}
-                      onKeyDown={
-                        onJumpToMonthYear
-                          ? (e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                handleJumpToPriorMonth();
-                              }
-                            }
-                          : undefined
-                      }
-                      className={`rounded-2xl border border-slate-200/90 bg-slate-50/70 p-3 transition-colors dark:border-slate-800 dark:bg-slate-800/50 ${
-                        onJumpToMonthYear
-                          ? 'cursor-pointer hover:border-indigo-300 hover:bg-indigo-50/40 active:scale-[0.99] dark:hover:border-indigo-700 dark:hover:bg-indigo-950/30'
-                          : ''
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-slate-900 dark:text-white">
-                            {MONTH_NAMES[item.monthIndex]} {item.year}
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            {item.salary > 0
-                              ? `Salary ${formatRs(item.salary)} · ${item.payableDays} days`
-                              : `${item.payableDays} days`}
-                            {item.counts.P > 0 || item.counts.A > 0
-                              ? ` (${item.counts.P}P · ${item.counts.A}A${
-                                  item.counts.H > 0 ? ` · ${item.counts.H}H` : ''
-                                }${item.counts.L > 0 ? ` · ${item.counts.L}L` : ''})`
-                              : ''}
-                          </div>
-                        </div>
-                        {onJumpToMonthYear && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleJumpToPriorMonth();
-                            }}
-                            className="touch-manipulation inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1 text-xs font-bold text-indigo-700 shadow-2xs transition-colors hover:bg-indigo-50 active:scale-[0.98] dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
-                          >
-                            <span>Open</span>
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-dashed border-slate-200 pt-2 text-xs dark:border-slate-700">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-slate-500 dark:text-slate-400">Earned</span>
-                          <span className="font-mono-num font-semibold text-slate-800 dark:text-slate-100">
-                            {formatRs(item.grossEarned)}
-                          </span>
-                        </div>
-                        {item.totalAdvance > 0 && (
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-slate-500 dark:text-slate-400">Advance</span>
-                            <span className="font-mono-num font-semibold text-rose-600 dark:text-rose-400">
-                              − {formatRs(item.totalAdvance)}
-                            </span>
-                          </div>
-                        )}
-                        {item.totalPayment > 0 && (
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-slate-500 dark:text-slate-400">Payment</span>
-                            <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
-                              − {formatRs(item.totalPayment)}
-                            </span>
-                          </div>
-                        )}
-                        {item.totalLoanEmi > 0 && (
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-amber-700 dark:text-amber-300">Big Advance EMI</span>
-                            <span className="font-mono-num font-semibold text-amber-700 dark:text-amber-300">
-                              − {formatRs(item.totalLoanEmi)}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-slate-500 dark:text-slate-400">Month Net</span>
-                          <span
-                            className={`font-mono-num font-bold ${
-                              monthNetPositive
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {monthNetPositive
-                              ? `+ ${formatRs(item.monthNet)}`
-                              : `− ${formatRs(Math.abs(item.monthNet))}`}
-                          </span>
-                        </div>
-                      </div>
-
-                      {priorAdvWithReason.length > 0 && (
-                        <div className="mt-2 space-y-0.5 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] dark:bg-slate-900/60">
-                          <div className="font-semibold text-rose-700 dark:text-rose-300">
-                            Advance Notes:
-                          </div>
-                          {priorAdvWithReason.map((adv) => (
-                            <div
-                              key={adv.id}
-                              className="flex items-baseline justify-between gap-2 text-slate-600 dark:text-slate-300"
-                            >
-                              <span className="min-w-0 break-words">
-                                {adv.reason} ({formatDisplayDate(adv.date)})
-                              </span>
-                              <span className="font-mono-num shrink-0 font-semibold text-rose-600 dark:text-rose-400">
-                                {formatRs(adv.amount)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-1.5 text-[11px] dark:border-slate-700/80">
-                        <span className="font-medium text-slate-600 dark:text-slate-300">
-                          {item.totalLoanEmi > 0
-                            ? `Month Net: ${
-                                monthNetPositive
-                                  ? `+${formatRs(item.monthNet)}`
-                                  : `−${formatRs(Math.abs(item.monthNet))}`
-                              }`
-                            : `Closing after ${MONTH_NAMES[item.monthIndex]}`}
-                        </span>
-                        <span
-                          className={`font-mono-num font-bold ${
-                            runningPositive
-                              ? 'text-indigo-700 dark:text-indigo-300'
-                              : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {item.totalLoanEmi > 0 ? 'Balance: ' : ''}
-                          {runningPositive
-                            ? `+ ${formatRs(item.runningBalance)}`
-                            : `− ${formatRs(Math.abs(item.runningBalance))}`}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Footer Actions */}
-            <div className="flex items-center gap-2 border-t border-slate-100 px-4 py-3 pb-safe sm:px-5 dark:border-slate-800">
-              {onJumpToMonthYear && carryForwardBreakdown.length > 0 && (
+                {/* Option 1: Fixed 26 Days */}
                 <button
                   type="button"
-                  onClick={() => {
-                    const latest =
-                      carryForwardBreakdown[carryForwardBreakdown.length - 1];
-                    setCarryForwardOpen(false);
-                    onJumpToMonthYear(latest.year, latest.monthIndex);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="touch-manipulation min-h-[42px] flex-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-indigo-700 sm:text-sm"
+                  onClick={() => applyRule(buildFixedDaysSalaryRule(26))}
+                  className={`touch-manipulation flex w-full items-center justify-between gap-2.5 rounded-[24px] border px-4 py-3 text-left shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all active:scale-[0.98] ${
+                    salaryBasis === 'custom_days' &&
+                    salaryRule.customDays === 26 &&
+                    !salaryRule.customDailyRate
+                      ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_14px_30px_-10px_rgba(255,43,122,0.52)]'
+                      : 'border-white/90 bg-white/94 text-slate-900 hover:bg-white'
+                  }`}
                 >
-                  Open {MONTH_NAMES[
-                    carryForwardBreakdown[carryForwardBreakdown.length - 1]
-                      .monthIndex
-                  ]}{' '}
-                  Statement →
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold">
+                      <span>Fixed 26 Days (Salary ÷ 26)</span>
+                      {areSalaryRulesEqual(
+                        effectiveDefaultRule,
+                        buildFixedDaysSalaryRule(26)
+                      ) && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            salaryBasis === 'custom_days' &&
+                            salaryRule.customDays === 26 &&
+                            !salaryRule.customDailyRate
+                              ? 'bg-white/20 text-white'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          Default
+                        </span>
+                      )}
+                      {salaryBasis === 'custom_days' &&
+                        salaryRule.customDays === 26 &&
+                        !salaryRule.customDailyRate && (
+                          <Check className="h-4 w-4 shrink-0" />
+                        )}
+                    </div>
+                    <p
+                      className={`mt-0.5 text-[11px] ${
+                        salaryBasis === 'custom_days' &&
+                        salaryRule.customDays === 26 &&
+                        !salaryRule.customDailyRate
+                          ? 'text-white/85'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      26-day base · Only Absent, Leave &amp; Half Day deducted
+                    </p>
+                  </div>
+                  {salary > 0 && (
+                    <span
+                      className={`font-mono-num shrink-0 text-xs font-bold ${
+                        salaryBasis === 'custom_days' &&
+                        salaryRule.customDays === 26 &&
+                        !salaryRule.customDailyRate
+                          ? 'text-white'
+                          : 'text-[#ff2b7a]'
+                      }`}
+                    >
+                      {formatRs(salary / 26)}/d
+                    </span>
+                  )}
                 </button>
+
+                {/* Option 2: Calendar Month Days */}
+                <button
+                  type="button"
+                  onClick={() => applyRule({ basis: 'calendar_days' })}
+                  className={`touch-manipulation flex w-full items-center justify-between gap-2.5 rounded-[24px] border px-4 py-3 text-left shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all active:scale-[0.98] ${
+                    salaryBasis === 'calendar_days'
+                      ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_14px_30px_-10px_rgba(255,43,122,0.52)]'
+                      : 'border-white/90 bg-white/94 text-slate-900 hover:bg-white'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold">
+                      <span>Calendar Month Days (28–31)</span>
+                      {areSalaryRulesEqual(effectiveDefaultRule, {
+                        basis: 'calendar_days',
+                      }) && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            salaryBasis === 'calendar_days'
+                              ? 'bg-white/20 text-white'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          Default
+                        </span>
+                      )}
+                      {salaryBasis === 'calendar_days' && (
+                        <Check className="h-4 w-4 shrink-0" />
+                      )}
+                    </div>
+                    <p
+                      className={`mt-0.5 text-[11px] ${
+                        salaryBasis === 'calendar_days'
+                          ? 'text-white/85'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      Auto ÷ {daysInMonth} days · Only Absent, Leave &amp; Half Day deducted
+                    </p>
+                  </div>
+                  {salary > 0 && (
+                    <span
+                      className={`font-mono-num shrink-0 text-xs font-bold ${
+                        salaryBasis === 'calendar_days'
+                          ? 'text-white'
+                          : 'text-[#ff2b7a]'
+                      }`}
+                    >
+                      {formatRs(salary / daysInMonth)}/d
+                    </span>
+                  )}
+                </button>
+
+                {/* Option 3: Working Days */}
+                <button
+                  type="button"
+                  onClick={() => applyRule({ basis: 'working_days' })}
+                  className={`touch-manipulation flex w-full items-center justify-between gap-2.5 rounded-[24px] border px-4 py-3 text-left shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all active:scale-[0.98] ${
+                    salaryBasis === 'working_days'
+                      ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_14px_30px_-10px_rgba(255,43,122,0.52)]'
+                      : 'border-white/90 bg-white/94 text-slate-900 hover:bg-white'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold">
+                      <span>Working Days (Excl. Sundays)</span>
+                      {areSalaryRulesEqual(effectiveDefaultRule, {
+                        basis: 'working_days',
+                      }) && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            salaryBasis === 'working_days'
+                              ? 'bg-white/20 text-white'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          Default
+                        </span>
+                      )}
+                      {salaryBasis === 'working_days' && (
+                        <Check className="h-4 w-4 shrink-0" />
+                      )}
+                    </div>
+                    <p
+                      className={`mt-0.5 text-[11px] ${
+                        salaryBasis === 'working_days'
+                          ? 'text-white/85'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      ÷ {totalWorkingDays} working days · Paid for Present + Holidays
+                    </p>
+                  </div>
+                  {salary > 0 && totalWorkingDays > 0 && (
+                    <span
+                      className={`font-mono-num shrink-0 text-xs font-bold ${
+                        salaryBasis === 'working_days'
+                          ? 'text-white'
+                          : 'text-[#ff2b7a]'
+                      }`}
+                    >
+                      {formatRs(salary / totalWorkingDays)}/d
+                    </span>
+                  )}
+                </button>
+
+                {/* Option 4: Quick Fixed Days Selector */}
+                <div className="rounded-[24px] border border-white/90 bg-white/94 p-3.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold text-slate-900">
+                      Custom Fixed Days
+                    </span>
+                    {effectiveDefaultRule.basis === 'custom_days' &&
+                      effectiveDefaultRule.customDays &&
+                      !effectiveDefaultRule.customDailyRate && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          Default: {effectiveDefaultRule.customDays}d
+                        </span>
+                      )}
+                  </div>
+                  <div className="mt-2 grid grid-cols-5 gap-1.5">
+                    {[26, 27, 28, 30, 31].map((d) => {
+                      const isSelected =
+                        salaryBasis === 'custom_days' &&
+                        salaryRule.customDays === d;
+                      const isThisDefault =
+                        effectiveDefaultRule.basis === 'custom_days' &&
+                        effectiveDefaultRule.customDays === d &&
+                        !effectiveDefaultRule.customDailyRate;
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => applyRule(buildFixedDaysSalaryRule(d))}
+                          className={`touch-manipulation flex min-h-[40px] flex-col items-center justify-center rounded-full border px-1 py-1 text-xs font-bold transition-all active:scale-95 ${
+                            isSelected
+                              ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_8px_18px_-6px_rgba(255,43,122,0.55)]'
+                              : isThisDefault
+                                ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                                : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-white'
+                          }`}
+                        >
+                          <span className="font-mono-num">{d}</span>
+                          <span
+                            className={`text-[9px] font-semibold ${
+                              isSelected
+                                ? 'text-white/85'
+                                : isThisDefault
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-400'
+                            }`}
+                          >
+                            {isThisDefault ? 'Def' : 'days'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      inputMode="numeric"
+                      value={quickFixedDaysInput}
+                      onChange={(e) => setQuickFixedDaysInput(e.target.value)}
+                      placeholder="Custom days (1–31)"
+                      className="min-h-[38px] min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1 font-mono-num text-xs font-bold text-slate-900 focus:border-[#ff2b7a] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!parsedQuickFixedDays}
+                      onClick={() => {
+                        if (!parsedQuickFixedDays) return;
+                        applyRule(buildFixedDaysSalaryRule(parsedQuickFixedDays));
+                      }}
+                      className="touch-manipulation min-h-[38px] shrink-0 rounded-full bg-[#ff2b7a] px-4 text-xs font-bold text-white shadow-[0_8px_18px_-6px_rgba(255,43,122,0.55)] disabled:opacity-45"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                  {salary > 0 && parsedQuickFixedDays && (
+                    <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                      Daily rate at {parsedQuickFixedDays} days:{' '}
+                      <span className="font-mono-num font-bold text-[#ff2b7a]">
+                        {formatRs(salary / parsedQuickFixedDays)}/day
+                      </span>
+                    </p>
+                  )}
+                </div>
+
+                {/* Option 5: Advanced Custom */}
+                <button
+                  type="button"
+                  onClick={() => setCustomEditorOpen(true)}
+                  className="touch-manipulation flex w-full items-center justify-between gap-3 rounded-[24px] border border-white/90 bg-white/94 px-4 py-3 text-left shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all active:scale-[0.98]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-slate-900">
+                      <span>Advanced Custom Rule</span>
+                      {effectiveDefaultRule.basis === 'custom_days' &&
+                        (Boolean(effectiveDefaultRule.customDailyRate) ||
+                          !areSalaryRulesEqual(
+                            effectiveDefaultRule,
+                            buildFixedDaysSalaryRule(
+                              effectiveDefaultRule.customDays || 30
+                            )
+                          )) && (
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Default
+                          </span>
+                        )}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Direct daily rate ₹, Sunday Paid, Holiday &amp; deduction rules
+                    </p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#ff2b7a]" />
+                </button>
+              </div>
+
+              <FloatingSecondaryPill onClick={closeModal}>Close</FloatingSecondaryPill>
+            </>
+          ) : (
+            <>
+              <FloatingHeaderRow
+                onBack={() => setCustomEditorOpen(false)}
+                title="Custom Salary Rule"
+                subtitle="Configure rate & deduction toggles"
+              />
+
+              {/* Rate Mode Segmented Pill */}
+              <div className="grid w-full grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustomRateMode('rate')}
+                  className={floatingPillToggleClass(customRateMode === 'rate')}
+                >
+                  Direct Daily Rate (₹)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomRateMode('days')}
+                  className={floatingPillToggleClass(customRateMode === 'days')}
+                >
+                  From Monthly Salary
+                </button>
+              </div>
+
+              {customRateMode === 'rate' ? (
+                <FloatingFieldPill label="Direct Daily Rate (₹)">
+                  <input
+                    type="number"
+                    min="1"
+                    inputMode="decimal"
+                    value={customRateInput}
+                    onChange={(e) => setCustomRateInput(e.target.value)}
+                    placeholder="Enter daily rate ₹"
+                    className={`${FLOATING_INPUT_CLASS} font-mono-num`}
+                  />
+                </FloatingFieldPill>
+              ) : (
+                <FloatingFieldPill label="Total Monthly Days (1–31)">
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    inputMode="numeric"
+                    value={customDaysInput}
+                    onChange={(e) => setCustomDaysInput(e.target.value)}
+                    placeholder="e.g. 26 or 30"
+                    className={`${FLOATING_INPUT_CLASS} font-mono-num`}
+                  />
+                </FloatingFieldPill>
               )}
-              <button
-                type="button"
-                onClick={() => setCarryForwardOpen(false)}
-                className="touch-manipulation min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                Close
-              </button>
+
+              {/* Custom Toggles in Floating Pills */}
+              <div className="flex w-full flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustomSundayPaid((v) => !v)}
+                  className={floatingPillToggleClass(customSundayPaid)}
+                >
+                  {customSundayPaid && <Check className="h-3.5 w-3.5" />}
+                  <span>Sunday Paid: {customSundayPaid ? 'Yes' : 'No'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomHolidayPaid((v) => !v)}
+                  className={floatingPillToggleClass(customHolidayPaid)}
+                >
+                  {customHolidayPaid && <Check className="h-3.5 w-3.5" />}
+                  <span>Holiday Paid: {customHolidayPaid ? 'Yes' : 'No'}</span>
+                </button>
+              </div>
+
+              <div className="grid w-full grid-cols-2 rounded-full border border-white/85 bg-white/88 p-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                <button
+                  type="button"
+                  onClick={() => setCustomDeductMode(false)}
+                  className={`min-h-[36px] rounded-full px-3 text-xs font-bold transition-all ${
+                    !customDeductMode
+                      ? 'bg-[#ff2b7a] text-white shadow-[0_8px_18px_-6px_rgba(255,43,122,0.55)]'
+                      : 'text-slate-700'
+                  }`}
+                >
+                  Count Present
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCustomDeductMode(true)}
+                  className={`min-h-[36px] rounded-full px-3 text-xs font-bold transition-all ${
+                    customDeductMode
+                      ? 'bg-[#ff2b7a] text-white shadow-[0_8px_18px_-6px_rgba(255,43,122,0.55)]'
+                      : 'text-slate-700'
+                  }`}
+                >
+                  Deduct Absent
+                </button>
+              </div>
+
+              <label className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-white/90 bg-white/92 px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
+                <input
+                  type="checkbox"
+                  checked={saveAsDefault}
+                  onChange={(e) => setSaveAsDefault(e.target.checked)}
+                  className="h-4 w-4 shrink-0 rounded accent-[#ff2b7a]"
+                />
+                <span>Set this as my Default salary rule</span>
+              </label>
+
+              <FloatingPrimaryCta
+                disabled={!canSaveCustom}
+                onClick={handleSaveCustomRule}
+                label={saveAsDefault ? 'Save & Set as Default' : 'Save Rule'}
+              />
+
+              <FloatingSecondaryPill onClick={() => setCustomEditorOpen(false)}>
+                Back to Rules
+              </FloatingSecondaryPill>
+            </>
+          )}
+        </FloatingPopupOverlay>
+      )}
+
+      {/* Carry Forward Detailed Breakdown Floating Frosted-Glass Popup */}
+      {carryForwardOpen && hasCarryForward && (
+        <FloatingPopupOverlay
+          onClose={() => setCarryForwardOpen(false)}
+          ariaLabel="Opening Balance Breakdown"
+          maxWidthClass="max-w-[400px]"
+        >
+          <FloatingHeaderRow
+            onBack={() => setCarryForwardOpen(false)}
+            title={
+              openingBalance > 0
+                ? 'Opening Balance Breakdown'
+                : 'Previous Advance Balance'
+            }
+            subtitle={
+              typeof monthIndex === 'number' && typeof year === 'number'
+                ? `${carryForwardBreakdown.length} prior ${carryForwardBreakdown.length === 1 ? 'month' : 'months'} before ${MONTH_NAMES[monthIndex]} ${year}`
+                : `Summary of ${carryForwardBreakdown.length} previous months`
+            }
+          />
+
+          {/* Total Summary Floating Pill */}
+          <div
+            className={`flex w-full items-center justify-between gap-2 rounded-[26px] border px-4 py-3 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl ${
+              openingBalance > 0
+                ? 'border-emerald-200 bg-white/96'
+                : 'border-rose-200 bg-white/96'
+            }`}
+          >
+            <div>
+              <div className="text-[11px] font-bold text-slate-600">
+                {openingBalance > 0
+                  ? 'Total Carry Forward Due'
+                  : 'Total Previous Advance'}
+              </div>
+              <div className="text-[10.5px] font-medium text-slate-500">
+                Tap any month below to open statement
+              </div>
+            </div>
+            <div
+              className={`font-mono-num shrink-0 text-lg font-extrabold ${
+                openingBalance > 0 ? 'text-emerald-700' : 'text-rose-600'
+              }`}
+            >
+              {openingBalance > 0
+                ? `+ ${formatRs(openingBalance)}`
+                : `− ${formatRs(Math.abs(openingBalance))}`}
             </div>
           </div>
-        </div>
+
+          {/* Month-by-Month Breakdown Floating Cards */}
+          <div className="flex max-h-[54vh] w-full flex-col gap-2 overflow-y-auto px-0.5 py-0.5">
+            {carryForwardBreakdown.length === 0 ? (
+              <div className="rounded-[24px] border border-white/90 bg-white/92 py-6 text-center text-xs font-medium text-slate-500 backdrop-blur-2xl">
+                No previous month history available.
+              </div>
+            ) : (
+              carryForwardBreakdown.map((item) => {
+                const monthNetPositive = item.monthNet >= 0;
+                const runningPositive = item.runningBalance >= 0;
+                const priorAdvEntries = (account.money || []).filter(
+                  (m) =>
+                    isRegularMoneyEntry(m) &&
+                    m.t === 'adv' &&
+                    m.d.slice(0, 7) === item.ymKey
+                );
+                const priorAdvWithReason = priorAdvEntries
+                  .map((m) => ({
+                    id: m.id,
+                    amount: m.a,
+                    date: m.d,
+                    reason: getMoneyEntryNote(account, m),
+                  }))
+                  .filter((x) => Boolean(x.reason));
+
+                const handleJumpToPriorMonth = () => {
+                  if (!onJumpToMonthYear) return;
+                  setCarryForwardOpen(false);
+                  onJumpToMonthYear(item.year, item.monthIndex);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+
+                return (
+                  <div
+                    key={item.ymKey}
+                    role={onJumpToMonthYear ? 'button' : undefined}
+                    tabIndex={onJumpToMonthYear ? 0 : undefined}
+                    onClick={onJumpToMonthYear ? handleJumpToPriorMonth : undefined}
+                    onKeyDown={
+                      onJumpToMonthYear
+                        ? (e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleJumpToPriorMonth();
+                            }
+                          }
+                        : undefined
+                    }
+                    className={`rounded-[24px] border border-white/90 bg-white/94 p-3.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                      onJumpToMonthYear
+                        ? 'cursor-pointer hover:bg-white active:scale-[0.99]'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-bold text-slate-900">
+                          {MONTH_NAMES[item.monthIndex]} {item.year}
+                        </div>
+                        <div className="mt-0.5 text-[11px] font-medium text-slate-500">
+                          {item.salary > 0
+                            ? `Salary ${formatRs(item.salary)} · ${item.payableDays} days`
+                            : `${item.payableDays} days`}
+                          {item.counts.P > 0 || item.counts.A > 0
+                            ? ` (${item.counts.P}P · ${item.counts.A}A${
+                                item.counts.H > 0 ? ` · ${item.counts.H}H` : ''
+                              }${item.counts.L > 0 ? ` · ${item.counts.L}L` : ''})`
+                            : ''}
+                        </div>
+                      </div>
+                      {onJumpToMonthYear && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleJumpToPriorMonth();
+                          }}
+                          className="touch-manipulation inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-[#ff2b7a]"
+                        >
+                          <span>Open</span>
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-dashed border-slate-200 pt-2 text-xs">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-slate-500">Earned</span>
+                        <span className="font-mono-num font-semibold text-slate-800">
+                          {formatRs(item.grossEarned)}
+                        </span>
+                      </div>
+                      {item.totalAdvance > 0 && (
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-slate-500">Advance</span>
+                          <span className="font-mono-num font-semibold text-rose-600">
+                            − {formatRs(item.totalAdvance)}
+                          </span>
+                        </div>
+                      )}
+                      {item.totalPayment > 0 && (
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-slate-500">Payment</span>
+                          <span className="font-mono-num font-semibold text-emerald-600">
+                            − {formatRs(item.totalPayment)}
+                          </span>
+                        </div>
+                      )}
+                      {item.totalLoanEmi > 0 && (
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-amber-700">Big Advance EMI</span>
+                          <span className="font-mono-num font-semibold text-amber-700">
+                            − {formatRs(item.totalLoanEmi)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-slate-500">Month Net</span>
+                        <span
+                          className={`font-mono-num font-bold ${
+                            monthNetPositive ? 'text-emerald-600' : 'text-rose-600'
+                          }`}
+                        >
+                          {monthNetPositive
+                            ? `+ ${formatRs(item.monthNet)}`
+                            : `− ${formatRs(Math.abs(item.monthNet))}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {priorAdvWithReason.length > 0 && (
+                      <div className="mt-2 space-y-0.5 rounded-2xl bg-rose-50/70 px-3 py-1.5 text-[11px]">
+                        <div className="font-semibold text-rose-700">
+                          Advance Notes:
+                        </div>
+                        {priorAdvWithReason.map((adv) => (
+                          <div
+                            key={adv.id}
+                            className="flex items-baseline justify-between gap-2 text-slate-600"
+                          >
+                            <span className="min-w-0 break-words">
+                              {adv.reason} ({formatDisplayDate(adv.date)})
+                            </span>
+                            <span className="font-mono-num shrink-0 font-semibold text-rose-600">
+                              {formatRs(adv.amount)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-200/80 pt-1.5 text-[11px]">
+                      <span className="font-medium text-slate-600">
+                        {item.totalLoanEmi > 0
+                          ? `Month Net: ${
+                              monthNetPositive
+                                ? `+${formatRs(item.monthNet)}`
+                                : `−${formatRs(Math.abs(item.monthNet))}`
+                            }`
+                          : `Closing after ${MONTH_NAMES[item.monthIndex]}`}
+                      </span>
+                      <span
+                        className={`font-mono-num font-bold ${
+                          runningPositive ? 'text-[#ff2b7a]' : 'text-rose-600'
+                        }`}
+                      >
+                        {item.totalLoanEmi > 0 ? 'Balance: ' : ''}
+                        {runningPositive
+                          ? `+ ${formatRs(item.runningBalance)}`
+                          : `− ${formatRs(Math.abs(item.runningBalance))}`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {onJumpToMonthYear && carryForwardBreakdown.length > 0 && (
+            <FloatingPrimaryCta
+              showCheck={false}
+              onClick={() => {
+                const latest =
+                  carryForwardBreakdown[carryForwardBreakdown.length - 1];
+                setCarryForwardOpen(false);
+                onJumpToMonthYear(latest.year, latest.monthIndex);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              label={`Open ${MONTH_NAMES[carryForwardBreakdown[carryForwardBreakdown.length - 1].monthIndex]} Statement →`}
+            />
+          )}
+
+          <FloatingSecondaryPill onClick={() => setCarryForwardOpen(false)}>
+            Close
+          </FloatingSecondaryPill>
+        </FloatingPopupOverlay>
       )}
     </section>
   );

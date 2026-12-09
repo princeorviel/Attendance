@@ -54,6 +54,11 @@ import { AdBanner } from './AdBanner';
 import { Avatar } from './Avatar';
 import { BusinessSystemPanel } from './BusinessSystemPanel';
 import { DaySheetModal } from './DaySheetModal';
+import {
+  FloatingProfileEditPopup,
+  type FloatingProfileFieldValues,
+  type UnifiedCloudProfileBridge,
+} from './FloatingProfileEditPopup';
 import { HisabCard } from './HisabCard';
 import { LegalTab } from './LegalInfoModal';
 import { MonthYearPickerModal } from './MonthYearPickerModal';
@@ -188,7 +193,14 @@ interface StaffBasedPreviewProps {
   ) => { ok: boolean; error?: string } | void;
   onUpdateLedgerEntry?: (id: number, note: string) => void;
   onDeleteLedgerEntry: (id: number) => void;
-  onUpdateProfile: (patch: { name?: string; ph?: string }) => void;
+  onUpdateProfile: (patch: {
+    name?: string;
+    ph?: string;
+    taEnabled?: boolean;
+    taAmount?: number;
+    daEnabled?: boolean;
+    daPercent?: number;
+  }) => void;
   onToggleTheme: () => void;
   onExitPreview: () => void;
   onOpenShopConnect: () => void;
@@ -201,6 +213,8 @@ interface StaffBasedPreviewProps {
   canCreateAccount?: boolean;
   userType?: UserAccountType;
   activeShopName?: string;
+  cloudJoinCode?: string;
+  isCloudConnected?: boolean;
   shopsCount?: number;
   onChangeUserType?: (nextType: UserAccountType) => void;
   accountIndex?: number;
@@ -236,6 +250,8 @@ interface StaffBasedPreviewProps {
   onSignOut?: () => Promise<void> | void;
   businessProfile?: BusinessSetupProfile | null;
   onUpdateBusinessProfile?: (next: BusinessSetupProfile) => void;
+  onSwitchBusiness?: () => void;
+  cloudProfileBridge?: UnifiedCloudProfileBridge | null;
   targetTabRequest?: { tab: StaffTab; seq: number } | null;
 }
 
@@ -291,6 +307,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   canCreateAccount = true,
   userType = 'staff',
   activeShopName = '',
+  cloudJoinCode = '',
+  isCloudConnected = false,
   shopsCount = 1,
   onChangeUserType,
   accountIndex = 0,
@@ -319,6 +337,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onSignOut,
   businessProfile = null,
   onUpdateBusinessProfile,
+  onSwitchBusiness,
+  cloudProfileBridge = null,
   targetTabRequest = null,
 }) => {
   const [ledgerReviewSentIds, setLedgerReviewSentIds] = useState<
@@ -329,6 +349,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const pendingLedgerFilterRef = useRef<'all' | 'adv' | 'pay' | null>(null);
   const [prefs, setPrefs] = useState<StaffPrefs>(() => loadStaffPrefs());
   const [profileEditOpen, setProfileEditOpen] = useState(false);
+  const [profileEditSegment, setProfileEditSegment] = useState<
+    'details' | 'rules'
+  >('details');
   const [moreInfoOpen, setMoreInfoOpen] = useState(false);
   const [signOutConfirm, setSignOutConfirm] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -341,7 +364,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
   const isShopkeeperMulti =
     userType === 'shopkeeper' && cloudRole !== 'staff' && allAccounts.length > 0;
-  const showShopAllStaff = isShopkeeperMulti && shopViewMode === 'all';
+  const shopStaffList = useMemo(
+    () => getShopStaffAccounts(allAccounts),
+    [allAccounts]
+  );
+  const showShopAllStaff =
+    isShopkeeperMulti && (shopViewMode === 'all' || shopStaffList.length === 0);
   const activeDomain = useMemo(() => {
     let roleSubType: string | null = null;
     try {
@@ -353,10 +381,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   }, [businessProfile, userType]);
   const isCollectionDomain =
     activeDomain.mode === 'landlord' || activeDomain.mode === 'coaching';
-  const shopStaffList = useMemo(
-    () => getShopStaffAccounts(allAccounts),
-    [allAccounts]
-  );
   const ownerProfileAccount = useMemo(
     () => allAccounts.find((a) => a.roleLabel === 'owner') || account,
     [allAccounts, account]
@@ -469,18 +493,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     }
   }, [prefs]);
 
-  const [nameInput, setNameInput] = useState(account.name);
-  const [phoneInput, setPhoneInput] = useState(account.ph || '');
-
   useEffect(() => {
-    setNameInput(account.name);
-    setPhoneInput(account.ph || '');
     setPrefs(loadStaffPrefs());
     setLedgerFilter('all');
     setLedgerFormOpen(false);
     setExpandedMoneyKey(null);
     setEditingMoneyId(null);
-  }, [account.id, account.name, account.ph]);
+  }, [account.id]);
 
   const [ledgerFormOpen, setLedgerFormOpen] = useState(false);
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'adv' | 'pay'>('all');
@@ -2151,6 +2170,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   goToTab('ledger', true);
                 }}
                 onJumpToMonthYear={onJumpToMonthYear}
+                onEditStaffAllowances={
+                  userType === 'shopkeeper' &&
+                  cloudRole !== 'staff' &&
+                  !readOnlyFinance
+                    ? () => {
+                        setProfileEditSegment('rules');
+                        setProfileEditOpen(true);
+                      }
+                    : undefined
+                }
               />
             </div>
             )}
@@ -2874,7 +2903,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         >
           <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
             {dataLockBanner}
-            {isShopkeeperMulti && shopViewMode === 'single' && (
+            {isShopkeeperMulti && !showShopAllStaff && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
                 <button
                   type="button"
@@ -2882,7 +2911,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   className="touch-manipulation inline-flex items-center gap-1 text-xs font-bold text-sky-600 hover:underline dark:text-sky-400"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  <span>All Staff Profile</span>
+                  <span>All {activeDomain.entityPlural} Profile</span>
                 </button>
                 <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
                   {account.name}
@@ -2894,58 +2923,140 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           const profileAcct = showShopAllStaff ? ownerProfileAccount : account;
           const profileIdx = showShopAllStaff ? ownerProfileIndex : accountIndex;
           const monthlySal = calculation.salary || calculation.lastKnownSalary || 0;
+          const displayBusinessTitle = showShopAllStaff
+            ? businessProfile?.businessDisplayName?.trim() ||
+              activeShopName ||
+              profileAcct.name
+            : profileAcct.name;
+          const businessSubLabel =
+            businessProfile?.businessSubType ||
+            businessProfile?.businessTypeLabel ||
+            '';
+          const businessLocationText = [
+            businessProfile?.district,
+            businessProfile?.stateName,
+          ]
+            .filter(Boolean)
+            .join(', ');
+          const autoRuleTags: string[] = [];
+          if (businessProfile?.enableEsic) autoRuleTags.push('ESIC');
+          if (businessProfile?.enablePf) autoRuleTags.push('EPF');
+          if (businessProfile?.enablePt)
+            autoRuleTags.push(`${businessProfile.stateCode} PT`);
+          if (businessProfile?.enableTds) autoRuleTags.push('TDS');
+          if (businessProfile?.enableTa)
+            autoRuleTags.push(
+              businessProfile.defaultTaAmount > 0
+                ? `TA ₹${businessProfile.defaultTaAmount}`
+                : 'TA'
+            );
+          if (businessProfile?.enableDa)
+            autoRuleTags.push(
+              businessProfile.defaultDaPercent > 0
+                ? `DA ${businessProfile.defaultDaPercent}%`
+                : 'DA'
+            );
           const roleText = isPersonalStaff
             ? prefs.workplace.trim()
-              ? `Staff · ${prefs.workplace.trim()}`
-              : 'Staff Account'
+              ? `${profileAcct.post ? `${profileAcct.post} · ` : 'Staff · '}${prefs.workplace.trim()}`
+              : profileAcct.post || 'Staff Account'
             : showShopAllStaff
-              ? activeShopName
-                ? `Shop Owner · ${activeShopName}`
-                : 'Shop Owner'
+              ? businessSubLabel
+                ? `${activeDomain.placeSingular} Profile · ${businessSubLabel}`
+                : activeShopName
+                  ? `${activeDomain.placeSingular} Profile · ${activeShopName}`
+                  : `${activeDomain.placeSingular} Profile`
               : activeShopName
-                ? `Staff · ${activeShopName}`
-                : 'Staff';
+                ? `${profileAcct.post || activeDomain.entitySingular} · ${activeShopName}`
+                : profileAcct.post || activeDomain.entitySingular;
           const metaParts = [roleText, profileAcct.ph ? profileAcct.ph : ''].filter(Boolean);
 
-          const saveProfileInline = () => {
-            const patch: { name?: string; ph?: string } = {};
-            const trimmedName = nameInput.trim();
-            const trimmedPhone = phoneInput.trim();
+          const handlePopupSave = (vals: FloatingProfileFieldValues) => {
+            if (showShopAllStaff && businessProfile && onUpdateBusinessProfile) {
+              const trimmedBizName = vals.primaryName.trim();
+              const trimmedSubType = (vals.businessType || '').trim();
+              const trimmedDistrict = (vals.city || '').trim();
+              onUpdateBusinessProfile({
+                ...businessProfile,
+                ...(vals.rulesPatch || {}),
+                businessDisplayName:
+                  trimmedBizName || businessProfile.businessDisplayName,
+                businessSubType:
+                  trimmedSubType || businessProfile.businessSubType,
+                district: trimmedDistrict,
+                updatedAt: Date.now(),
+              });
+              const patch: { name?: string; ph?: string } = {};
+              if (trimmedBizName && trimmedBizName !== profileAcct.name) {
+                patch.name = trimmedBizName;
+              }
+              const trimmedPhone = (vals.phone || '').trim();
+              if (trimmedPhone !== (profileAcct.ph || '')) {
+                patch.ph = trimmedPhone;
+              }
+              if (Object.keys(patch).length > 0) {
+                onUpdateProfile(patch);
+              }
+              setProfileEditOpen(false);
+              showToast('Business profile updated');
+              return;
+            }
+            const patch: {
+              name?: string;
+              ph?: string;
+              taEnabled?: boolean;
+              taAmount?: number;
+              daEnabled?: boolean;
+              daPercent?: number;
+            } = {};
+            const trimmedName = vals.primaryName.trim();
+            const trimmedPhone = (vals.phone || '').trim();
             if (trimmedName && trimmedName !== account.name) {
               patch.name = trimmedName;
             }
             if (trimmedPhone !== (account.ph || '')) {
               patch.ph = trimmedPhone;
             }
+            if (vals.staffAllowancePatch) {
+              patch.taEnabled = vals.staffAllowancePatch.taEnabled;
+              patch.taAmount = vals.staffAllowancePatch.taAmount;
+              patch.daEnabled = vals.staffAllowancePatch.daEnabled;
+              patch.daPercent = vals.staffAllowancePatch.daPercent;
+            }
+            if (typeof vals.workplace === 'string') {
+              setPrefs((p) => ({ ...p, workplace: vals.workplace || '' }));
+            }
             if (Object.keys(patch).length > 0) {
               onUpdateProfile(patch);
             }
             setProfileEditOpen(false);
-            showToast('Profile updated');
+            showToast(
+              vals.staffAllowancePatch
+                ? `${trimmedName || account.name} updated`
+                : 'Profile updated'
+            );
           };
 
           return (
-            <div className="mx-auto w-full max-w-xl space-y-3">
-              {/* 1. Identity + Live Attendance & Payroll Snapshot Card */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mx-auto w-full max-w-xl space-y-3.5">
+              {/* 1. Sleek Elevated Business / Profile Hero Card */}
+              <section className="relative overflow-hidden rounded-[28px] border border-slate-200/90 bg-white p-5 shadow-[0_14px_38px_-24px_rgba(15,23,42,0.18)] dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center gap-3.5">
                   <div className="relative shrink-0">
-                    <Avatar
-                      account={profileAcct}
-                      index={profileIdx}
-                      size="lg"
-                      onClick={() => {
-                        if (showShopAllStaff) onOpenAccountList();
-                        else if (onOpenEditProfile) onOpenEditProfile();
-                        else setProfileEditOpen((v) => !v);
-                      }}
-                    />
+                    <div className="rounded-full p-[2px] ring-2 ring-[#ff2b7a]/20 dark:ring-[#ff2b7a]/35">
+                      <Avatar
+                        account={{ ...profileAcct, name: displayBusinessTitle }}
+                        index={profileIdx}
+                        size="lg"
+                        onClick={() => setProfileEditOpen(true)}
+                      />
+                    </div>
                     {onOpenEditProfile && !showShopAllStaff && (
                       <button
                         type="button"
                         onClick={onOpenEditProfile}
                         aria-label="Change profile photo"
-                        className="touch-manipulation absolute -right-1 -bottom-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-slate-900 text-white shadow-xs transition-transform active:scale-95 dark:border-slate-900 dark:bg-indigo-500"
+                        className="touch-manipulation absolute -right-0.5 -bottom-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-slate-900 text-white shadow-xs transition-transform active:scale-95 dark:border-slate-900 dark:bg-[#ff2b7a]"
                       >
                         <Camera className="h-3.5 w-3.5" />
                       </button>
@@ -2953,52 +3064,123 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <h1 className="font-display truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-                      {profileAcct.name}
+                    <h1 className="font-display truncate text-[20px] font-bold tracking-tight text-slate-900 dark:text-white">
+                      {displayBusinessTitle}
                     </h1>
-                    <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                    <p className="mt-0.5 truncate text-xs font-medium text-slate-500 dark:text-slate-400">
                       {metaParts.join(' · ')}
                     </p>
-                    {firebaseUserEmail && (
+                    {isCloudConnected && cloudJoinCode ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileEditSegment('details');
+                          setProfileEditOpen(true);
+                        }}
+                        className="mt-1 flex items-center gap-1 truncate text-[11px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate font-mono">
+                          Online · {cloudJoinCode}
+                        </span>
+                      </button>
+                    ) : firebaseUserEmail ? (
                       <p className="mt-1 flex items-center gap-1 truncate text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">{firebaseUserEmail}</span>
                       </p>
-                    )}
+                    ) : null}
                   </div>
 
                   <button
                     type="button"
                     onClick={() => {
-                      if (showShopAllStaff) {
-                        onOpenAccountList();
-                      } else {
-                        setProfileEditOpen((v) => !v);
-                      }
+                      setProfileEditSegment('details');
+                      setProfileEditOpen(true);
                     }}
                     aria-label={
-                      showShopAllStaff
-                        ? 'Manage shop & team'
-                        : profileEditOpen
-                          ? 'Close profile editor'
-                          : 'Edit profile'
+                      showShopAllStaff ? 'Edit business details' : 'Edit profile'
                     }
-                    className={`touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors active:scale-95 ${
-                      !showShopAllStaff && profileEditOpen
-                        ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-                    }`}
+                    className="touch-manipulation inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/90 px-3.5 text-xs font-bold text-slate-800 shadow-2xs transition-all hover:bg-slate-100 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                   >
-                    {!showShopAllStaff && profileEditOpen ? (
-                      <X className="h-4 w-4" />
-                    ) : (
-                      <Pencil className="h-4 w-4" />
-                    )}
+                    <Pencil className="h-3.5 w-3.5 text-[#ff2b7a]" />
+                    <span>Edit</span>
                   </button>
                 </div>
 
+                {/* Clean Hairline Business Identity Summary (zero nested box clutter) */}
+                {showShopAllStaff && businessProfile && (
+                  <div className="mt-4 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Business Type
+                        </div>
+                        <div className="mt-0.5 truncate text-[13.5px] font-bold text-slate-900 dark:text-white">
+                          {businessSubLabel || activeDomain.brandTitle}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Location
+                        </div>
+                        <div className="mt-0.5 truncate text-[13.5px] font-bold text-slate-900 dark:text-white">
+                          {businessLocationText || 'Tap Edit to add city'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800/80">
+                      <div className="min-w-0 truncate text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        {autoRuleTags.length > 0
+                          ? `Auto-Applied: ${autoRuleTags.join(' · ')}`
+                          : `Clean ${activeDomain.brandTitle} · No PF/ESIC/Tax`}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileEditSegment('rules');
+                          setProfileEditOpen(true);
+                        }}
+                        className="touch-manipulation shrink-0 text-[11.5px] font-bold text-[#ff2b7a] hover:underline"
+                      >
+                        Edit / Rules
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Per-Staff TA / DA Quick Strip when owner views an individual staff */}
+                {!showShopAllStaff && !isPersonalStaff && !readOnlyFinance && (
+                  <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
+                    <div className="min-w-0 truncate text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      {account.taEnabled && (account.taAmount || 0) > 0
+                        ? `TA ₹${account.taAmount}/mo${
+                            account.daEnabled && (account.daPercent || 0) > 0
+                              ? ` · DA ${account.daPercent}%`
+                              : ''
+                          }`
+                        : account.daEnabled && (account.daPercent || 0) > 0
+                          ? `DA ${account.daPercent}%`
+                          : 'No TA / DA on this staff'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileEditSegment('rules');
+                        setProfileEditOpen(true);
+                      }}
+                      className="touch-manipulation shrink-0 text-[11.5px] font-bold text-[#ff2b7a] hover:underline"
+                    >
+                      {account.taEnabled || account.daEnabled
+                        ? 'Edit TA / DA'
+                        : '+ Set TA / DA'}
+                    </button>
+                  </div>
+                )}
+
                 {/* Integrated 3-Column Live Attendance & Pay Strip */}
-                <div className="mt-3.5 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-3 dark:divide-slate-800 dark:border-slate-800">
+                <div className="mt-4 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-3.5 dark:divide-slate-800 dark:border-slate-800">
                   {showShopAllStaff ? (
                     <>
                       <button
@@ -3006,7 +3188,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         onClick={() => goToTab('salary', true)}
                         className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                       >
-                        <span className="font-mono-num block truncate text-sm font-bold text-slate-900 tabular-nums dark:text-white">
+                        <span className="font-mono-num block truncate text-[15px] font-bold text-slate-900 tabular-nums dark:text-white">
                           {formatRs(shopProfileStats.totalPayroll)}
                         </span>
                         <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
@@ -3023,7 +3205,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         onClick={() => goToTab('duty', true)}
                         className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                       >
-                        <span className="font-mono-num block truncate text-sm font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                        <span className="font-mono-num block truncate text-[15px] font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
                           {activeDomain.mode === 'landlord'
                             ? `${shopProfileStats.paidCount}/${shopProfileStats.totalStaff}`
                             : `${shopProfileStats.presentToday}/${shopProfileStats.totalStaff}`}
@@ -3041,7 +3223,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                       >
                         <span
-                          className={`font-mono-num block truncate text-sm font-bold tabular-nums ${activeDomain.theme.accentText}`}
+                          className={`font-mono-num block truncate text-[15px] font-bold tabular-nums ${activeDomain.theme.accentText}`}
                         >
                           {shopProfileStats.totalStaff}
                         </span>
@@ -3057,7 +3239,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         onClick={() => goToTab('salary', true)}
                         className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                       >
-                        <span className="font-mono-num block truncate text-sm font-bold text-slate-900 tabular-nums dark:text-white">
+                        <span className="font-mono-num block truncate text-[15px] font-bold text-slate-900 tabular-nums dark:text-white">
                           {monthlySal > 0 ? formatRs(monthlySal) : 'Set'}
                         </span>
                         <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
@@ -3070,7 +3252,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         onClick={() => goToTab('duty', true)}
                         className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                       >
-                        <span className="font-mono-num block truncate text-sm font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                        <span className="font-mono-num block truncate text-[15px] font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
                           {calculation.counts.P}P
                           {calculation.counts.A > 0 ? (
                             <span className="text-rose-500 dark:text-rose-400">
@@ -3094,7 +3276,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                           className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                         >
                           <span
-                            className={`font-mono-num block truncate text-sm font-bold tabular-nums ${
+                            className={`font-mono-num block truncate text-[15px] font-bold tabular-nums ${
                               calculation.netBalance < 0
                                 ? 'text-rose-600 dark:text-rose-400'
                                 : 'text-indigo-600 dark:text-indigo-400'
@@ -3112,7 +3294,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                           onClick={onOpenAccountList}
                           className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                         >
-                          <span className="font-mono-num block truncate text-sm font-bold text-indigo-600 tabular-nums dark:text-indigo-400">
+                          <span className="font-mono-num block truncate text-[15px] font-bold text-indigo-600 tabular-nums dark:text-indigo-400">
                             {shopStaffList.length}
                           </span>
                           <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
@@ -3123,99 +3305,93 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     </>
                   )}
                 </div>
-
-                {/* Collapsible Inline Profile Editor */}
-                {profileEditOpen && (
-                  <div className="mt-3.5 space-y-3 border-t border-slate-100 pt-3.5 dark:border-slate-800">
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      <div className="min-w-0">
-                        <label
-                          htmlFor="profile-name-input"
-                          className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-                        >
-                          Full Name
-                        </label>
-                        <input
-                          id="profile-name-input"
-                          type="text"
-                          value={nameInput}
-                          onChange={(e) => setNameInput(e.target.value)}
-                          className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <label
-                          htmlFor="profile-workplace-input"
-                          className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-                        >
-                          {isPersonalStaff ? 'Workplace / Company' : 'Shop / Business Name'}
-                        </label>
-                        <input
-                          id="profile-workplace-input"
-                          type="text"
-                          value={prefs.workplace}
-                          onChange={(e) =>
-                            setPrefs((p) => ({ ...p, workplace: e.target.value }))
-                          }
-                          placeholder="e.g. Balaji Store"
-                          className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="profile-phone-input"
-                        className="block text-xs font-medium text-slate-600 dark:text-slate-400"
-                      >
-                        Mobile Number
-                      </label>
-                      <input
-                        id="profile-phone-input"
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={14}
-                        value={phoneInput}
-                        onChange={(e) => setPhoneInput(e.target.value)}
-                        placeholder="10-digit mobile number"
-                        className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      {onOpenEditProfile ? (
-                        <button
-                          type="button"
-                          onClick={onOpenEditProfile}
-                          className="touch-manipulation inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
-                        >
-                          <Camera className="h-4 w-4" />
-                          <span>Change Photo</span>
-                        </button>
-                      ) : (
-                        <span />
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={saveProfileInline}
-                        className="touch-manipulation inline-flex min-h-[44px] items-center justify-center rounded-xl bg-indigo-600 px-5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 active:scale-[0.98]"
-                      >
-                        Save Changes
-                      </button>
-                    </div>
-                  </div>
-                )}
               </section>
 
-              {/* 1.2 Quick Add Entity Action (Domain-Adaptive) */}
+              {/* Floating 3rd-Pic Frosted-Glass Edit Popup rendered in full-viewport portal */}
+              {typeof document !== 'undefined' &&
+                createPortal(
+                  <FloatingProfileEditPopup
+                    open={profileEditOpen}
+                    onClose={() => setProfileEditOpen(false)}
+                    mode={
+                      showShopAllStaff && businessProfile && onUpdateBusinessProfile
+                        ? 'business'
+                        : 'personal'
+                    }
+                    initialSegment={profileEditSegment}
+                    businessTypeId={businessProfile?.businessTypeId}
+                    primaryLabel={
+                      showShopAllStaff
+                        ? `${activeDomain.placeSingular} / Business Name`
+                        : 'Full Name'
+                    }
+                    primaryPlaceholder={
+                      showShopAllStaff
+                        ? 'जैसे: Sharma Garments / Laxmi Bartan'
+                        : 'Enter your full name'
+                    }
+                    typeLabel="Business Type"
+                    typePlaceholder="जैसे: कपड़े / Garments, बर्तन दुकान, CA Office"
+                    cityLabel="City / District"
+                    workplaceLabel={
+                      isPersonalStaff
+                        ? 'Workplace / Company'
+                        : 'Shop / Business Name'
+                    }
+                    initialValues={{
+                      primaryName: showShopAllStaff
+                        ? displayBusinessTitle
+                        : account.name,
+                      businessType: businessSubLabel,
+                      city: businessProfile?.district || '',
+                      phone: profileAcct.ph || '',
+                      workplace: prefs.workplace || '',
+                    }}
+                    businessProfile={showShopAllStaff ? businessProfile : null}
+                    showStaffAllowanceTab={
+                      !showShopAllStaff && !isPersonalStaff && !readOnlyFinance
+                    }
+                    staffAllowance={
+                      !showShopAllStaff && !isPersonalStaff
+                        ? {
+                            taEnabled: account.taEnabled,
+                            taAmount: account.taAmount,
+                            daEnabled: account.daEnabled,
+                            daPercent: account.daPercent,
+                          }
+                        : null
+                    }
+                    showType={showShopAllStaff}
+                    showCity={showShopAllStaff}
+                    showPhone={true}
+                    showWorkplace={!showShopAllStaff && isPersonalStaff}
+                    onSave={handlePopupSave}
+                    onChangePhoto={
+                      onOpenEditProfile && !showShopAllStaff
+                        ? onOpenEditProfile
+                        : undefined
+                    }
+                    onSwitchBusiness={
+                      showShopAllStaff ? onSwitchBusiness : undefined
+                    }
+                    cloudBridge={
+                      showShopAllStaff || isPersonalStaff
+                        ? cloudProfileBridge
+                        : null
+                    }
+                    saveButtonLabel="Save Changes"
+                  />,
+                  document.body
+                )}
+
+              {/* 1.2 Quick Add Entity Action (Domain-Adaptive Pill CTA) */}
               {!isPersonalStaff && canCreateAccount && (
                 <button
                   type="button"
                   onClick={onOpenCreateAccount}
-                  className={`touch-manipulation inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-4 text-xs font-semibold transition-colors active:scale-[0.98] ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
+                  className="touch-manipulation inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[14px] font-bold text-white shadow-[0_14px_30px_-10px_rgba(236,34,161,0.48)] transition-transform active:scale-[0.98]"
                 >
-                  <UserPlus className="h-4 w-4" />
+                  <UserPlus className="h-4.5 w-4.5" />
                   <span>{activeDomain.addEntityLabel}</span>
                 </button>
               )}
@@ -3224,87 +3400,6 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               {!isPersonalStaff && ownerDataLockPanel && (
                 <div>{ownerDataLockPanel}</div>
               )}
-
-              {/* 2. Connect Your Shop — Glassy Mint-Pink Compact Card */}
-              <button
-                type="button"
-                onClick={onOpenShopConnect}
-                className="group touch-manipulation relative flex w-full items-center gap-3 overflow-hidden rounded-2xl border border-white/90 bg-gradient-to-r from-teal-100/80 via-white/80 to-pink-100/85 px-3.5 py-3.5 text-left shadow-md shadow-emerald-200/25 ring-1 ring-emerald-200/60 backdrop-blur-xl transition-all active:scale-[0.985] dark:border-white/15 dark:from-teal-950/60 dark:via-slate-900/80 dark:to-pink-950/60 dark:ring-emerald-500/20"
-              >
-                {/* Ambient Mint & Pink Glass Glows + Specular Highlight */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-12 right-8 h-28 w-28 rounded-full bg-pink-300/45 blur-2xl dark:bg-pink-400/20"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -bottom-12 left-6 h-28 w-28 rounded-full bg-emerald-300/40 blur-2xl dark:bg-emerald-400/20"
-                />
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/55 to-transparent dark:from-white/10"
-                />
-
-                {/* Frosted Glass QR Shop-Code Emblem */}
-                <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/90 bg-white/80 shadow-xs backdrop-blur-md dark:border-white/15 dark:bg-white/10">
-                  <svg
-                    viewBox="0 0 28 28"
-                    fill="none"
-                    aria-hidden="true"
-                    className="h-6 w-6"
-                  >
-                    <defs>
-                      <linearGradient
-                        id="shopQrGlass"
-                        x1="3"
-                        y1="3"
-                        x2="25"
-                        y2="25"
-                        gradientUnits="userSpaceOnUse"
-                      >
-                        <stop offset="0%" stopColor="#10b981" />
-                        <stop offset="100%" stopColor="#f43f5e" />
-                      </linearGradient>
-                    </defs>
-                    <rect x="4" y="4" width="8.5" height="8.5" rx="2.4" stroke="url(#shopQrGlass)" strokeWidth="2.2" />
-                    <rect x="6.75" y="6.75" width="3" height="3" rx="0.9" fill="url(#shopQrGlass)" />
-                    <rect x="15.5" y="4" width="8.5" height="8.5" rx="2.4" stroke="url(#shopQrGlass)" strokeWidth="2.2" />
-                    <rect x="18.25" y="6.75" width="3" height="3" rx="0.9" fill="url(#shopQrGlass)" />
-                    <rect x="4" y="15.5" width="8.5" height="8.5" rx="2.4" stroke="url(#shopQrGlass)" strokeWidth="2.2" />
-                    <rect x="6.75" y="18.25" width="3" height="3" rx="0.9" fill="url(#shopQrGlass)" />
-                    <rect x="15.5" y="15.5" width="3.6" height="3.6" rx="1.1" fill="#ec4899" />
-                    <rect x="20.4" y="15.5" width="3.6" height="3.6" rx="1.1" fill="url(#shopQrGlass)" />
-                    <rect x="15.5" y="20.4" width="3.6" height="3.6" rx="1.1" fill="url(#shopQrGlass)" />
-                    <rect x="20.4" y="20.4" width="3.6" height="3.6" rx="1.1" fill="#ec4899" fillOpacity="0.55" />
-                  </svg>
-                </span>
-
-                <div className="relative min-w-0 flex-1">
-                  <div className="font-display truncate text-[15px] font-bold text-slate-900 dark:text-white">
-                    {isPersonalStaff
-                      ? firebaseUserEmail
-                        ? `Live ${activeDomain.placeSingular} Sync`
-                        : `Connect Your ${activeDomain.placeSingular}`
-                      : activeDomain.copy.cloudHubTitle}
-                  </div>
-                  <p className="mt-0.5 line-clamp-1 text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
-                    {isPersonalStaff
-                      ? `Auto-sync records with ${activeDomain.placeSingular} Code`
-                      : activeDomain.copy.cloudHubSub}
-                  </p>
-                </div>
-
-                <span className="relative inline-flex shrink-0 items-center gap-0.5 rounded-xl border border-white/90 bg-gradient-to-r from-teal-100/55 via-white/45 to-pink-100/60 px-3 py-2 text-[11px] font-bold text-slate-800 ring-1 ring-pink-200/50 backdrop-blur-md transition-colors group-hover:bg-white/60 dark:border-white/20 dark:from-teal-950/50 dark:via-slate-900/45 dark:to-pink-950/50 dark:text-white dark:ring-white/10">
-                  <span>
-                    {isPersonalStaff
-                      ? firebaseUserEmail
-                        ? 'Manage'
-                        : 'Enter Code'
-                      : 'Open Hub'}
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </span>
-              </button>
 
               {/* 2.5 Owner Quick Tools (Manage Team & Big Advance) */}
               {!isPersonalStaff && (
@@ -3329,7 +3424,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         </span>
                       </span>
                       <span className="font-mono-num shrink-0 text-xs font-semibold text-slate-400 dark:text-slate-500">
-                        {accountsCount}
+                        {showShopAllStaff ? shopStaffList.length : accountsCount}
                       </span>
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                     </button>
@@ -3351,6 +3446,27 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                             {calculation.loanRemaining > 0
                               ? `Active balance ${formatRs(calculation.loanRemaining)}`
                               : 'Track big advances & monthly EMI'}
+                          </span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                      </button>
+                    )}
+
+                    {onSwitchBusiness && (
+                      <button
+                        type="button"
+                        onClick={onSwitchBusiness}
+                        className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                      >
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+                          <RefreshCw className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                            Switch Business System
+                          </span>
+                          <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                            Landlord, Coaching, Hotel, Contractor, Shop & more
                           </span>
                         </span>
                         <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />

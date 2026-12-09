@@ -24,6 +24,11 @@ import {
   makeDateKey,
   makeYearMonthKey,
 } from '../utils/hazri';
+import {
+  FloatingHeaderRow,
+  FloatingPopupOverlay,
+  FloatingSecondaryPill,
+} from './FloatingGlassPrimitives';
 
 export interface LoanEmiSectionProps {
   account: Account;
@@ -780,39 +785,22 @@ export const LoanEmiModal: React.FC<LoanEmiModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
+    <FloatingPopupOverlay
+      onClose={onClose}
+      ariaLabel="Big Advance & EMI Account"
+      maxWidthClass="max-w-lg"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Big Advance & EMI Account"
-        onClick={(e) => e.stopPropagation()}
-        className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-slate-50 p-4 pb-safe shadow-2xl sm:rounded-2xl sm:p-5 dark:border-slate-800 dark:bg-slate-950"
-      >
-        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="font-display truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-              {sectionProps.account.name} — Big Advance (EMI)
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Track large advances separately and deduct flexible monthly EMIs
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+      <FloatingHeaderRow
+        onBack={onClose}
+        title={`${sectionProps.account.name} — Big Advance (EMI)`}
+        subtitle="Track large advances & flexible monthly EMIs"
+      />
 
+      <div className="max-h-[76vh] w-full overflow-y-auto rounded-[28px] border border-white/85 bg-white/92 p-3.5 shadow-[0_18px_42px_-14px_rgba(15,23,42,0.28)] backdrop-blur-2xl sm:p-4">
         <LoanEmiSection {...sectionProps} />
       </div>
-    </div>
+
+      <FloatingSecondaryPill onClick={onClose}>Close</FloatingSecondaryPill>
+    </FloatingPopupOverlay>
   );
 };

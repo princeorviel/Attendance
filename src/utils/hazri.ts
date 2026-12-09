@@ -939,6 +939,81 @@ export function applySalaryRuleToSalMap(
   return next;
 }
 
+export function applyStaffSalaryInputToSalMap(
+  existingSal: Record<string, number> | undefined,
+  salaryType: 'monthly' | 'daily',
+  amount: number,
+  ymKey: string,
+  fallbackRule: SalaryRule
+): Record<string, number> {
+  const cleanAmt = Math.max(0, Math.round(Number(amount) || 0));
+  const baseSal: Record<string, number> = { ...(existingSal || {}) };
+  if (cleanAmt <= 0) {
+    return baseSal;
+  }
+
+  if (salaryType === 'daily') {
+    const dailyRule: SalaryRule = {
+      basis: 'custom_days',
+      customDailyRate: cleanAmt,
+      sundayPaid: false,
+      holidayPaid: false,
+      deductAbsentOnly: false,
+    };
+    return applySalaryRuleToSalMap(baseSal, dailyRule);
+  }
+
+  // Monthly salary: ensure any prior custom daily rate is cleared back to a monthly rule
+  const hasDailyRate =
+    baseSal[SAL_RULE_BASIS_KEY] === 3 &&
+    typeof baseSal[SAL_RULE_RATE_KEY] === 'number' &&
+    baseSal[SAL_RULE_RATE_KEY] > 0;
+
+  const monthlyRule: SalaryRule =
+    fallbackRule.basis === 'custom_days' && fallbackRule.customDailyRate
+      ? { basis: 'working_days' }
+      : fallbackRule;
+
+  const next = hasDailyRate
+    ? applySalaryRuleToSalMap(baseSal, monthlyRule)
+    : baseSal[SAL_RULE_BASIS_KEY] === undefined
+      ? applySalaryRuleToSalMap(baseSal, monthlyRule)
+      : { ...baseSal };
+
+  next[ymKey] = cleanAmt;
+  return next;
+}
+
+export function readStaffSalaryInputFromSalMap(
+  sal: Record<string, number> | undefined,
+  ymKey: string
+): { salaryType: 'monthly' | 'daily'; amount: number } {
+  const map = sal || {};
+  if (
+    map[SAL_RULE_BASIS_KEY] === 3 &&
+    typeof map[SAL_RULE_RATE_KEY] === 'number' &&
+    Number.isFinite(map[SAL_RULE_RATE_KEY]) &&
+    map[SAL_RULE_RATE_KEY] > 0
+  ) {
+    return { salaryType: 'daily', amount: Math.round(map[SAL_RULE_RATE_KEY]) };
+  }
+
+  const exact = Number(map[ymKey]);
+  if (Number.isFinite(exact) && exact > 0) {
+    return { salaryType: 'monthly', amount: Math.round(exact) };
+  }
+
+  const ymEntries = Object.entries(map)
+    .filter(([k, v]) => /^\d{4}-\d{2}$/.test(k) && Number(v) > 0)
+    .sort(([a], [b]) => b.localeCompare(a));
+
+  if (ymEntries.length > 0) {
+    return { salaryType: 'monthly', amount: Math.round(Number(ymEntries[0][1])) };
+  }
+
+  return { salaryType: 'monthly', amount: 0 };
+}
+
 export interface CarryForwardMonthItem {
   ymKey: string;
   year: number;

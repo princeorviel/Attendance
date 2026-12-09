@@ -316,6 +316,22 @@
           "type": "object",
           "description": "Staff's own independent monthly salary record for comparison at daily Data Lock."
         },
+        "taEnabled": {
+          "type": "boolean",
+          "description": "Whether Travel Allowance (TA) is enabled specifically for this staff member."
+        },
+        "taAmount": {
+          "type": "number",
+          "description": "Monthly Travel Allowance (TA) amount in INR configured by owner/manager for this staff member."
+        },
+        "daEnabled": {
+          "type": "boolean",
+          "description": "Whether Dearness Allowance (DA) is enabled specifically for this staff member."
+        },
+        "daPercent": {
+          "type": "number",
+          "description": "Dearness Allowance (DA) percentage configured by owner/manager for this staff member."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

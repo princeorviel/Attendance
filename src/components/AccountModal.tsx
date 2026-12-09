@@ -1,15 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
+  Briefcase,
+  Building2,
   Camera,
+  Check,
   CheckCircle2,
   Crown,
   ImagePlus,
+  IndianRupee,
+  Mail,
   Pencil,
   Phone,
   Plus,
+  ShieldCheck,
+  Smile,
   Sparkles,
   Store,
   Trash2,
+  User,
   UserCheck,
   Users,
   X,
@@ -17,8 +26,10 @@ import {
 import { Account, LocalShop, ShopRole, UserAccountType } from '../types';
 import {
   EMOJI_PRESETS,
+  formatRs,
   isValidMobileNumber,
   normalizeMobileNumber,
+  readStaffSalaryInputFromSalMap,
   resizeSquareAvatar,
 } from '../utils/hazri';
 import {
@@ -26,6 +37,12 @@ import {
   getDomainConfigById,
 } from '../utils/businessDomain';
 import { Avatar } from './Avatar';
+import {
+  FloatingHeaderRow,
+  FloatingPopupOverlay,
+  FloatingSecondaryPill,
+  floatingPillToggleClass,
+} from './FloatingGlassPrimitives';
 
 interface AccountModalProps {
   isOpen: boolean;
@@ -48,11 +65,18 @@ interface AccountModalProps {
     payload: {
       id?: string;
       name: string;
+      post?: string;
       ph: string;
       em: string;
       photo: string;
       emo: string;
       ownerPhone?: string;
+      salaryType?: 'monthly' | 'daily';
+      salaryAmount?: number;
+      taEnabled?: boolean;
+      taAmount?: number;
+      daEnabled?: boolean;
+      daPercent?: number;
     }
   ) => Promise<void> | void;
   onDeleteAccount: (id: string) => void;
@@ -66,7 +90,16 @@ interface AccountModalProps {
   onOpenStoryViewer: (accountId: string) => void;
   onOpenShopTeam?: () => void;
   domain?: BusinessDomainConfig;
+  currentYM?: string;
 }
+
+const POST_SUGGESTIONS_BY_DOMAIN: Record<string, string[]> = {
+  factory: ['Machine Operator', 'Helper', 'Supervisor', 'Packer', 'Loader', 'Quality Check'],
+  office: ['Computer Operator', 'Accountant', 'Receptionist', 'Sales Executive', 'Office Boy', 'Manager'],
+  company: ['Computer Operator', 'Accountant', 'Sales Executive', 'Manager', 'Technician', 'Driver'],
+  clinic: ['Compounder', 'Nurse', 'Receptionist', 'Lab Technician', 'Helper'],
+  default: ['Salesman', 'Computer Operator', 'Cashier', 'Helper', 'Manager', 'Delivery Boy'],
+};
 
 export const AccountModal: React.FC<AccountModalProps> = ({
   isOpen,
@@ -92,8 +125,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onOpenStoryViewer,
   onOpenShopTeam,
   domain,
+  currentYM,
 }) => {
   const activeDomain = domain || getDomainConfigById();
+  const resolvedYM =
+    currentYM ||
+    (() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    })();
+  const postSuggestions =
+    POST_SUGGESTIONS_BY_DOMAIN[activeDomain.id] ||
+    POST_SUGGESTIONS_BY_DOMAIN.default;
   const isCloudStaff = cloudRole === 'staff';
   const isCloudMode = Boolean(cloudRole);
   const isStaffRole = isCloudMode ? isCloudStaff : userType === 'staff';
@@ -103,40 +146,72 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [mode, setMode] = useState<'list' | 'add' | 'edit' | 'newShop'>(
     initialMode
   );
+  const [activeSegment, setActiveSegment] = useState<'details' | 'allowances'>(
+    'details'
+  );
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+
   const [editId, setEditId] = useState<string>(currentAccount.id);
   const [name, setName] = useState('');
+  const [post, setPost] = useState('');
+  const [salaryType, setSalaryType] = useState<'monthly' | 'daily'>('monthly');
+  const [salaryAmount, setSalaryAmount] = useState('');
   const [phone, setPhone] = useState('');
-  const [ownerPhoneInput, setOwnerPhoneInput] = useState('');
   const [email, setEmail] = useState('');
   const [photo, setPhoto] = useState('');
   const [emo, setEmo] = useState('');
+
+  // Per-staff TA / DA controls (blank by default; never auto-filled)
+  const [enableTa, setEnableTa] = useState(false);
+  const [taAmount, setTaAmount] = useState('');
+  const [enableDa, setEnableDa] = useState(false);
+  const [daPercent, setDaPercent] = useState('');
+
   const [newShopName, setNewShopName] = useState('');
   const [newShopOwnerName, setNewShopOwnerName] = useState('');
   const [newShopOwnerPhone, setNewShopOwnerPhone] = useState('');
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [photoHint, setPhotoHint] = useState(
-    'Or pick an avatar icon below if no photo is selected'
-  );
+  const [photoHint, setPhotoHint] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const populateForm = (acct: Account | null) => {
     setFormError('');
-    setPhotoHint('Or pick an avatar icon below if no photo is selected');
-    setOwnerPhoneInput(ownerPhone || '');
+    setPhotoHint('');
+    setActiveSegment('details');
+    setShowEmojiPicker(false);
     if (acct) {
       setEditId(acct.id);
       setName(acct.name);
+      setPost(acct.post || '');
+      const existingSal = readStaffSalaryInputFromSalMap(acct.sal, resolvedYM);
+      setSalaryType(existingSal.salaryType);
+      setSalaryAmount(existingSal.amount > 0 ? String(existingSal.amount) : '');
       setPhone(acct.ph || '');
       setEmail(acct.em || '');
       setPhoto(acct.photo || '');
       setEmo(acct.emo || '');
+      setEnableTa(Boolean(acct.taEnabled));
+      setTaAmount(
+        acct.taEnabled && (acct.taAmount || 0) > 0 ? String(acct.taAmount) : ''
+      );
+      setEnableDa(Boolean(acct.daEnabled));
+      setDaPercent(
+        acct.daEnabled && (acct.daPercent || 0) > 0 ? String(acct.daPercent) : ''
+      );
     } else {
       setName('');
+      setPost('');
+      setSalaryType('monthly');
+      setSalaryAmount('');
       setPhone('');
       setEmail('');
       setPhoto('');
       setEmo('');
+      setEnableTa(false);
+      setTaAmount('');
+      setEnableDa(false);
+      setDaPercent('');
     }
   };
 
@@ -152,7 +227,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     } else if (effectiveMode === 'add') {
       populateForm(null);
     }
-  }, [isOpen, initialMode, currentAccount, allowManageStaff, ownerPhone]);
+  }, [isOpen, initialMode, currentAccount, allowManageStaff]);
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -160,7 +235,25 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     return () => clearTimeout(t);
   }, [confirmDeleteId]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
+
+  const editingTarget =
+    mode === 'edit'
+      ? accounts.find((a) => a.id === editId) || currentAccount
+      : null;
+
+  const showAllowanceTab =
+    allowManageStaff &&
+    (mode === 'add' || (mode === 'edit' && editingTarget?.roleLabel !== 'owner'));
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -171,9 +264,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       const dataUrl = await resizeSquareAvatar(file);
       setPhoto(dataUrl);
       setEmo('');
-      setPhotoHint('✓ Photo ready — tap Save to apply');
+      setPhotoHint('Photo ready');
     } catch {
-      setPhotoHint('✖ Could not load this image, please try another');
+      setPhotoHint('Could not load this image');
     }
   };
 
@@ -182,55 +275,60 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setFormError('');
     const trimmed = name.trim();
     if (!trimmed) {
-      setFormError('Please enter a name');
+      setActiveSegment('details');
+      setFormError('Please enter staff name');
       return;
     }
 
     const cleanPhone = normalizeMobileNumber(phone);
-    const cleanOwnerPhone = normalizeMobileNumber(
-      ownerPhoneInput || ownerPhone
-    );
 
-    if (mode === 'add') {
-      // Adding a staff member to a shop requires BOTH shopkeeper and staff 10-digit mobile numbers!
-      if (!isValidMobileNumber(cleanOwnerPhone)) {
-        setFormError(
-          `Please enter a valid 10-digit mobile number for the ${activeDomain.ownerLabel.toLowerCase()} first`
-        );
-        return;
-      }
-      if (!isValidMobileNumber(cleanPhone)) {
-        setFormError(
-          `A valid 10-digit ${activeDomain.entitySingular.toLowerCase()} mobile number is required to add and verify`
-        );
-        return;
-      }
+    if (phone.trim() && !isValidMobileNumber(cleanPhone)) {
+      setActiveSegment('details');
+      setFormError('Please enter a valid 10-digit mobile number (or leave blank)');
+      return;
+    }
+
+    if (mode === 'add' && isValidMobileNumber(cleanPhone)) {
       const dupStaff = accounts.find(
         (a) =>
           a.roleLabel !== 'owner' &&
           normalizeMobileNumber(a.ph) === cleanPhone
       );
       if (dupStaff) {
+        setActiveSegment('details');
         setFormError(
           `This mobile number is already linked to "${dupStaff.name}"`
         );
         return;
       }
-    } else if (phone.trim() && !isValidMobileNumber(cleanPhone)) {
-      setFormError('Please enter a valid 10-digit mobile number');
-      return;
     }
+
+    const parsedTa = enableTa ? Math.max(0, Math.round(Number(taAmount) || 0)) : 0;
+    const parsedDa = enableDa
+      ? Math.max(0, Math.min(100, Number(daPercent) || 0))
+      : 0;
+    const parsedSalary = Math.max(0, Math.round(Number(salaryAmount) || 0));
 
     setSaving(true);
     try {
       await onSaveAccount(mode === 'add' ? 'add' : 'edit', {
         id: mode === 'edit' ? editId : undefined,
         name: trimmed,
-        ph: cleanPhone || phone.trim(),
+        post: post.trim(),
+        ph: cleanPhone || '',
         em: email.trim(),
         photo,
         emo,
-        ownerPhone: mode === 'add' ? cleanOwnerPhone : undefined,
+        ...(showAllowanceTab
+          ? {
+              salaryType,
+              salaryAmount: parsedSalary > 0 ? parsedSalary : undefined,
+              taEnabled: enableTa,
+              taAmount: parsedTa,
+              daEnabled: enableDa,
+              daPercent: parsedDa,
+            }
+          : {}),
       });
       if (mode === 'add' || isStaffRole) {
         onClose();
@@ -269,663 +367,930 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setMode('list');
   };
 
-  const editingTarget =
-    mode === 'edit'
-      ? accounts.find((a) => a.id === editId) || currentAccount
-      : null;
-
   const previewInitial = (name.trim().charAt(0) || '+').toUpperCase();
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
-    >
+  // =========================================================================
+  // FLOATING FROSTED-GLASS PILL POPUP (3rd Pic Layout) for Add Staff / Edit / New Shop
+  // =========================================================================
+  if (mode === 'add' || mode === 'edit' || mode === 'newShop') {
+    return (
       <div
         role="dialog"
         aria-modal="true"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
+        aria-label={
+          mode === 'add'
+            ? activeDomain.addEntityLabel
+            : mode === 'newShop'
+              ? `Add ${activeDomain.placeSingular}`
+              : 'Edit Profile'
+        }
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-slate-950/28 px-4 py-6 backdrop-blur-[6px] pt-safe pb-safe"
       >
-        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
-
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="font-display truncate text-base font-bold text-slate-900 dark:text-white">
-              {mode === 'add'
-                ? activeDomain.addEntityLabel
-                : mode === 'edit'
-                  ? 'Edit Profile'
-                  : mode === 'newShop'
-                    ? `Add Another ${activeDomain.placeSingular}`
-                    : isStaffRole
-                      ? `My ${activeDomain.entitySingular} Account`
-                      : activeShopName
-                        ? `${activeShopName} — ${activeDomain.entityPlural}`
-                        : `${activeDomain.placeSingular} & ${activeDomain.entityPlural}`}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+        {mode === 'newShop' && !isCloudMode && !isStaffRole ? (
+          <form
+            onSubmit={handleCreateLocalShopSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="my-auto flex w-full max-w-[366px] flex-col items-center gap-3"
           >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Local Multi-Place Switcher */}
-        {!isCloudMode &&
-          !isStaffRole &&
-          mode === 'list' &&
-          localShops.length > 0 && (
-            <div
-              className={`mt-3 space-y-2 rounded-2xl border p-3 ${activeDomain.theme.accentSoftBorder} ${activeDomain.theme.accentSoftBg}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className={`text-[11px] font-bold ${activeDomain.theme.accentSoftText}`}>
-                  Your {activeDomain.placePlural} ({localShops.length})
-                </span>
-                {onCreateLocalShop && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFormError('');
-                      setNewShopName('');
-                      setNewShopOwnerName(currentAccount.name || '');
-                      setNewShopOwnerPhone(ownerPhone || '');
-                      setMode('newShop');
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
-                  >
-                    <Plus className="h-3 w-3" />
-                    <span>Add {activeDomain.placeSingular}</span>
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                {localShops.map((sh) => {
-                  const isActive = sh.id === activeShopId;
-                  return (
-                    <button
-                      key={sh.id}
-                      type="button"
-                      onClick={() => onSwitchLocalShop?.(sh.id)}
-                      className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold transition-colors ${
-                        isActive
-                          ? 'border-indigo-600 bg-indigo-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                      }`}
-                    >
-                      <Store className="h-3.5 w-3.5 shrink-0" />
-                      <span className="max-w-[130px] truncate">{sh.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-        {/* Account List */}
-        {mode === 'list' && (
-          <div className="mt-4 space-y-2.5">
-            {isStaffRole && (
-              <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-[11px] leading-relaxed text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-200">
-                As staff, you have <strong>1 personal account</strong>. Tap the
-                edit button anytime to update your name, photo, or mobile number.
-              </div>
-            )}
-
-            {!isStaffRole && onSelectAllStaff && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectAllStaff();
-                  onClose();
-                }}
-                className={`touch-manipulation flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
-                  shopViewMode === 'all'
-                    ? `${activeDomain.theme.accentBg} border-transparent shadow-xs`
-                    : `${activeDomain.theme.accentSoftBorder} ${activeDomain.theme.accentSoftBg} ${activeDomain.theme.accentSoftText}`
-                }`}
-              >
-                <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                    shopViewMode === 'all'
-                      ? 'bg-white/20 text-white'
-                      : activeDomain.theme.iconBg
-                  }`}
-                >
-                  <Users className="h-4.5 w-4.5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-bold">
-                      {activeDomain.allEntitiesLabel} Overview
-                    </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                        shopViewMode === 'all'
-                          ? 'bg-white/20 text-white'
-                          : 'bg-black/5 dark:bg-white/10'
-                      }`}
-                    >
-                      {accounts.filter((a) => a.roleLabel !== 'owner').length ||
-                        accounts.length}{' '}
-                      {activeDomain.entityPlural}
-                    </span>
-                  </div>
-                  <div
-                    className={`mt-0.5 truncate text-xs ${
-                      shopViewMode === 'all'
-                        ? 'text-white/85'
-                        : 'opacity-80'
-                    }`}
-                  >
-                    Combined {activeDomain.tabs.duty}, {activeDomain.tabs.salary} &amp;{' '}
-                    {activeDomain.tabs.ledger}
-                  </div>
-                </div>
-              </button>
-            )}
-
-            {accounts.map((acct, idx) => {
-              const isCurrent =
-                !( !isStaffRole && onSelectAllStaff && shopViewMode === 'all') &&
-                acct.id === currentAccount.id;
-              const showContact = Boolean(acct.ph || acct.em);
-              const isConfirming = confirmDeleteId === acct.id;
-              const isOwnerAcct = acct.roleLabel === 'owner';
-              const isPhoneVerified =
-                !isOwnerAcct &&
-                isValidMobileNumber(acct.ph) &&
-                isValidMobileNumber(ownerPhone);
-
-              return (
-                <div
-                  key={acct.id}
-                  className={`flex items-center gap-2 rounded-xl border p-1.5 ${
-                    isCurrent
-                      ? 'border-indigo-600 bg-indigo-600 text-white'
-                      : 'border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  <div className="pl-1.5">
-                    <Avatar
-                      account={acct}
-                      index={idx}
-                      size="sm"
-                      onClick={() => {
-                        onOpenStoryViewer(acct.id);
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectAccount(acct.id);
-                      onClose();
-                    }}
-                    className={`flex min-w-0 flex-1 items-center rounded-lg px-2 py-2 text-left transition-colors ${
-                      isCurrent
-                        ? 'text-white'
-                        : 'text-slate-900 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold">
-                          {acct.name}
-                        </span>
-                        {!isStaffRole && (
-                          <span
-                            className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                              isOwnerAcct
-                                ? isCurrent
-                                  ? 'bg-amber-400/25 text-amber-100'
-                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300'
-                                : isCurrent
-                                  ? 'bg-white/20 text-white'
-                                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300'
-                            }`}
-                          >
-                            {isOwnerAcct ? (
-                              <>
-                                <Crown className="h-2.5 w-2.5" />
-                                <span>{activeDomain.ownerLabel}</span>
-                              </>
-                            ) : (
-                              <>
-                                <UserCheck className="h-2.5 w-2.5" />
-                                <span>{activeDomain.entitySingular}</span>
-                              </>
-                            )}
-                          </span>
-                        )}
-                      </div>
-                      <div
-                        className={`mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-xs ${
-                          isCurrent
-                            ? 'text-indigo-100'
-                            : 'text-slate-500 dark:text-slate-400'
-                        }`}
-                      >
-                        {showContact && (
-                          <span className="font-mono-num">
-                            {acct.ph || ''}
-                            {acct.ph && acct.em ? ' · ' : ''}
-                            {acct.em || ''}
-                          </span>
-                        )}
-                        {isPhoneVerified && (
-                          <span
-                            className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${
-                              isCurrent
-                                ? 'text-emerald-200'
-                                : 'text-emerald-600 dark:text-emerald-400'
-                            }`}
-                          >
-                            <CheckCircle2 className="h-3 w-3" />
-                            <span>Verified</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!isCurrent) onSelectAccount(acct.id);
-                      populateForm(acct);
-                      setMode('edit');
-                    }}
-                    aria-label={`Edit ${acct.name}`}
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                      isCurrent
-                        ? 'text-white/90 hover:bg-white/15'
-                        : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-
-                  {allowManageStaff && accounts.length > 1 && !isOwnerAcct && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isConfirming) {
-                          onDeleteAccount(acct.id);
-                          setConfirmDeleteId(null);
-                        } else {
-                          setConfirmDeleteId(acct.id);
-                        }
-                      }}
-                      aria-label={`Delete ${acct.name}`}
-                      className={`flex h-10 shrink-0 items-center justify-center rounded-lg px-2.5 text-xs font-semibold transition-colors ${
-                        isConfirming
-                          ? 'bg-red-600 text-white'
-                          : isCurrent
-                            ? 'text-white/90 hover:bg-white/15'
-                            : 'text-slate-500 hover:bg-slate-100 hover:text-red-600 dark:text-slate-400 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {isConfirming ? 'Confirm?' : <Trash2 className="h-4 w-4" />}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-
-            <div className="pt-2">
-              {allowManageStaff ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    populateForm(null);
-                    setMode('add');
-                  }}
-                  className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>{activeDomain.addEntityLabel}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenShopTeam?.();
-                  }}
-                  className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
-                >
-                  <Store className="h-4 w-4" />
-                  <span>Join {activeDomain.placeSingular}</span>
-                </button>
-              )}
-            </div>
-
-            {onOpenShopTeam && allowManageStaff && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenShopTeam();
-                }}
-                className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${activeDomain.theme.accentSoftBorder} ${activeDomain.theme.accentSoftBg} ${activeDomain.theme.accentSoftText}`}
-              >
-                <Store className="h-4 w-4" />
-                <span>
-                  Online {activeDomain.placeSingular} Sync / Link{' '}
-                  {activeDomain.entitySingular}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenStoryComposer();
-              }}
-              className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>Add Status / Reel</span>
-            </button>
-          </div>
-        )}
-
-        {/* Create Second Local Shop Form (Shopkeeper only) */}
-        {mode === 'newShop' && !isCloudMode && !isStaffRole && (
-          <form onSubmit={handleCreateLocalShopSubmit} className="mt-4 space-y-3">
-            <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-3 text-xs leading-relaxed text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-200">
-              Creates a separate <strong>{activeDomain.placeSingular}</strong>{' '}
-              with its own {activeDomain.entityPlural.toLowerCase()},{' '}
-              {activeDomain.tabs.salary.toLowerCase()}, and ledger records.
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                {activeDomain.placeSingular} Name{' '}
-                <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={newShopName}
-                onChange={(e) => setNewShopName(e.target.value)}
-                placeholder={activeDomain.copy.workplaceNamePlaceholder}
-                required
-                autoFocus
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                {activeDomain.ownerLabel} Name{' '}
-                <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={newShopOwnerName}
-                onChange={(e) => setNewShopOwnerName(e.target.value)}
-                placeholder="e.g. Ramesh Gupta"
-                required
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                {activeDomain.ownerLabel} Mobile Number (Optional now)
-              </label>
-              <input
-                type="tel"
-                inputMode="numeric"
-                maxLength={14}
-                value={newShopOwnerPhone}
-                onChange={(e) => setNewShopOwnerPhone(e.target.value)}
-                placeholder="10-digit mobile number"
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
-            </div>
-
-            {formError && (
-              <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
-                {formError}
-              </p>
-            )}
-
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
+            {/* Row 1: Floating Back + Title Pill */}
+            <div className="flex w-full items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
                   setFormError('');
                   setMode('list');
                 }}
-                className="min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                aria-label="Back"
+                className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/85 bg-white/92 text-slate-900 shadow-[0_14px_32px_-12px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-transform active:scale-95"
               >
-                Back
+                <ArrowLeft className="h-4 w-4" />
               </button>
-              <button
-                type="submit"
-                className={`min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-semibold ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
-              >
-                Create {activeDomain.placeSingular}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Add Staff / Edit Profile Form */}
-        {(mode === 'add' || mode === 'edit') && (
-          <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-            {mode === 'add' && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <Phone className="h-3.5 w-3.5 shrink-0" />
-                  <span>Mobile Number Verification Required</span>
-                </div>
-                <p className="mt-1 text-[11px]">
-                  {activeDomain.copy.addMemberHint}
-                </p>
+              <div className="flex h-11 flex-1 items-center justify-center rounded-full border border-white/85 bg-white/88 px-5 text-[13.5px] font-bold text-slate-900 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                Add Another {activeDomain.placeSingular}
               </div>
-            )}
+            </div>
 
-            {/* Avatar & Upload Controls */}
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-indigo-600 text-2xl font-bold text-white">
-                {photo ? (
-                  <img
-                    src={photo}
-                    alt="Preview"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <span>{emo || previewInitial}</span>
-                )}
-              </div>
-
-              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                <ImagePlus className="h-4 w-4" />
-                <span>Choose Photo</span>
+            <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-50 text-[#ff2b7a]">
+                <Building2 className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                  {activeDomain.placeSingular} Name *
+                </span>
                 <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoUpload}
-                  className="hidden"
+                  type="text"
+                  value={newShopName}
+                  onChange={(e) => setNewShopName(e.target.value)}
+                  placeholder={activeDomain.copy.workplaceNamePlaceholder}
+                  required
+                  autoFocus
+                  className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                 />
-              </label>
+              </span>
+            </label>
 
-              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                <Camera className="h-4 w-4" />
-                <span>Camera</span>
+            <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fuchsia-50 text-fuchsia-600">
+                <User className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                  {activeDomain.ownerLabel} Name *
+                </span>
                 <input
-                  type="file"
-                  accept="image/*"
-                  capture="user"
-                  onChange={handlePhotoUpload}
-                  className="hidden"
+                  type="text"
+                  value={newShopOwnerName}
+                  onChange={(e) => setNewShopOwnerName(e.target.value)}
+                  placeholder="e.g. Ramesh Gupta"
+                  required
+                  className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                 />
-              </label>
+              </span>
+            </label>
 
-              {photo && (
-                <button
-                  type="button"
-                  onClick={() => setPhoto('')}
-                  className="min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {photoHint}
-            </p>
-
-            {/* Emoji Selector */}
-            <div className="flex flex-wrap gap-2">
-              {EMOJI_PRESETS.map((e) => (
-                <button
-                  key={e}
-                  type="button"
-                  onClick={() => {
-                    setEmo((prev) => (prev === e ? '' : e));
-                    setPhoto('');
-                  }}
-                  className={`flex h-10 w-10 items-center justify-center rounded-full border text-xl transition-transform active:scale-95 ${
-                    emo === e
-                      ? 'border-indigo-600 ring-2 ring-indigo-600 dark:border-indigo-400 dark:ring-indigo-400'
-                      : 'border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800'
-                  }`}
-                >
-                  {e}
-                </button>
-              ))}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                {mode === 'add'
-                  ? activeDomain.copy.addMemberNameLabel
-                  : 'Full Name'}{' '}
-                <span className="text-red-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={
-                  mode === 'add'
-                    ? activeDomain.copy.addMemberNamePlaceholder
-                    : 'Your name'
-                }
-                required
-                autoFocus
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
-            </div>
-
-            {/* Ask for Owner's mobile once if not already saved */}
-            {mode === 'add' && !isValidMobileNumber(ownerPhone) && (
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {activeDomain.ownerLabel} Mobile Number (10 digits){' '}
-                  <span className="text-red-500">*</span>
-                </label>
+            <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sky-600">
+                <Phone className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                  {activeDomain.ownerLabel} Mobile Number (Optional)
+                </span>
                 <input
                   type="tel"
                   inputMode="numeric"
                   maxLength={14}
-                  value={ownerPhoneInput}
-                  onChange={(e) => setOwnerPhoneInput(e.target.value)}
-                  placeholder={`${activeDomain.ownerLabel} 10-digit mobile number`}
-                  required
-                  className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  value={newShopOwnerPhone}
+                  onChange={(e) => setNewShopOwnerPhone(e.target.value)}
+                  placeholder="10-digit mobile number"
+                  className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                 />
+              </span>
+            </label>
+
+            {formError && (
+              <p className="w-full rounded-full border border-rose-200 bg-rose-50/95 px-4 py-2 text-center text-xs font-semibold text-rose-700 shadow-sm">
+                {formError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="touch-manipulation mt-1 flex h-[54px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[15px] font-bold text-white shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)] transition-transform active:scale-[0.98]"
+            >
+              <Check className="h-4.5 w-4.5" />
+              <span>Create {activeDomain.placeSingular}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFormError('');
+                setMode('list');
+              }}
+              className="touch-manipulation inline-flex h-10 items-center rounded-full border border-white/90 bg-white/86 px-5 text-[12.5px] font-semibold text-slate-600 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl transition-transform active:scale-95"
+            >
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <form
+            onSubmit={handleSubmit}
+            onClick={(e) => e.stopPropagation()}
+            className="my-auto flex w-full max-w-[366px] flex-col items-center gap-3"
+          >
+            {/* Row 1: Floating Circular Back Pill + Segmented Switcher Pill */}
+            <div className="flex w-full items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/85 bg-white/92 text-slate-900 shadow-[0_14px_32px_-12px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-transform active:scale-95"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+
+              {showAllowanceTab ? (
+                <div className="grid flex-1 grid-cols-2 rounded-full border border-white/85 bg-white/80 p-1 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                  <button
+                    type="button"
+                    onClick={() => setActiveSegment('details')}
+                    className={`touch-manipulation h-9 rounded-full text-[13px] font-bold transition-all ${
+                      activeSegment === 'details'
+                        ? 'bg-[#ff2b7a] text-white shadow-[0_10px_22px_-6px_rgba(255,43,122,0.58)]'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    {mode === 'add' ? activeDomain.addEntityLabel : 'Edit Staff'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSegment('allowances')}
+                    className={`touch-manipulation h-9 rounded-full text-[13px] font-bold transition-all ${
+                      activeSegment === 'allowances'
+                        ? 'bg-[#ff2b7a] text-white shadow-[0_10px_22px_-6px_rgba(255,43,122,0.58)]'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    TA / DA
+                  </button>
+                </div>
+              ) : (
+                <div className="flex h-11 flex-1 items-center justify-center rounded-full border border-white/85 bg-white/88 px-5 text-[13.5px] font-bold text-slate-900 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                  {mode === 'add' ? activeDomain.addEntityLabel : 'Edit Profile'}
+                </div>
+              )}
+            </div>
+
+            {/* ===================== STAFF DETAILS PILLS ===================== */}
+            {activeSegment === 'details' && (
+              <div className="flex w-full flex-col items-center gap-2.5">
+                {/* Compact Floating Avatar + Photo / Camera / Icon Pills */}
+                <div className="flex w-full items-center justify-center gap-2">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-gradient-to-br from-[#ff2a78] to-[#9333ea] text-lg font-bold text-white shadow-[0_12px_26px_-10px_rgba(236,34,161,0.55)]">
+                    {photo ? (
+                      <img
+                        src={photo}
+                        alt="Preview"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <span>{emo || previewInitial}</span>
+                    )}
+                  </div>
+
+                  <label className="touch-manipulation inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-3.5 text-[12px] font-bold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-transform active:scale-95">
+                    <ImagePlus className="h-3.5 w-3.5 text-[#ff2b7a]" />
+                    <span>Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <label className="touch-manipulation inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-3.5 text-[12px] font-bold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-transform active:scale-95">
+                    <Camera className="h-3.5 w-3.5 text-fuchsia-600" />
+                    <span>Camera</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowEmojiPicker((v) => !v)}
+                    aria-label="Pick avatar icon"
+                    className={`touch-manipulation inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-transform active:scale-95 ${
+                      showEmojiPicker || emo
+                        ? 'border-[#ff2b7a] bg-[#ff2b7a] text-white shadow-[0_10px_22px_-8px_rgba(255,43,122,0.55)]'
+                        : 'border-white/90 bg-white/92 text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl'
+                    }`}
+                  >
+                    <Smile className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {photoHint && (
+                  <p className="rounded-full bg-white/85 px-3 py-0.5 text-[11px] font-semibold text-slate-700 backdrop-blur-xl">
+                    {photoHint}
+                  </p>
+                )}
+
+                {showEmojiPicker && (
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 py-0.5">
+                    {EMOJI_PRESETS.map((e) => (
+                      <button
+                        key={e}
+                        type="button"
+                        onClick={() => {
+                          setEmo((prev) => (prev === e ? '' : e));
+                          setPhoto('');
+                          setShowEmojiPicker(false);
+                        }}
+                        className={`touch-manipulation flex h-10 w-10 items-center justify-center rounded-full border text-xl transition-transform active:scale-95 ${
+                          emo === e
+                            ? 'border-[#ff2b7a] bg-white ring-2 ring-[#ff2b7a]'
+                            : 'border-white/90 bg-white/92 shadow-sm backdrop-blur-xl'
+                        }`}
+                      >
+                        {e}
+                      </button>
+                    ))}
+                    {photo && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhoto('');
+                          setShowEmojiPicker(false);
+                        }}
+                        className="touch-manipulation h-9 rounded-full border border-white/90 bg-white/92 px-3 text-[11px] font-bold text-rose-600 shadow-sm"
+                      >
+                        Remove Photo
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Staff Name Pill */}
+                <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-50 text-[#ff2b7a]">
+                    <User className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                      {mode === 'add'
+                        ? activeDomain.copy.addMemberNameLabel
+                        : 'Full Name'}{' '}
+                      *
+                    </span>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={
+                        mode === 'add'
+                          ? activeDomain.copy.addMemberNamePlaceholder
+                          : 'Your name'
+                      }
+                      required
+                      autoFocus
+                      className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                    />
+                  </span>
+                </label>
+
+                {/* Staff Post / Designation Pill + Quick Suggestions */}
+                <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                    <Briefcase className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                      Post / Designation (Optional)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={post}
+                      onChange={(e) => setPost(e.target.value)}
+                      placeholder={`e.g. ${postSuggestions.slice(0, 2).join(', ')}`}
+                      className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                    />
+                  </span>
+                </label>
+
+                <div className="flex w-full items-center gap-1.5 overflow-x-auto px-0.5 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {postSuggestions.map((item) => {
+                    const active = post.trim().toLowerCase() === item.toLowerCase();
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => setPost(active ? '' : item)}
+                        className={`touch-manipulation shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition-all active:scale-95 ${
+                          active
+                            ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_8px_18px_-6px_rgba(255,43,122,0.55)]'
+                            : 'border-white/90 bg-white/88 text-slate-700 shadow-sm backdrop-blur-xl hover:bg-white'
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Salary Pill with Inline Monthly / Daily Switch */}
+                {showAllowanceTab && (
+                  <div className="flex min-h-[56px] w-full items-center gap-2.5 rounded-full border border-white/90 bg-white/94 px-3.5 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                      <IndianRupee className="h-4 w-4" />
+                    </span>
+                    <label className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                        {salaryType === 'monthly'
+                          ? 'Monthly Salary (₹)'
+                          : 'Daily Rate (₹ / Day)'}
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        step={salaryType === 'monthly' ? 500 : 50}
+                        value={salaryAmount}
+                        onChange={(e) => setSalaryAmount(e.target.value)}
+                        placeholder={salaryType === 'monthly' ? 'e.g. 12000' : 'e.g. 500'}
+                        className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                      />
+                    </label>
+                    <div className="flex shrink-0 items-center rounded-full bg-slate-100/95 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setSalaryType('monthly')}
+                        className={`touch-manipulation rounded-full px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                          salaryType === 'monthly'
+                            ? 'bg-[#ff2b7a] text-white shadow-[0_6px_14px_-4px_rgba(255,43,122,0.55)]'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Monthly
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSalaryType('daily')}
+                        className={`touch-manipulation rounded-full px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                          salaryType === 'daily'
+                            ? 'bg-[#ff2b7a] text-white shadow-[0_6px_14px_-4px_rgba(255,43,122,0.55)]'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Daily
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Staff Mobile Number Pill (Staff's own mobile ONLY — never Owner's) */}
+                <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sky-600">
+                    <Phone className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                      {mode === 'add'
+                        ? `${activeDomain.entitySingular} Mobile Number (Optional)`
+                        : 'Mobile Number (Optional)'}
+                    </span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={14}
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="10-digit mobile number"
+                      className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                    />
+                  </span>
+                </label>
+
+                {/* Gmail / Email Pill */}
+                {(!isCloudMode || !isCloudStaff) && (
+                  <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fuchsia-50 text-fuchsia-600">
+                      <Mail className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                        Gmail / Email (Optional)
+                      </span>
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="staff@gmail.com"
+                        className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                      />
+                    </span>
+                  </label>
+                )}
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                {mode === 'add'
-                  ? activeDomain.copy.addMemberPhoneLabel
-                  : 'Mobile Number (Optional)'}{' '}
-                {mode === 'add' && <span className="text-red-500">*</span>}
-              </label>
-              <input
-                type="tel"
-                inputMode="numeric"
-                maxLength={14}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder={
-                  mode === 'add'
-                    ? `${activeDomain.entitySingular} 10-digit mobile number`
-                    : '10-digit mobile number'
-                }
-                required={mode === 'add'}
-                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
-            </div>
+            {/* ===================== PER-STAFF TA / DA PILLS ===================== */}
+            {activeSegment === 'allowances' && showAllowanceTab && (
+              <div className="flex w-full flex-col items-center gap-2.5">
+                <div className="rounded-full border border-white/85 bg-white/88 px-4 py-2 text-center text-[12px] font-semibold text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#ff2b7a]" />
+                    Sirf {name.trim() || 'is staff'} ke liye TA / DA
+                  </span>
+                </div>
 
-            {(!isCloudMode || !isCloudStaff) && (
-              <div>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Gmail / Email (optional)"
-                  className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-                {isCloudMode && (
-                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    {activeDomain.copy.addMemberHint}
-                  </p>
+                <div className="flex w-full flex-wrap items-center justify-center gap-2">
+                  {(
+                    [
+                      ['TA Allowance', enableTa, () => setEnableTa((v) => !v)],
+                      ['DA Allowance', enableDa, () => setEnableDa((v) => !v)],
+                    ] as Array<[string, boolean, () => void]>
+                  ).map(([label, isOn, toggle]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={toggle}
+                      className={`touch-manipulation inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition-all active:scale-95 ${
+                        isOn
+                          ? 'bg-[#ff2b7a] text-white shadow-[0_12px_26px_-8px_rgba(255,43,122,0.58)]'
+                          : 'border border-white/90 bg-white/92 text-slate-800 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl hover:bg-white'
+                      }`}
+                    >
+                      {isOn && <Check className="h-3.5 w-3.5" />}
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {(enableTa || enableDa) && (
+                  <div
+                    className={`grid w-full gap-2 ${
+                      enableTa && enableDa ? 'grid-cols-2' : 'grid-cols-1'
+                    }`}
+                  >
+                    {enableTa && (
+                      <label className="flex min-h-[54px] items-center rounded-full border border-white/90 bg-white/94 px-5 py-1.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[10px] font-semibold text-slate-500">
+                            Monthly TA — Travel Allowance (₹)
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            value={taAmount}
+                            onChange={(e) => setTaAmount(e.target.value)}
+                            placeholder="Enter amount (e.g. 500)"
+                            className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                          />
+                        </span>
+                      </label>
+                    )}
+                    {enableDa && (
+                      <label className="flex min-h-[54px] items-center rounded-full border border-white/90 bg-white/94 px-5 py-1.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[10px] font-semibold text-slate-500">
+                            DA — Dearness Allowance (% of Basic)
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            max={100}
+                            value={daPercent}
+                            onChange={(e) => setDaPercent(e.target.value)}
+                            placeholder="Enter % (e.g. 10)"
+                            className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                          />
+                        </span>
+                      </label>
+                    )}
+                  </div>
                 )}
               </div>
             )}
 
             {formError && (
-              <p className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
+              <p className="w-full rounded-full border border-rose-200 bg-rose-50/95 px-4 py-2 text-center text-xs font-semibold text-rose-700 shadow-sm">
                 {formError}
               </p>
             )}
 
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setFormError('');
-                  if (isStaffRole) {
-                    onClose();
-                  } else {
-                    setMode('list');
-                  }
-                }}
-                className="min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                Back
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className={`min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60 ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
-              >
+            {/* Primary Vibrant Gradient Pill CTA (3rd Pic Signature) */}
+            <button
+              type="submit"
+              disabled={saving}
+              className="touch-manipulation mt-1 flex h-[54px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[15px] font-bold text-white shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)] transition-transform active:scale-[0.98] disabled:opacity-60"
+            >
+              <Check className="h-4.5 w-4.5" />
+              <span>
                 {saving
                   ? 'Saving…'
                   : mode === 'add'
                     ? activeDomain.addEntityLabel
                     : 'Save Changes'}
+              </span>
+            </button>
+
+            {/* Secondary Floating Pills */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {!isStaffRole && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormError('');
+                    setMode('list');
+                  }}
+                  className="touch-manipulation inline-flex h-10 items-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-4 text-[12.5px] font-semibold text-slate-800 shadow-[0_10px_26px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-transform active:scale-95"
+                >
+                  <Users className="h-3.5 w-3.5 text-[#ff2b7a]" />
+                  <span>{activeDomain.allEntitiesLabel}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="touch-manipulation inline-flex h-10 items-center rounded-full border border-white/90 bg-white/86 px-5 text-[12.5px] font-semibold text-slate-600 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl transition-transform active:scale-95"
+              >
+                Cancel
               </button>
             </div>
           </form>
         )}
       </div>
-    </div>
+    );
+  }
+
+  // =========================================================================
+  // ACCOUNT / STAFF LIST FLOATING FROSTED-GLASS POPUP (mode === 'list')
+  // =========================================================================
+  const listTitle = isStaffRole
+    ? `My ${activeDomain.entitySingular} Account`
+    : activeShopName
+      ? `${activeShopName} — ${activeDomain.entityPlural}`
+      : `${activeDomain.placeSingular} & ${activeDomain.entityPlural}`;
+
+  return (
+    <FloatingPopupOverlay
+      onClose={onClose}
+      ariaLabel={listTitle}
+      maxWidthClass="max-w-[390px]"
+    >
+      <FloatingHeaderRow
+        onBack={onClose}
+        title={listTitle}
+        subtitle={
+          isStaffRole
+            ? 'Personal staff profile'
+            : `${accounts.length} ${accounts.length === 1 ? activeDomain.entitySingular : activeDomain.entityPlural}`
+        }
+      />
+
+      {/* Local Multi-Place Switcher */}
+      {!isCloudMode && !isStaffRole && localShops.length > 0 && (
+        <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
+          {localShops.map((sh) => {
+            const isActive = sh.id === activeShopId;
+            return (
+              <button
+                key={sh.id}
+                type="button"
+                onClick={() => onSwitchLocalShop?.(sh.id)}
+                className={floatingPillToggleClass(isActive)}
+              >
+                <Store className="h-3.5 w-3.5 shrink-0" />
+                <span className="max-w-[130px] truncate">{sh.name}</span>
+              </button>
+            );
+          })}
+          {onCreateLocalShop && (
+            <button
+              type="button"
+              onClick={() => {
+                setFormError('');
+                setNewShopName('');
+                setNewShopOwnerName(currentAccount.name || '');
+                setNewShopOwnerPhone(ownerPhone || '');
+                setMode('newShop');
+              }}
+              className="touch-manipulation inline-flex h-10 items-center gap-1 rounded-full border border-white/90 bg-white/94 px-3.5 text-[12px] font-bold text-[#ff2b7a] shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl transition-transform active:scale-95"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add {activeDomain.placeSingular}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {isStaffRole && (
+        <div className="w-full rounded-[24px] border border-white/85 bg-white/90 px-4 py-2.5 text-center text-[11.5px] font-medium leading-relaxed text-slate-700 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+          As staff, you have <strong className="text-slate-900">1 personal account</strong>. Tap edit anytime to update your name, photo, or mobile number.
+        </div>
+      )}
+
+      {/* All Staff Overview Floating Pill */}
+      {!isStaffRole && onSelectAllStaff && (
+        <button
+          type="button"
+          onClick={() => {
+            onSelectAllStaff();
+            onClose();
+          }}
+          className={`touch-manipulation flex w-full items-center gap-3 rounded-full border px-3.5 py-2.5 text-left shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all active:scale-[0.98] ${
+            shopViewMode === 'all'
+              ? 'border-transparent bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] text-white shadow-[0_14px_32px_-10px_rgba(236,34,161,0.5)]'
+              : 'border-white/90 bg-white/94 text-slate-900'
+          }`}
+        >
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+              shopViewMode === 'all'
+                ? 'bg-white/20 text-white'
+                : 'bg-rose-50 text-[#ff2b7a]'
+            }`}
+          >
+            <Users className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-[13.5px] font-bold">
+                {activeDomain.allEntitiesLabel} Overview
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  shopViewMode === 'all'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-rose-50 text-[#ff2b7a]'
+                }`}
+              >
+                {accounts.filter((a) => a.roleLabel !== 'owner').length ||
+                  accounts.length}{' '}
+                {activeDomain.entityPlural}
+              </span>
+            </div>
+            <div
+              className={`truncate text-[11px] font-medium ${
+                shopViewMode === 'all' ? 'text-white/85' : 'text-slate-500'
+              }`}
+            >
+              Combined {activeDomain.tabs.duty}, {activeDomain.tabs.salary} &amp;{' '}
+              {activeDomain.tabs.ledger}
+            </div>
+          </div>
+        </button>
+      )}
+
+      {/* Floating Frosted Staff Pills */}
+      <div className="flex max-h-[46vh] w-full flex-col gap-2 overflow-y-auto px-0.5 py-0.5">
+        {accounts.map((acct, idx) => {
+          const isCurrent =
+            !(!isStaffRole && onSelectAllStaff && shopViewMode === 'all') &&
+            acct.id === currentAccount.id;
+          const showContact = Boolean(acct.ph || acct.em);
+          const isConfirming = confirmDeleteId === acct.id;
+          const isOwnerAcct = acct.roleLabel === 'owner';
+          const isPhoneVerified =
+            !isOwnerAcct && isValidMobileNumber(acct.ph);
+
+          return (
+            <div
+              key={acct.id}
+              className={`flex w-full items-center gap-2 rounded-full border p-1.5 shadow-[0_14px_32px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                isCurrent
+                  ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_14px_30px_-10px_rgba(255,43,122,0.52)]'
+                  : 'border-white/90 bg-white/94 text-slate-900'
+              }`}
+            >
+              <div className="pl-1">
+                <Avatar
+                  account={acct}
+                  index={idx}
+                  size="sm"
+                  onClick={() => {
+                    onOpenStoryViewer(acct.id);
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectAccount(acct.id);
+                  onClose();
+                }}
+                className="flex min-w-0 flex-1 items-center rounded-full px-1.5 py-1.5 text-left"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-[13.5px] font-bold">
+                      {acct.name}
+                    </span>
+                    {!isStaffRole && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isOwnerAcct
+                            ? isCurrent
+                              ? 'bg-white/20 text-white'
+                              : 'bg-amber-100 text-amber-800'
+                            : isCurrent
+                              ? 'bg-white/20 text-white'
+                              : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {isOwnerAcct ? (
+                          <>
+                            <Crown className="h-2.5 w-2.5" />
+                            <span>{activeDomain.ownerLabel}</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="h-2.5 w-2.5" />
+                            <span>{activeDomain.entitySingular}</span>
+                          </>
+                        )}
+                      </span>
+                    )}
+                    {!isOwnerAcct && acct.post && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isCurrent
+                            ? 'bg-white/20 text-white'
+                            : 'bg-indigo-50 text-indigo-700'
+                        }`}
+                      >
+                        {acct.post}
+                      </span>
+                    )}
+                    {!isOwnerAcct &&
+                      (() => {
+                        const salInfo = readStaffSalaryInputFromSalMap(
+                          acct.sal,
+                          resolvedYM
+                        );
+                        if (salInfo.amount <= 0) return null;
+                        return (
+                          <span
+                            className={`font-mono-num rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isCurrent
+                                ? 'bg-white/20 text-white'
+                                : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {formatRs(salInfo.amount)}
+                            {salInfo.salaryType === 'daily' ? '/day' : '/mo'}
+                          </span>
+                        );
+                      })()}
+                    {!isOwnerAcct && acct.taEnabled && (acct.taAmount || 0) > 0 && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isCurrent
+                            ? 'bg-white/20 text-white'
+                            : 'bg-rose-50 text-[#ff2b7a]'
+                        }`}
+                      >
+                        TA ₹{acct.taAmount}
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={`mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-[11px] font-medium ${
+                      isCurrent ? 'text-white/85' : 'text-slate-500'
+                    }`}
+                  >
+                    {showContact && (
+                      <span className="font-mono-num">
+                        {acct.ph || ''}
+                        {acct.ph && acct.em ? ' · ' : ''}
+                        {acct.em || ''}
+                      </span>
+                    )}
+                    {isPhoneVerified && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 text-[10px] font-bold ${
+                          isCurrent ? 'text-white' : 'text-emerald-600'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        <span>Verified</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isCurrent) onSelectAccount(acct.id);
+                  populateForm(acct);
+                  setMode('edit');
+                }}
+                aria-label={`Edit ${acct.name}`}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors active:scale-95 ${
+                  isCurrent
+                    ? 'bg-white/20 text-white hover:bg-white/30'
+                    : 'bg-slate-100/90 text-slate-600 hover:bg-slate-200/80'
+                }`}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+
+              {allowManageStaff && accounts.length > 1 && !isOwnerAcct && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isConfirming) {
+                      onDeleteAccount(acct.id);
+                      setConfirmDeleteId(null);
+                    } else {
+                      setConfirmDeleteId(acct.id);
+                    }
+                  }}
+                  aria-label={`Delete ${acct.name}`}
+                  className={`flex h-9 shrink-0 items-center justify-center rounded-full px-2.5 text-[11px] font-bold transition-colors active:scale-95 ${
+                    isConfirming
+                      ? 'bg-red-600 text-white'
+                      : isCurrent
+                        ? 'bg-white/20 text-white hover:bg-white/30'
+                        : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                  }`}
+                >
+                  {isConfirming ? 'Confirm?' : <Trash2 className="h-3.5 w-3.5" />}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Primary Gradient CTA */}
+      {allowManageStaff ? (
+        <button
+          type="button"
+          onClick={() => {
+            populateForm(null);
+            setMode('add');
+          }}
+          className="touch-manipulation mt-1 flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[14.5px] font-bold text-white shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)] transition-transform active:scale-[0.98]"
+        >
+          <Plus className="h-4.5 w-4.5" />
+          <span>{activeDomain.addEntityLabel}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenShopTeam?.();
+          }}
+          className="touch-manipulation mt-1 flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[14.5px] font-bold text-white shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)] transition-transform active:scale-[0.98]"
+        >
+          <Store className="h-4.5 w-4.5" />
+          <span>Join {activeDomain.placeSingular}</span>
+        </button>
+      )}
+
+      {/* Secondary Floating Pills */}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {onOpenShopTeam && allowManageStaff && (
+          <FloatingSecondaryPill
+            onClick={() => {
+              onClose();
+              onOpenShopTeam();
+            }}
+          >
+            <Store className="h-3.5 w-3.5 text-[#ff2b7a]" />
+            <span>Sync / Link {activeDomain.entitySingular}</span>
+          </FloatingSecondaryPill>
+        )}
+
+        <FloatingSecondaryPill
+          onClick={() => {
+            onClose();
+            onOpenStoryComposer();
+          }}
+        >
+          <Sparkles className="h-3.5 w-3.5 text-[#c026d3]" />
+          <span>Status / Reel</span>
+        </FloatingSecondaryPill>
+
+        <FloatingSecondaryPill onClick={onClose}>Close</FloatingSecondaryPill>
+      </div>
+    </FloatingPopupOverlay>
   );
 };

@@ -138,7 +138,7 @@ service cloud.firestore {
 
     function isValidStaffDirectory(data) {
       return data.keys().hasAll(['staffId', 'shopId', 'ownerUid', 'managerUids', 'name', 'roleLabel', 'followersCount', 'stories', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['staffId', 'shopId', 'ownerUid', 'managerUids', 'linkedUid', 'name', 'photo', 'emo', 'roleLabel', 'followersCount', 'stories', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['staffId', 'shopId', 'ownerUid', 'managerUids', 'linkedUid', 'name', 'post', 'photo', 'emo', 'roleLabel', 'followersCount', 'stories', 'createdAt', 'updatedAt']) &&
         isValidId(data.staffId) &&
         isValidId(data.shopId) &&
         isValidId(data.ownerUid) &&
@@ -146,6 +146,7 @@ service cloud.firestore {
         (data.managerUids.size() == 0 || data.managerUids[0] is string) &&
         (!('linkedUid' in data) || (data.linkedUid is string && data.linkedUid.size() <= 128)) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('post' in data) || (data.post is string && data.post.size() <= 80)) &&
         (!('photo' in data) || (data.photo is string && data.photo.size() <= 400000)) &&
         (!('emo' in data) || (data.emo is string && data.emo.size() <= 16)) &&
         data.roleLabel in ['owner', 'manager', 'staff'] &&
@@ -158,7 +159,7 @@ service cloud.firestore {
 
     function isValidStaffPrivate(data) {
       return data.keys().hasAll(['staffId', 'shopId', 'ownerUid', 'managerUids', 'name', 'days', 'selfDays', 'money', 'sal', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['staffId', 'shopId', 'ownerUid', 'managerUids', 'linkedUid', 'linkedEmail', 'name', 'ph', 'em', 'days', 'selfDays', 'money', 'selfMoney', 'sal', 'selfSal', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['staffId', 'shopId', 'ownerUid', 'managerUids', 'linkedUid', 'linkedEmail', 'name', 'post', 'ph', 'em', 'days', 'selfDays', 'money', 'selfMoney', 'sal', 'selfSal', 'taEnabled', 'taAmount', 'daEnabled', 'daPercent', 'createdAt', 'updatedAt']) &&
         isValidId(data.staffId) &&
         isValidId(data.shopId) &&
         isValidId(data.ownerUid) &&
@@ -167,6 +168,7 @@ service cloud.firestore {
         (!('linkedUid' in data) || (data.linkedUid is string && data.linkedUid.size() <= 128)) &&
         (!('linkedEmail' in data) || (data.linkedEmail is string && data.linkedEmail.size() <= 200)) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('post' in data) || (data.post is string && data.post.size() <= 80)) &&
         (!('ph' in data) || (data.ph is string && data.ph.size() <= 30)) &&
         (!('em' in data) || (data.em is string && data.em.size() <= 200)) &&
         data.days is map &&
@@ -176,6 +178,10 @@ service cloud.firestore {
         (!('selfMoney' in data) || (data.selfMoney is list && data.selfMoney.size() <= 2000 && (data.selfMoney.size() == 0 || data.selfMoney[0] is map))) &&
         data.sal is map &&
         (!('selfSal' in data) || data.selfSal is map) &&
+        (!('taEnabled' in data) || data.taEnabled is bool) &&
+        (!('taAmount' in data) || (data.taAmount is number && data.taAmount >= 0 && data.taAmount <= 1000000)) &&
+        (!('daEnabled' in data) || data.daEnabled is bool) &&
+        (!('daPercent' in data) || (data.daPercent is number && data.daPercent >= 0 && data.daPercent <= 200)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -389,9 +395,9 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           (
             // Tier 1: Owner/Manager full profile & role updates
-            (isShopOwnerOrManager(shopId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photo', 'emo', 'roleLabel', 'linkedUid', 'managerUids', 'stories', 'followersCount', 'updatedAt'])) ||
+            (isShopOwnerOrManager(shopId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'post', 'photo', 'emo', 'roleLabel', 'linkedUid', 'managerUids', 'stories', 'followersCount', 'updatedAt'])) ||
             // Tier 2a: Linked staff member updating own name/avatar/stories
-            (isShopMember(shopId) && existing().linkedUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photo', 'emo', 'stories', 'updatedAt'])) ||
+            (isShopMember(shopId) && existing().linkedUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'post', 'photo', 'emo', 'stories', 'updatedAt'])) ||
             // Tier 2b: Unbound Staff claiming pre-created email-matched OR phone-matched profile
             (
               isShopMember(shopId) &&
@@ -471,7 +477,7 @@ service cloud.firestore {
             // Tier 1: Owner / Manager monopoly
             (
               isShopOwnerOrManager(shopId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ph', 'em', 'linkedUid', 'linkedEmail', 'managerUids', 'days', 'selfDays', 'money', 'selfMoney', 'sal', 'selfSal', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'post', 'ph', 'em', 'linkedUid', 'linkedEmail', 'managerUids', 'days', 'selfDays', 'money', 'selfMoney', 'sal', 'selfSal', 'taEnabled', 'taAmount', 'daEnabled', 'daPercent', 'updatedAt'])
             ) ||
             // Tier 2a: Linked active Staff can edit own name/phone/selfDays/selfMoney/selfSal
             (

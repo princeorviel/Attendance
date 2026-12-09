@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   getDocs,
   onSnapshot,
   query,
@@ -13,7 +14,12 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { OperationType, db, handleFirestoreError } from '../firebase';
+import {
+  OperationType,
+  db,
+  handleFirestoreError,
+  isOfflineFirestoreError,
+} from '../firebase';
 import {
   Account,
   DayEntry,
@@ -81,6 +87,17 @@ function sanitizeStoriesForFirestore(stories: Story[] | undefined): Story[] {
     }));
 }
 
+function handleSnapshotError(
+  err: unknown,
+  op: OperationType,
+  path: string
+): void {
+  if (isOfflineFirestoreError(err)) {
+    return;
+  }
+  handleFirestoreError(err, op, path);
+}
+
 export async function ensureUserDoc(user: User): Promise<{
   activeShopId: string;
   shopIds: string[];
@@ -93,7 +110,28 @@ export async function ensureUserDoc(user: User): Promise<{
   try {
     snap = await getDoc(ref);
   } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
+    if (isOfflineFirestoreError(err)) {
+      try {
+        snap = await getDocFromCache(ref);
+      } catch {
+        // Not in local cache yet; retry once if browser reports online
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          try {
+            snap = await getDoc(ref);
+          } catch (retryErr) {
+            if (isOfflineFirestoreError(retryErr)) {
+              return { activeShopId: '', shopIds: [] };
+            }
+            handleFirestoreError(retryErr, OperationType.GET, path);
+          }
+        } else {
+          return { activeShopId: '', shopIds: [] };
+        }
+      }
+    } else {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
   }
 
   if (snap.exists()) {
@@ -124,6 +162,9 @@ export async function ensureUserDoc(user: User): Promise<{
     });
     return { activeShopId: '', shopIds: [] };
   } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return { activeShopId: '', shopIds: [] };
+    }
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
@@ -229,6 +270,9 @@ export async function loadUserShops(
     ownedSnap.forEach((d) => addFromShopDoc(d.data(), 'owner'));
     managedSnap.forEach((d) => addFromShopDoc(d.data(), 'manager'));
   } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return [];
+    }
     handleFirestoreError(err, OperationType.LIST, 'shops');
   }
 
@@ -345,6 +389,9 @@ export async function loadActiveShopContext(
       },
     };
   } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return null;
+    }
     handleFirestoreError(err, OperationType.GET, `shops/${shopId}`);
   }
 }
@@ -433,6 +480,7 @@ export async function createShopWorkspace(
         managerUids: [],
         linkedUid,
         name: clampStr(acct.name, 100) || 'Staff',
+        ...(acct.post ? { post: clampStr(acct.post, 80) } : {}),
         photo: clampStr(acct.photo, 380000),
         emo: clampStr(acct.emo, 16),
         roleLabel: isFirst ? 'owner' : 'staff',
@@ -450,6 +498,7 @@ export async function createShopWorkspace(
         linkedUid,
         linkedEmail,
         name: clampStr(acct.name, 100) || 'Staff',
+        ...(acct.post ? { post: clampStr(acct.post, 80) } : {}),
         ph: staffPh,
         em: clampStr(acct.em, 200),
         days: acct.days || {},
@@ -458,6 +507,28 @@ export async function createShopWorkspace(
         selfMoney: Array.isArray(acct.selfMoney) ? acct.selfMoney.slice(-1500) : [],
         sal: acct.sal || {},
         selfSal: acct.selfSal || acct.sal || {},
+        ...(acct.taEnabled !== undefined
+          ? { taEnabled: Boolean(acct.taEnabled) }
+          : {}),
+        ...(acct.taAmount !== undefined
+          ? {
+              taAmount: Math.max(
+                0,
+                Math.min(1000000, Math.round(Number(acct.taAmount) || 0))
+              ),
+            }
+          : {}),
+        ...(acct.daEnabled !== undefined
+          ? { daEnabled: Boolean(acct.daEnabled) }
+          : {}),
+        ...(acct.daPercent !== undefined
+          ? {
+              daPercent: Math.max(
+                0,
+                Math.min(200, Number(acct.daPercent) || 0)
+              ),
+            }
+          : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -858,27 +929,34 @@ export async function addShopStaff(
   shop: ShopDoc,
   payload: {
     name: string;
+    post?: string;
     ph: string;
     em: string;
     photo: string;
     emo: string;
     initialSalaryRule?: SalaryRule;
+    initialSalMap?: Record<string, number>;
+    taEnabled?: boolean;
+    taAmount?: number;
+    daEnabled?: boolean;
+    daPercent?: number;
   }
 ): Promise<string> {
-  if (!isValidMobileNumber(shop.ownerPhone)) {
-    throw new Error(
-      'Please add the owner’s 10-digit mobile number before adding staff.'
-    );
-  }
   const cleanStaffPhone = normalizeMobileNumber(payload.ph);
-  if (!isValidMobileNumber(cleanStaffPhone)) {
+  if (payload.ph.trim() && !isValidMobileNumber(cleanStaffPhone)) {
     throw new Error(
-      'A 10-digit mobile number is required to add a staff member.'
+      'Please enter a valid 10-digit staff mobile number (or leave blank).'
     );
   }
 
   const staffId = `staff_${Date.now()}_${makeRandomCode(4).toLowerCase()}`;
   const cleanEmail = clampStr(payload.em, 200).toLowerCase();
+  const cleanPost = clampStr(payload.post || '', 80);
+  const resolvedSal = payload.initialSalMap
+    ? payload.initialSalMap
+    : payload.initialSalaryRule
+      ? applySalaryRuleToSalMap({}, payload.initialSalaryRule)
+      : {};
   try {
     await setDoc(doc(db, 'shops', shop.shopId, 'directory', staffId), {
       staffId,
@@ -887,6 +965,7 @@ export async function addShopStaff(
       managerUids: shop.managerUids,
       linkedUid: '',
       name: clampStr(payload.name, 100) || 'Staff',
+      ...(cleanPost ? { post: cleanPost } : {}),
       photo: clampStr(payload.photo, 380000),
       emo: clampStr(payload.emo, 16),
       roleLabel: 'staff',
@@ -904,18 +983,27 @@ export async function addShopStaff(
       linkedUid: '',
       linkedEmail: cleanEmail,
       name: clampStr(payload.name, 100) || 'Staff',
+      ...(cleanPost ? { post: cleanPost } : {}),
       ph: cleanStaffPhone,
       em: cleanEmail,
       days: {},
       selfDays: {},
       money: [],
       selfMoney: [],
-      sal: payload.initialSalaryRule
-        ? applySalaryRuleToSalMap({}, payload.initialSalaryRule)
-        : {},
-      selfSal: payload.initialSalaryRule
-        ? applySalaryRuleToSalMap({}, payload.initialSalaryRule)
-        : {},
+      sal: resolvedSal,
+      selfSal: resolvedSal,
+      ...(payload.taEnabled !== undefined
+        ? { taEnabled: Boolean(payload.taEnabled) }
+        : {}),
+      ...(payload.taAmount !== undefined
+        ? { taAmount: Math.max(0, Math.min(1000000, Math.round(Number(payload.taAmount) || 0))) }
+        : {}),
+      ...(payload.daEnabled !== undefined
+        ? { daEnabled: Boolean(payload.daEnabled) }
+        : {}),
+      ...(payload.daPercent !== undefined
+        ? { daPercent: Math.max(0, Math.min(200, Number(payload.daPercent) || 0)) }
+        : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -982,6 +1070,7 @@ export async function saveOwnerStaffPatch(
   staffId: string,
   privatePatch: Partial<{
     name: string;
+    post: string;
     ph: string;
     em: string;
     linkedEmail: string;
@@ -991,9 +1080,14 @@ export async function saveOwnerStaffPatch(
     selfMoney: MoneyEntry[];
     sal: Account['sal'];
     selfSal: Record<string, number>;
+    taEnabled: boolean;
+    taAmount: number;
+    daEnabled: boolean;
+    daPercent: number;
   }>,
   directoryPatch?: Partial<{
     name: string;
+    post: string;
     photo: string;
     emo: string;
     stories: Story[];
@@ -1006,6 +1100,8 @@ export async function saveOwnerStaffPatch(
       };
       if (privatePatch.name !== undefined)
         cleaned.name = clampStr(privatePatch.name, 100);
+      if (privatePatch.post !== undefined)
+        cleaned.post = clampStr(privatePatch.post, 80);
       if (privatePatch.ph !== undefined)
         cleaned.ph = clampStr(privatePatch.ph, 30);
       if (privatePatch.em !== undefined) {
@@ -1013,6 +1109,17 @@ export async function saveOwnerStaffPatch(
         cleaned.linkedEmail = clampStr(privatePatch.em, 200).toLowerCase();
       }
       if (privatePatch.days !== undefined) cleaned.days = privatePatch.days;
+      if (privatePatch.taEnabled !== undefined)
+        cleaned.taEnabled = Boolean(privatePatch.taEnabled);
+      if (privatePatch.taAmount !== undefined)
+        cleaned.taAmount = Math.max(0, Number(privatePatch.taAmount) || 0);
+      if (privatePatch.daEnabled !== undefined)
+        cleaned.daEnabled = Boolean(privatePatch.daEnabled);
+      if (privatePatch.daPercent !== undefined)
+        cleaned.daPercent = Math.max(
+          0,
+          Math.min(100, Number(privatePatch.daPercent) || 0)
+        );
       if (privatePatch.selfDays !== undefined)
         cleaned.selfDays = privatePatch.selfDays;
       if (privatePatch.money !== undefined)
@@ -1035,6 +1142,8 @@ export async function saveOwnerStaffPatch(
       };
       if (directoryPatch.name !== undefined)
         dirClean.name = clampStr(directoryPatch.name, 100);
+      if (directoryPatch.post !== undefined)
+        dirClean.post = clampStr(directoryPatch.post, 80);
       if (directoryPatch.photo !== undefined)
         dirClean.photo = clampStr(directoryPatch.photo, 380000);
       if (directoryPatch.emo !== undefined)
@@ -1682,18 +1791,22 @@ export function subscribeShopWorkspace(
                 : {},
           });
         },
-        (err) => handleFirestoreError(err, OperationType.GET, shopPath)
+        (err) => handleSnapshotError(err, OperationType.GET, shopPath)
       )
     );
   }
 
+  let hasPrivSnapshot = false;
+
   const mergeAccounts = () => {
+    if (!hasPrivSnapshot) return;
     const merged: Account[] = latestPrivDocs.map((p) => {
       const id = String(p.staffId);
       const dir = latestDirMap[id];
       return {
         id,
         name: String(p.name || dir?.name || 'Staff'),
+        post: String(p.post || dir?.post || ''),
         ph: String(p.ph || ''),
         em: String(p.em || ''),
         photo: dir?.photo || '',
@@ -1710,6 +1823,10 @@ export function subscribeShopWorkspace(
         linkedUid: String(p.linkedUid || ''),
         linkedEmail: String(p.linkedEmail || ''),
         roleLabel: dir?.roleLabel || 'staff',
+        ...(typeof p.taEnabled === 'boolean' ? { taEnabled: p.taEnabled } : {}),
+        ...(typeof p.taAmount === 'number' ? { taAmount: p.taAmount } : {}),
+        ...(typeof p.daEnabled === 'boolean' ? { daEnabled: p.daEnabled } : {}),
+        ...(typeof p.daPercent === 'number' ? { daPercent: p.daPercent } : {}),
       };
     });
     callbacks.onPrivateAccounts(merged);
@@ -1732,6 +1849,7 @@ export function subscribeShopWorkspace(
             managerUids: Array.isArray(v.managerUids) ? v.managerUids : [],
             linkedUid: v.linkedUid ? String(v.linkedUid) : '',
             name: String(v.name || 'Staff'),
+            post: v.post ? String(v.post) : '',
             photo: v.photo ? String(v.photo) : '',
             emo: v.emo ? String(v.emo) : '',
             roleLabel: (v.roleLabel as ShopRole) || 'staff',
@@ -1745,7 +1863,7 @@ export function subscribeShopWorkspace(
         callbacks.onDirectory(cards);
         mergeAccounts();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, dirPath)
+      (err) => handleSnapshotError(err, OperationType.LIST, dirPath)
     )
   );
 
@@ -1771,10 +1889,11 @@ export function subscribeShopWorkspace(
     onSnapshot(
       privQuery,
       (snap) => {
+        hasPrivSnapshot = true;
         latestPrivDocs = snap.docs.map((d) => d.data());
         mergeAccounts();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, privPath)
+      (err) => handleSnapshotError(err, OperationType.LIST, privPath)
     )
   );
 
@@ -1794,7 +1913,7 @@ export function subscribeShopWorkspace(
         callbacks.onFollows(set);
       },
       (err) =>
-        handleFirestoreError(
+        handleSnapshotError(
           err,
           OperationType.LIST,
           `shops/${shop.shopId}/follows`
@@ -1828,7 +1947,7 @@ export function subscribeShopWorkspace(
         emitShares();
       },
       (err) =>
-        handleFirestoreError(
+        handleSnapshotError(
           err,
           OperationType.LIST,
           `shops/${shop.shopId}/shares`
@@ -1849,7 +1968,7 @@ export function subscribeShopWorkspace(
           emitShares();
         },
         (err) =>
-          handleFirestoreError(
+          handleSnapshotError(
             err,
             OperationType.LIST,
             `shops/${shop.shopId}/shares`
@@ -1869,7 +1988,7 @@ export function subscribeShopWorkspace(
         emitShares();
       },
       (err) =>
-        handleFirestoreError(
+        handleSnapshotError(
           err,
           OperationType.LIST,
           `shops/${shop.shopId}/shares`
@@ -1890,7 +2009,7 @@ export function subscribeShopWorkspace(
           callbacks.onMembers(list);
         },
         (err) =>
-          handleFirestoreError(
+          handleSnapshotError(
             err,
             OperationType.LIST,
             `shops/${shop.shopId}/members`
@@ -1907,7 +2026,15 @@ export function subscribeShopWorkspace(
         doc(db, 'shops', shop.shopId, 'members', user.uid),
         (snap) => {
           if (!snap.exists()) {
-            callbacks.onMembershipRevoked?.();
+            // Never revoke an owner (owner's own membership can briefly miss cache right after shop creation).
+            // For staff/managers, only revoke on a confirmed server snapshot with no pending writes.
+            if (
+              role !== 'owner' &&
+              !snap.metadata.fromCache &&
+              !snap.metadata.hasPendingWrites
+            ) {
+              callbacks.onMembershipRevoked?.();
+            }
             return;
           }
           const md = snap.data();
@@ -1925,7 +2052,7 @@ export function subscribeShopWorkspace(
               : undefined,
           });
         },
-        (err) => handleFirestoreError(err, OperationType.GET, memberPath)
+        (err) => handleSnapshotError(err, OperationType.GET, memberPath)
       )
     );
   }
@@ -1957,7 +2084,7 @@ export function subscribeShopWorkspace(
             .sort((a, b) => b.requestId.localeCompare(a.requestId));
           callbacks.onRequests?.(list);
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, reqPath)
+        (err) => handleSnapshotError(err, OperationType.LIST, reqPath)
       )
     );
   }

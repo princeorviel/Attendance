@@ -18,6 +18,14 @@ import {
   rotateRecoveryKeyForAccount,
   sealAccountWithNewPasscode,
 } from '../utils/cryptoVault';
+import {
+  FLOATING_INPUT_CLASS,
+  FloatingFieldPill,
+  FloatingHeaderRow,
+  FloatingPopupOverlay,
+  FloatingPrimaryCta,
+  FloatingSecondaryPill,
+} from './FloatingGlassPrimitives';
 
 interface SecurityModalProps {
   isOpen: boolean;
@@ -209,199 +217,187 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
+    <FloatingPopupOverlay
+      onClose={onClose}
+      ariaLabel="End-to-End Encryption Security"
+      maxWidthClass="max-w-[390px]"
     >
+      <FloatingHeaderRow
+        onBack={onClose}
+        title="End-to-End Encryption"
+        subtitle={
+          isEncrypted
+            ? `${account.name} · AES-256-GCM Protected`
+            : `${account.name} · Passcode Lock`
+        }
+      />
+
+      {/* Status Floating Pill Card */}
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="End-to-End Encryption Security"
-        className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
+        className={`w-full rounded-[24px] border bg-white/94 px-4 py-3 text-xs shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl ${
+          isEncrypted ? 'border-emerald-200 text-emerald-950' : 'border-amber-200 text-amber-950'
+        }`}
       >
-        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
-
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            {isEncrypted ? (
-              <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <ShieldAlert className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-            )}
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              End-to-End Encryption
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-          >
-            <X className="h-5 w-5" />
-          </button>
+        <div className="flex items-center gap-1.5 font-bold">
+          {isEncrypted ? (
+            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+          ) : (
+            <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+          )}
+          <span>
+            {isEncrypted
+              ? 'Zero-Knowledge Encrypted'
+              : 'No Passcode Lock Set Yet'}
+          </span>
         </div>
+        <p className="mt-1 leading-relaxed text-slate-600">
+          {isEncrypted
+            ? 'Attendance, salary, transactions, and contact details are protected with AES-256-GCM. Nobody can view or edit without your Passcode or Recovery Key.'
+            : 'Add a Passcode Lock to encrypt your records with AES-256-GCM so nobody else on this device can view or edit your data.'}
+        </p>
+      </div>
 
-        {/* Status Card */}
+      {/* Safety Code */}
+      {isEncrypted && account.e2ee?.fingerprint && (
+        <div className="w-full rounded-[22px] border border-white/90 bg-white/92 px-4 py-2.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+          <div className="text-[10.5px] font-semibold text-slate-500">
+            Safety Number (SHA-256)
+          </div>
+          <div className="mt-1 font-mono text-[11px] leading-relaxed tracking-wider text-slate-800">
+            {account.e2ee.fingerprint}
+          </div>
+        </div>
+      )}
+
+      {/* Newly Generated 64-char Recovery Key Alert */}
+      {generatedRecoveryKey && (
+        <div className="w-full space-y-2 rounded-[24px] border-2 border-[#ff2b7a] bg-white/96 p-3.5 shadow-[0_16px_36px_-12px_rgba(255,43,122,0.28)] backdrop-blur-2xl">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[#ff2b7a]">
+            <KeyRound className="h-4 w-4 shrink-0" />
+            <span>Your 64-Character Recovery Key (Save Now)</span>
+          </div>
+          <p className="text-[11px] text-slate-600">
+            If you forget your passcode, only this key can unlock your encrypted data.
+          </p>
+          <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-2.5 font-mono text-[11px] font-semibold tracking-wide text-slate-900 break-all">
+            {generatedRecoveryKey}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleCopyRecovery}
+              className="touch-manipulation inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full bg-[#ff2b7a] px-3 py-1.5 text-xs font-bold text-white"
+            >
+              {copiedKey ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy Key</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadRecoveryTxt}
+              className="touch-manipulation inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-[#ff2b7a]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Save (.txt)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {feedback && (
         <div
-          className={`mt-3 rounded-2xl border p-3.5 text-xs ${
-            isEncrypted
-              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100'
-              : 'border-amber-200 bg-amber-50/80 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100'
+          className={`w-full rounded-full border px-4 py-2 text-center text-xs font-bold shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl ${
+            feedback.type === 'ok'
+              ? 'border-emerald-200 bg-emerald-50/95 text-emerald-700'
+              : 'border-rose-200 bg-rose-50/95 text-rose-700'
           }`}
         >
-          <div className="font-bold">
-            {isEncrypted
-              ? `${account.name} — AES-256-GCM Encrypted`
-              : `${account.name} does not have a Passcode Lock`}
-          </div>
-          <p className="mt-1 leading-relaxed opacity-90">
-            {isEncrypted
-              ? 'Attendance, salary, transactions, and contact details in this account are protected with zero-knowledge encryption. Nobody can view or edit them without your Passcode or Recovery Key.'
-              : 'Add a Passcode Lock to encrypt your records with AES-256-GCM so nobody else on this device can view or edit your data.'}
-          </p>
+          {feedback.msg}
         </div>
+      )}
 
-        {/* Safety Code / Verification Fingerprint */}
-        {isEncrypted && account.e2ee?.fingerprint && (
-          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-800/60">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              Safety Number (SHA-256)
-            </div>
-            <div className="mt-1.5 font-mono text-xs tracking-wider text-slate-800 leading-relaxed dark:text-slate-200">
-              {account.e2ee.fingerprint}
-            </div>
-          </div>
-        )}
-
-        {/* Newly Generated 64-char Recovery Key Alert */}
-        {generatedRecoveryKey && (
-          <div className="mt-3 rounded-2xl border-2 border-indigo-500 bg-indigo-50 p-3.5 dark:border-indigo-400 dark:bg-indigo-950/50">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900 dark:text-indigo-200">
-              <KeyRound className="h-4 w-4 shrink-0" />
-              <span>Your 64-Character Recovery Key (Save Now)</span>
-            </div>
-            <p className="mt-1 text-[11px] text-indigo-800 dark:text-indigo-300">
-              If you forget your passcode, only this key can unlock your encrypted data. Keep it strictly private.
-            </p>
-            <div className="mt-2 rounded-lg border border-indigo-200 bg-white p-2.5 font-mono text-[11px] font-semibold tracking-wide text-slate-900 break-all dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100">
-              {generatedRecoveryKey}
-            </div>
-            <div className="mt-2.5 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleCopyRecovery}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                {copiedKey ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copy Key</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadRecoveryTxt}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-700 dark:bg-slate-900 dark:text-indigo-300"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Save Key (.txt)</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {feedback && (
-          <p
-            className={`mt-3 text-xs font-semibold ${
-              feedback.type === 'ok'
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-red-600 dark:text-red-400'
-            }`}
-          >
-            {feedback.msg}
-          </p>
-        )}
-
-        {/* Quick Actions when already encrypted */}
-        {isEncrypted && (
-          <div className="mt-3 space-y-2.5">
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
-              <div>
-                <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  Auto-Lock on Tab Switch
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Automatically seals your vault when you leave the app
-                </div>
+      {/* Quick Actions when already encrypted */}
+      {isEncrypted && (
+        <div className="w-full space-y-2">
+          <label className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-2.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900">
+                Auto-Lock on Tab Switch
               </div>
-              <input
-                type="checkbox"
-                checked={autoLock}
-                onChange={(e) => handleToggleAutoLock(e.target.checked)}
-                className="h-4 w-4 accent-indigo-600"
-              />
-            </label>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onLockNow(account.id);
-                }}
-                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                <span>Lock Now</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || !masterKeyBytes}
-                onClick={handleRotateRecovery}
-                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                <span>New Recovery Key</span>
-              </button>
+              <div className="truncate text-[10.5px] text-slate-500">
+                Automatically seals vault when leaving app
+              </div>
             </div>
-          </div>
-        )}
+            <input
+              type="checkbox"
+              checked={autoLock}
+              onChange={(e) => handleToggleAutoLock(e.target.checked)}
+              className="h-4 w-4 shrink-0 accent-[#ff2b7a]"
+            />
+          </label>
 
-        {/* Set / Change Passcode Form */}
-        <form
-          onSubmit={handleEnableOrUpdateEncryption}
-          className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 dark:border-slate-800"
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onLockNow(account.id);
+              }}
+              className="touch-manipulation inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full bg-slate-900 px-3 py-2 text-xs font-bold text-white shadow-[0_12px_26px_-10px_rgba(15,23,42,0.45)] active:scale-95"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>Lock Now</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || !masterKeyBytes}
+              onClick={handleRotateRecovery}
+              className="touch-manipulation inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-3 py-2 text-xs font-bold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl disabled:opacity-50 active:scale-95"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-[#ff2b7a]" />
+              <span>New Recovery Key</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Set / Change Passcode Form */}
+      <form
+        onSubmit={handleEnableOrUpdateEncryption}
+        className="flex w-full flex-col gap-2"
+      >
+        <FloatingFieldPill
+          label={
+            isEncrypted
+              ? 'New Passcode / PIN (min 4 chars)'
+              : 'Set Passcode / PIN (min 4 chars)'
+          }
+          icon={<Lock className="h-4 w-4" />}
         >
-          <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
-            {isEncrypted
-              ? 'Change Passcode (Generates New Encryption Key)'
-              : 'Set Encryption Passcode / PIN'}
-          </div>
-
-          <div className="relative">
+          <div className="flex items-center gap-1">
             <input
               type={showPass ? 'text' : 'password'}
               autoComplete="new-password"
               maxLength={24}
               value={passcode}
               onChange={(e) => setPasscode(e.target.value)}
-              placeholder="New Passcode / PIN (min 4 characters)"
-              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 pr-10 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              placeholder="Enter passcode"
+              className={FLOATING_INPUT_CLASS}
             />
             <button
               type="button"
               onClick={() => setShowPass((v) => !v)}
               aria-label="Show or hide passcode"
-              className="absolute top-1/2 right-2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              className="p-1 text-slate-400 hover:text-slate-700"
             >
               {showPass ? (
                 <EyeOff className="h-4 w-4" />
@@ -410,75 +406,73 @@ export const SecurityModal: React.FC<SecurityModalProps> = ({
               )}
             </button>
           </div>
+        </FloatingFieldPill>
 
+        <FloatingFieldPill
+          label="Confirm Passcode"
+          icon={<ShieldCheck className="h-4 w-4" />}
+          iconBgClass="bg-fuchsia-50 text-[#c026d3]"
+        >
           <input
             type={showPass ? 'text' : 'password'}
             autoComplete="new-password"
             maxLength={24}
             value={confirmPasscode}
             onChange={(e) => setConfirmPasscode(e.target.value)}
-            placeholder="Confirm Passcode"
-            className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            placeholder="Re-enter passcode"
+            className={FLOATING_INPUT_CLASS}
           />
+        </FloatingFieldPill>
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60"
+        <FloatingPrimaryCta
+          type="submit"
+          disabled={busy}
+          label={
+            busy
+              ? 'Encrypting…'
+              : isEncrypted
+                ? 'Update Passcode & Encryption'
+                : 'Enable Encryption Lock'
+          }
+        />
+      </form>
+
+      {/* Disable E2EE Section */}
+      {isEncrypted && showDisableBox && (
+        <form onSubmit={handleDisableEncryption} className="w-full space-y-2">
+          <FloatingFieldPill
+            label="Current Passcode to Remove Lock"
+            icon={<Unlock className="h-4 w-4" />}
+            iconBgClass="bg-rose-50 text-rose-600"
           >
-            <ShieldCheck className="h-4 w-4" />
-            <span>
-              {busy
-                ? 'Encrypting…'
-                : isEncrypted
-                  ? 'Update Passcode & Encryption'
-                  : 'Enable Encryption Lock'}
-            </span>
-          </button>
-        </form>
-
-        {/* Disable E2EE Section */}
-        {isEncrypted && (
-          <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
-            {!showDisableBox ? (
-              <button
-                type="button"
-                onClick={() => setShowDisableBox(true)}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
-              >
-                <Unlock className="h-3.5 w-3.5" />
-                <span>Remove Passcode Lock</span>
-              </button>
-            ) : (
-              <form onSubmit={handleDisableEncryption} className="space-y-2">
-                <input
-                  type="password"
-                  value={disablePasscode}
-                  onChange={(e) => setDisablePasscode(e.target.value)}
-                  placeholder="Enter current Passcode to remove lock"
-                  className="min-h-[40px] w-full rounded-xl border border-red-200 bg-red-50/40 px-3 py-2 text-xs text-slate-900 focus:border-red-500 focus:outline-none dark:border-red-900 dark:bg-red-950/30 dark:text-slate-100"
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowDisableBox(false)}
-                    className="min-h-[38px] flex-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="min-h-[38px] flex-1 rounded-lg bg-red-600 text-xs font-semibold text-white hover:bg-red-700"
-                  >
-                    Remove Lock
-                  </button>
-                </div>
-              </form>
-            )}
+            <input
+              type="password"
+              value={disablePasscode}
+              onChange={(e) => setDisablePasscode(e.target.value)}
+              placeholder="Enter current passcode"
+              className={FLOATING_INPUT_CLASS}
+            />
+          </FloatingFieldPill>
+          <div className="flex items-center justify-center gap-2">
+            <FloatingSecondaryPill onClick={() => setShowDisableBox(false)}>
+              Cancel
+            </FloatingSecondaryPill>
+            <FloatingSecondaryPill type="submit" disabled={busy} danger>
+              Remove Lock
+            </FloatingSecondaryPill>
           </div>
+        </form>
+      )}
+
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {isEncrypted && !showDisableBox && (
+          <FloatingSecondaryPill danger onClick={() => setShowDisableBox(true)}>
+            <Unlock className="h-3.5 w-3.5" />
+            <span>Remove Lock</span>
+          </FloatingSecondaryPill>
         )}
+        <FloatingSecondaryPill onClick={onClose}>Close</FloatingSecondaryPill>
       </div>
-    </div>
+    </FloatingPopupOverlay>
   );
 };

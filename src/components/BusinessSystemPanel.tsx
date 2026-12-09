@@ -2,16 +2,26 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BedDouble,
+  BookOpen,
+  Briefcase,
   Building2,
   Check,
   ChevronDown,
   ChevronUp,
+  Factory,
+  GraduationCap,
+  HardHat,
+  Home,
   IndianRupee,
+  LayoutGrid,
   MapPin,
   Search,
   SlidersHorizontal,
   Sparkles,
+  Store,
   Users,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { BusinessSetupProfile } from '../types';
@@ -22,7 +32,10 @@ import {
   searchIndianStates,
 } from '../utils/businessCompliance';
 import { getDomainConfigById } from '../utils/businessDomain';
-import { OWNER_ROLE_OPTIONS } from './WelcomeSetupModal';
+import {
+  BUSINESS_CATEGORY_GROUPS,
+  BusinessCategoryOption,
+} from '../utils/businessCatalog';
 
 interface BusinessSystemPanelProps {
   profile: BusinessSetupProfile | null;
@@ -30,7 +43,42 @@ interface BusinessSystemPanelProps {
   onToast?: (msg: string) => void;
 }
 
-type ReconfigStep = 'type' | 'staff' | 'salary' | 'location';
+type ReconfigStep = 'type' | 'name' | 'staff' | 'salary' | 'location';
+
+const PANEL_CATEGORY_ICONS: Record<
+  string,
+  React.ComponentType<{ className?: string }>
+> = {
+  shopkeeper: Store,
+  office: Briefcase,
+  company: Building2,
+  factory: Factory,
+  hotel_lodge: BedDouble,
+  restaurant_cafe: UtensilsCrossed,
+  coaching: GraduationCap,
+  tuition: BookOpen,
+  landlord: Home,
+  contractor: HardHat,
+  other: LayoutGrid,
+};
+
+const OTHER_PANEL_OPTION: BusinessCategoryOption = {
+  key: 'other',
+  businessTypeId: 'shopkeeper',
+  label: 'Other',
+  fullLabel: 'Other Business',
+  defaultPlaceSuffix: 'Business',
+  subtypeQuestion: 'आपका कौन सा Business है?',
+  subtypePlaceholder: 'अपने Business का नाम लिखें...',
+  subtypes: [
+    { id: 'clinic', label: 'Clinic / Hospital', sub: 'Doctor & Lab' },
+    { id: 'gym', label: 'Gym / Fitness', sub: 'Health Club' },
+    { id: 'studio', label: 'Studio / Printing', sub: 'Photo & Press' },
+    { id: 'service_center', label: 'Service Center', sub: 'Garage & Repair' },
+    { id: 'event_tent', label: 'Tent / Event', sub: 'Decoration & DJ' },
+    { id: 'ngo_trust', label: 'NGO / Trust', sub: 'Society & Org' },
+  ],
+};
 
 export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
   profile,
@@ -46,7 +94,16 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
     profile?.businessTypeId || 'shopkeeper'
   );
   const [wizTypeLabel, setWizTypeLabel] = useState<string>(
-    profile?.businessTypeLabel || 'Shopkeeper'
+    profile?.businessTypeLabel || 'Shop / Store'
+  );
+  const [wizPickedCategory, setWizPickedCategory] =
+    useState<BusinessCategoryOption | null>(null);
+  const [wizSubType, setWizSubType] = useState<string>(
+    profile?.businessSubType || ''
+  );
+  const [wizCustomSubType, setWizCustomSubType] = useState<string>('');
+  const [wizBusinessName, setWizBusinessName] = useState<string>(
+    profile?.businessDisplayName || ''
   );
   const [wizStaff, setWizStaff] = useState<number>(profile?.maxStaffCount || 9);
   const [wizCustomStaff, setWizCustomStaff] = useState<string>('');
@@ -60,7 +117,11 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
 
   const openWizard = () => {
     setWizTypeId(profile?.businessTypeId || 'shopkeeper');
-    setWizTypeLabel(profile?.businessTypeLabel || 'Shopkeeper');
+    setWizTypeLabel(profile?.businessTypeLabel || 'Shop / Store');
+    setWizPickedCategory(null);
+    setWizSubType(profile?.businessSubType || '');
+    setWizCustomSubType('');
+    setWizBusinessName(profile?.businessDisplayName || '');
     setWizStaff(profile?.maxStaffCount || 9);
     setWizCustomStaff('');
     setWizSalary(profile?.maxStaffSalary || 20000);
@@ -76,6 +137,7 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
     if (!profile) return null;
     return evaluateBusinessCompliance({
       businessTypeId: profile.businessTypeId,
+      businessSubType: profile.businessSubType,
       maxStaffCount: profile.maxStaffCount,
       maxStaffSalary: profile.maxStaffSalary,
       stateCode: profile.stateCode,
@@ -103,24 +165,37 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
     const next = buildBusinessProfileFromWizard({
       businessTypeId: wizTypeId,
       businessTypeLabel: wizTypeLabel,
+      businessSubType: wizSubType.trim() || undefined,
       maxStaffCount: wizStaff,
       maxStaffSalary: wizSalary,
       stateCode: wizStateCode || profile?.stateCode || 'BR',
       district: selectedDistrict,
     });
-    // Preserve custom TA/DA amounts if user already customized them
     const merged: BusinessSetupProfile = {
       ...next,
-      enableTa: profile?.enableTa ?? false,
-      enableDa: profile?.enableDa ?? false,
-      defaultTaAmount: profile?.defaultTaAmount ?? 500,
-      defaultDaPercent: profile?.defaultDaPercent ?? 10,
+      businessDisplayName: wizBusinessName.trim() || undefined,
+      hospitalityVenueType:
+        wizTypeId === 'service'
+          ? wizSubType.trim() || wizTypeLabel
+          : profile?.hospitalityVenueType,
+      contractorWorkType:
+        wizTypeId === 'contractor'
+          ? wizSubType.trim() || profile?.contractorWorkType
+          : profile?.contractorWorkType,
+      landlordPropertyType:
+        wizTypeId === 'landlord'
+          ? wizSubType.trim() || profile?.landlordPropertyType
+          : profile?.landlordPropertyType,
+      coachingExam:
+        wizTypeId === 'coaching'
+          ? wizSubType.trim() || profile?.coachingExam
+          : profile?.coachingExam,
     };
     onUpdateProfile(merged);
     setWizardOpen(false);
     setExpanded(true);
     onToast?.(
-      `${merged.businessTypeLabel} system auto-updated for ${merged.stateName}`
+      `${merged.businessSubType || merged.businessTypeLabel} system auto-updated for ${merged.stateName}`
     );
   };
 
@@ -133,9 +208,21 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
       list.push({ label: `${profile.stateCode} Prof. Tax`, tone: 'indigo' });
     if (profile.enableTds) list.push({ label: 'TDS Auto', tone: 'indigo' });
     if (profile.enableTa)
-      list.push({ label: `TA ₹${profile.defaultTaAmount}`, tone: 'pink' });
+      list.push({
+        label:
+          profile.defaultTaAmount > 0
+            ? `TA ₹${profile.defaultTaAmount}`
+            : 'TA',
+        tone: 'pink',
+      });
     if (profile.enableDa)
-      list.push({ label: `DA ${profile.defaultDaPercent}%`, tone: 'pink' });
+      list.push({
+        label:
+          profile.defaultDaPercent > 0
+            ? `DA ${profile.defaultDaPercent}%`
+            : 'DA',
+        tone: 'pink',
+      });
     return list;
   }, [profile]);
 
@@ -185,7 +272,7 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
                     {profileDomain.wizard.systemTitle}
                   </span>
                   <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    · {profile.businessTypeLabel}
+                    · {profile.businessSubType || profile.businessTypeLabel}
                   </span>
                 </div>
                 <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
@@ -269,9 +356,7 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
           {profileDomain.mode === 'payroll' && expanded && evaluation && (
             <div className="space-y-2.5 border-t border-slate-100 p-3.5 text-xs dark:border-slate-800">
               {(() => {
-                const applied = evaluation.items.filter(
-                  (it) => it.key !== 'tada' && it.applies
-                );
+                const applied = evaluation.items.filter((it) => it.applies);
                 if (applied.length === 0) {
                   return (
                     <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-[11.5px] font-semibold text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
@@ -446,8 +531,11 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (step === 'type') setWizardOpen(false);
-                  else if (step === 'staff') setStep('type');
+                  if (step === 'type') {
+                    if (wizPickedCategory) setWizPickedCategory(null);
+                    else setWizardOpen(false);
+                  } else if (step === 'name') setStep('type');
+                  else if (step === 'staff') setStep('name');
                   else if (step === 'salary') setStep('staff');
                   else if (step === 'location') {
                     if (wizStateCode) setWizStateCode('');
@@ -462,14 +550,18 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
 
               <div className="rounded-full border border-white/85 bg-white/85 px-4 py-1.5 text-xs font-extrabold text-slate-900 shadow-md backdrop-blur-xl">
                 {step === 'type'
-                  ? '1/4 · Business Type'
-                  : step === 'staff'
-                    ? `2/4 · ${wizDomain.wizard.countStepTitle}`
-                    : step === 'salary'
-                      ? `3/4 · ${wizDomain.wizard.amountStepTitle}`
-                      : !wizStateRule
-                        ? '4/4 · Select State'
-                        : `4/4 · ${wizStateRule.name} District`}
+                  ? wizPickedCategory
+                    ? `1/5 · ${wizPickedCategory.label} Type`
+                    : '1/5 · Choose Business'
+                  : step === 'name'
+                    ? '2/5 · Business Name'
+                    : step === 'staff'
+                      ? `3/5 · ${wizDomain.wizard.countStepTitle}`
+                      : step === 'salary'
+                        ? `4/5 · ${wizDomain.wizard.amountStepTitle}`
+                        : !wizStateRule
+                          ? '5/5 · Select State'
+                          : `5/5 · ${wizStateRule.name} District`}
               </div>
 
               <button
@@ -482,32 +574,154 @@ export const BusinessSystemPanel: React.FC<BusinessSystemPanelProps> = ({
               </button>
             </div>
 
-            {step === 'type' && (
-              <div className="flex flex-wrap justify-center gap-2 py-1">
-                {OWNER_ROLE_OPTIONS.map((option) => {
-                  const Icon = option.icon;
-                  const active = wizTypeId === option.id;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => {
-                        setWizTypeId(option.id);
-                        setWizTypeLabel(option.fullLabel);
-                        setStep('staff');
-                      }}
-                      className={`touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[13px] font-bold shadow-md backdrop-blur-xl transition-all active:scale-[0.95] ${
-                        active
-                          ? 'border-pink-400 bg-gradient-to-r from-pink-500 to-rose-500 text-white'
-                          : 'border-white/85 bg-white/90 text-slate-800 hover:bg-white'
-                      }`}
+            {step === 'type' &&
+              (!wizPickedCategory ? (
+                <div className="flex w-full flex-col items-center gap-2.5 py-1">
+                  <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                    किस type का Business है?
+                  </div>
+                  {BUSINESS_CATEGORY_GROUPS.map((group) => (
+                    <div
+                      key={group.id}
+                      className="flex w-full flex-wrap items-center justify-center gap-2"
                     >
-                      <Icon className="h-4 w-4" />
-                      <span>{option.label}</span>
+                      {group.items.map((opt) => {
+                        const Icon = PANEL_CATEGORY_ICONS[opt.key] || LayoutGrid;
+                        const active =
+                          wizTypeId === opt.businessTypeId &&
+                          (wizTypeLabel === opt.fullLabel ||
+                            (opt.key === 'shopkeeper' && wizTypeId === 'shopkeeper'));
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => {
+                              setWizPickedCategory(opt);
+                              setWizTypeId(opt.businessTypeId);
+                              setWizTypeLabel(opt.fullLabel);
+                              setWizCustomSubType('');
+                            }}
+                            className={`touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[13.5px] font-bold transition-all active:scale-[0.95] ${
+                              active
+                                ? 'border-pink-400 bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-[0_10px_24px_-6px_rgba(236,72,153,0.55)]'
+                                : 'border-white/90 bg-white/92 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl hover:bg-white'
+                            }`}
+                          >
+                            <Icon
+                              className={`h-4 w-4 shrink-0 ${
+                                active ? 'text-white' : 'text-slate-700'
+                              }`}
+                            />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                      {group.id === 'property_site' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWizPickedCategory(OTHER_PANEL_OPTION);
+                            setWizTypeId('shopkeeper');
+                            setWizTypeLabel('Other Business');
+                            setWizCustomSubType('');
+                          }}
+                          className="touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border border-white/90 bg-white/92 px-4 text-[13.5px] font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-all hover:bg-white active:scale-[0.95]"
+                        >
+                          <LayoutGrid className="h-4 w-4 shrink-0 text-slate-700" />
+                          <span>Other</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex w-full flex-col items-center gap-2.5 py-0.5">
+                  <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                    {wizPickedCategory.subtypeQuestion}
+                  </div>
+                  <div className="flex max-h-[290px] w-full flex-wrap items-center justify-center gap-2 overflow-y-auto py-1">
+                    {wizPickedCategory.subtypes.map((sub, idx) => {
+                      const active =
+                        wizSubType === sub.label || (!wizSubType && idx === 0);
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => {
+                            setWizSubType(sub.label);
+                            setStep('name');
+                          }}
+                          className={`touch-manipulation inline-flex h-11 items-center gap-1.5 rounded-full border px-4 text-[13px] font-bold transition-all active:scale-[0.95] ${
+                            active
+                              ? 'border-pink-400 bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-[0_10px_24px_-6px_rgba(236,72,153,0.5)]'
+                              : 'border-white/90 bg-white/92 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl hover:bg-white'
+                          }`}
+                        >
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex h-11 w-full items-center gap-1.5 rounded-full border border-white/90 bg-white/90 p-1 pl-3.5 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                    <Sparkles className="h-4 w-4 shrink-0 text-pink-500" />
+                    <input
+                      type="text"
+                      value={wizCustomSubType}
+                      onChange={(e) => setWizCustomSubType(e.target.value)}
+                      placeholder={wizPickedCategory.subtypePlaceholder}
+                      className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!wizCustomSubType.trim()}
+                      onClick={() => {
+                        if (!wizCustomSubType.trim()) return;
+                        setWizSubType(wizCustomSubType.trim());
+                        setStep('name');
+                      }}
+                      className="inline-flex h-9 items-center gap-1 rounded-full bg-slate-900 px-3.5 text-xs font-bold text-white disabled:opacity-35"
+                    >
+                      <span>Next</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </button>
-                  );
-                })}
-              </div>
+                  </div>
+                </div>
+              ))}
+
+            {step === 'name' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setStep('staff');
+                }}
+                className="flex w-full flex-col items-center gap-2.5 py-1"
+              >
+                <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                  अपने {wizPickedCategory?.label || 'Business'} का नाम लिखें
+                </div>
+                <div className="flex h-12 w-full items-center gap-2 rounded-full border border-white/95 bg-white/95 p-1.5 pl-4 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                  <Store className="h-4 w-4 shrink-0 text-pink-500" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={wizBusinessName}
+                    onChange={(e) => setWizBusinessName(e.target.value)}
+                    placeholder={
+                      wizSubType
+                        ? `जैसे: My ${wizSubType}`
+                        : 'जैसे: Sharma Garments / Royal Hotel'
+                    }
+                    className="min-w-0 flex-1 bg-transparent text-sm font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-3.5 text-xs font-bold text-white shadow-sm"
+                  >
+                    <span>Next</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </form>
             )}
 
             {step === 'staff' && (

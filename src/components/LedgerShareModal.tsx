@@ -24,6 +24,11 @@ import {
   makeYearMonthKey,
 } from '../utils/hazri';
 import { generateLedgerPdfBlob } from '../utils/pdfLedger';
+import {
+  FloatingHeaderRow,
+  FloatingPopupOverlay,
+  FloatingSecondaryPill,
+} from './FloatingGlassPrimitives';
 
 export interface InAppShareRecipient {
   staffId: string;
@@ -304,61 +309,46 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
     : [];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
+    <FloatingPopupOverlay
+      onClose={onClose}
+      ariaLabel="Account Ledger Document"
+      maxWidthClass="max-w-lg"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-slate-200 bg-white p-5 pb-safe shadow-2xl sm:rounded-2xl dark:border-slate-800 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 sm:hidden dark:bg-slate-700" />
+      <FloatingHeaderRow
+        onBack={onClose}
+        title="Account Ledger Document"
+        subtitle={account.name}
+      />
 
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-            Account Ledger Document
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+      {/* Floating Pink/White Scope Selector Pill */}
+      <div className="grid w-full grid-cols-2 rounded-full border border-white/85 bg-white/88 p-1 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+        <button
+          type="button"
+          onClick={() => setScope('month')}
+          className={`touch-manipulation min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition-all ${
+            scope === 'month'
+              ? 'bg-[#ff2b7a] text-white shadow-[0_8px_20px_-6px_rgba(255,43,122,0.6)]'
+              : 'text-slate-700 hover:text-slate-900'
+          }`}
+        >
+          This Month
+        </button>
+        <button
+          type="button"
+          onClick={() => setScope('all')}
+          className={`touch-manipulation min-h-[38px] rounded-full px-3 py-1.5 text-xs font-bold transition-all ${
+            scope === 'all'
+              ? 'bg-[#ff2b7a] text-white shadow-[0_8px_20px_-6px_rgba(255,43,122,0.6)]'
+              : 'text-slate-700 hover:text-slate-900'
+          }`}
+        >
+          Full Account Ledger
+        </button>
+      </div>
 
-        {/* Scope Selector */}
-        <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-          <button
-            type="button"
-            onClick={() => setScope('month')}
-            className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              scope === 'month'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-            }`}
-          >
-            This Month
-          </button>
-          <button
-            type="button"
-            onClick={() => setScope('all')}
-            className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              scope === 'all'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-            }`}
-          >
-            Full Account Ledger
-          </button>
-        </div>
-
-        {/* Styled A4-like Document Preview */}
-        <div className="mt-3 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-inner dark:border-slate-700">
-          <div className="border-t-4 border-indigo-600 pt-2.5">
+      {/* Styled A4-like Document Preview inside Frosted Card */}
+      <div className="max-h-72 w-full overflow-y-auto rounded-[24px] border border-white/90 bg-white/96 p-4 text-slate-900 shadow-[0_16px_38px_-14px_rgba(15,23,42,0.26)] backdrop-blur-2xl">
+        <div className="border-t-4 border-[#ff2b7a] pt-2.5">
             <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2.5">
               <div>
                 <div className="text-sm font-bold text-slate-900">
@@ -585,10 +575,10 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
 
         {/* Direct In-App Staff Send */}
         {inAppShareContext && (
-          <div className="mt-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-900 dark:bg-indigo-950/40">
+          <div className="w-full rounded-[24px] border border-white/90 bg-white/94 p-3.5 shadow-[0_14px_32px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900 dark:text-indigo-200">
-                <Send className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                <Send className="h-3.5 w-3.5 text-[#ff2b7a]" />
                 <span>Send to Staff In-App</span>
               </div>
               {inAppShareContext.isCloudActive && (
@@ -598,7 +588,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                     onClose();
                     inAppShareContext.onOpenShopTeam();
                   }}
-                  className="text-[11px] font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+                  className="text-[11px] font-bold text-[#ff2b7a] hover:underline"
                 >
                   Open Inbox →
                 </button>
@@ -611,7 +601,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                   <select
                     value={selectedStaffId}
                     onChange={(e) => setSelectedStaffId(e.target.value)}
-                    className="min-h-[40px] flex-1 rounded-xl border border-indigo-200 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-indigo-800 dark:bg-slate-900 dark:text-white"
+                    className="min-h-[40px] flex-1 rounded-full border border-slate-200 bg-slate-50 px-3.5 text-xs font-bold text-slate-900 focus:border-[#ff2b7a] focus:outline-none"
                   >
                     {recipients.map((r) => (
                       <option key={r.staffId} value={r.staffId}>
@@ -640,9 +630,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                           title,
                           statementText
                         );
-                        showTempStatus(
-                          `✓ Sent to ${target.name} in-app`
-                        );
+                        showTempStatus(`✓ Sent to ${target.name} in-app`);
                       } catch (err) {
                         showTempStatus(
                           (err as Error)?.message || 'Failed to send in-app'
@@ -651,7 +639,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                         setInAppSending(false);
                       }
                     }}
-                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60"
+                    className="touch-manipulation inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#ff2b7a] px-4 text-xs font-bold text-white shadow-[0_8px_18px_-6px_rgba(255,43,122,0.55)] disabled:opacity-60"
                   >
                     <Send className="h-3.5 w-3.5" />
                     <span>{inAppSending ? 'Sending…' : 'Send In-App'}</span>
@@ -659,8 +647,8 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                 </div>
               ) : (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                    Add staff Gmail or connect them via Shop Code to send statements directly in-app.
+                  <p className="text-[11px] text-slate-600">
+                    Connect staff via Shop Code to send statements directly in-app.
                   </p>
                   <button
                     type="button"
@@ -668,7 +656,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                       onClose();
                       inAppShareContext.onOpenShopTeam();
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#ff2b7a] px-3.5 py-1.5 text-xs font-bold text-white"
                   >
                     <Store className="h-3.5 w-3.5" />
                     <span>Open Shop Team</span>
@@ -677,7 +665,7 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
               )
             ) : (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                <p className="text-[11px] text-slate-600">
                   Enable Shop Team to send payroll statements directly to staff inside the app.
                 </p>
                 <button
@@ -686,43 +674,43 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
                     onClose();
                     inAppShareContext.onOpenShopTeam();
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#ff2b7a] px-3.5 py-1.5 text-xs font-bold text-white"
                 >
                   <Store className="h-3.5 w-3.5" />
-                  <span>Set Up Shop Team</span>
+                  <span>Set Up Team</span>
                 </button>
               </div>
             )}
           </div>
         )}
 
-        {/* Primary Share CTA (Shares PDF Document + Text Together) */}
+        {/* Primary Floating Gradient Share CTA */}
         <button
           type="button"
           disabled={busy}
           onClick={handleShareDocument}
-          className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+          className="touch-manipulation flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[14px] font-bold text-white shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)] transition-transform active:scale-[0.98] disabled:opacity-60"
         >
           <Share2 className="h-4 w-4" />
-          <span>Share / Download Document (PDF + Summary)</span>
+          <span>Share / Download Document (PDF)</span>
         </button>
 
-        {/* Secondary Document Export Actions */}
-        <div className="mt-2.5 grid grid-cols-4 gap-2 pb-1">
+        {/* Secondary Floating Export Pills */}
+        <div className="grid w-full grid-cols-4 gap-2">
           <button
             type="button"
             disabled={busy}
             onClick={handleDownloadPdf}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-white/90 bg-white/92 px-2 py-2 text-xs font-bold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl active:scale-95"
           >
-            <FileText className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+            <FileText className="h-3.5 w-3.5 text-rose-600" />
             <span>PDF</span>
           </button>
 
           <button
             type="button"
             onClick={handlePrintDocument}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-white/90 bg-white/92 px-2 py-2 text-xs font-bold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl active:scale-95"
           >
             <Printer className="h-3.5 w-3.5" />
             <span>Print</span>
@@ -731,16 +719,16 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
           <button
             type="button"
             onClick={handleDownloadCsv}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-white/90 bg-white/92 px-2 py-2 text-xs font-bold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl active:scale-95"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
             <span>CSV</span>
           </button>
 
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="touch-manipulation inline-flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-white/90 bg-white/92 px-2 py-2 text-xs font-bold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl active:scale-95"
           >
             {copied ? (
               <>
@@ -755,7 +743,8 @@ export const LedgerShareModal: React.FC<LedgerShareModalProps> = ({
             )}
           </button>
         </div>
-      </div>
-    </div>
+
+        <FloatingSecondaryPill onClick={onClose}>Close</FloatingSecondaryPill>
+    </FloatingPopupOverlay>
   );
 };

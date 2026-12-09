@@ -99,8 +99,16 @@ export interface Account {
   linkedUid?: string;
   linkedEmail?: string;
   roleLabel?: ShopRole;
+  /** Job title / designation (e.g. Salesman, Computer Operator, Cashier, Helper) */
+  post?: string;
   shopId?: string;
   phoneVerified?: boolean;
+  /** Per-staff Travel Allowance override (applies only to this staff member) */
+  taEnabled?: boolean;
+  taAmount?: number;
+  /** Per-staff Dearness Allowance override (applies only to this staff member) */
+  daEnabled?: boolean;
+  daPercent?: number;
 }
 
 export type BusinessStaffRangeId = '1_9' | '10_19' | '20_49' | '50_plus';
@@ -132,6 +140,15 @@ export interface BusinessSetupProfile {
   enableDa: boolean;
   defaultTaAmount: number; // Fixed monthly ₹ TA when enabled
   defaultDaPercent: number; // % of monthly salary when enabled (or fixed via defaultDaAmount)
+  // Domain-specific setup selections (Coaching, Landlord, Hotel/Restaurant, Contractor)
+  coachingExam?: string; // e.g. "PSC / UPSC", "Railway / SSC"
+  coachingBatches?: string[]; // e.g. ["Morning PSC (7-9 AM)", "Railway Target (4-6 PM)"]
+  coachingFeePlan?: 'one_time' | 'emi' | 'monthly';
+  landlordPropertyType?: string; // e.g. "PG / Hostel", "Flats / Rooms", "Market Shops"
+  businessSubType?: string; // e.g. "कपड़े / Garments", "CA / Tax Office", "Family Restaurant"
+  hospitalityVenueType?: string; // e.g. "Restaurant / Cafe", "Hotel / Lodge"
+  contractorWorkType?: string; // e.g. "Civil / Building", "Interior / Electrical"
+  businessDisplayName?: string;
   updatedAt: number;
 }
 
@@ -202,6 +219,7 @@ export interface StaffDirectoryCard {
   photo?: string;
   emo?: string;
   roleLabel: ShopRole;
+  post?: string;
   followersCount: number;
   stories: Story[];
 }

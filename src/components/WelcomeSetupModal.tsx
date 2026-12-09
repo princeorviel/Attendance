@@ -11,6 +11,8 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  BedDouble,
+  BookOpen,
   Briefcase,
   Building2,
   Check,
@@ -32,6 +34,7 @@ import {
   Truck,
   UserCheck,
   Users,
+  UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
@@ -52,9 +55,14 @@ import {
   searchIndianStates,
 } from '../utils/businessCompliance';
 import { getDomainConfigById } from '../utils/businessDomain';
+import { COACHING_EXAM_PRESETS } from '../utils/workspaceStore';
+import {
+  BUSINESS_CATEGORY_GROUPS,
+  BusinessCategoryOption,
+} from '../utils/businessCatalog';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
-type OwnerWizardStep = 'type' | 'staff' | 'salary' | 'location' | 'summary';
+type OwnerWizardStep = 'type' | 'name' | 'staff' | 'salary' | 'location' | 'summary';
 
 interface RoleOption {
   id: string;
@@ -65,15 +73,47 @@ interface RoleOption {
 }
 
 export const OWNER_ROLE_OPTIONS: RoleOption[] = [
-  { id: 'shopkeeper', label: 'Shopkeeper', fullLabel: 'Shopkeeper', defaultPlaceSuffix: 'Shop', icon: Store },
-  { id: 'company', label: 'Company', fullLabel: 'Company', defaultPlaceSuffix: 'Office', icon: Building2 },
-  { id: 'coaching', label: 'Coaching', fullLabel: 'Coaching', defaultPlaceSuffix: 'Institute', icon: GraduationCap },
-  { id: 'landlord', label: 'Landlord', fullLabel: 'Landlord', defaultPlaceSuffix: 'Property', icon: Home },
-  { id: 'contractor', label: 'Contractor', fullLabel: 'Contractor', defaultPlaceSuffix: 'Site', icon: HardHat },
-  { id: 'factory', label: 'Factory', fullLabel: 'Factory', defaultPlaceSuffix: 'Workshop', icon: Factory },
-  { id: 'service', label: 'Hotel', fullLabel: 'Hotel / Clinic', defaultPlaceSuffix: 'Center', icon: Briefcase },
-  { id: 'other_owner', label: 'Other', fullLabel: 'Other', defaultPlaceSuffix: 'Business', icon: LayoutGrid },
+  { id: 'shopkeeper', label: 'Shop', fullLabel: 'Shop / Store', defaultPlaceSuffix: 'Shop', icon: Store },
+  { id: 'office', label: 'Office', fullLabel: 'Office / Agency', defaultPlaceSuffix: 'Office', icon: Briefcase },
+  { id: 'company', label: 'Company', fullLabel: 'Company / Firm', defaultPlaceSuffix: 'Company', icon: Building2 },
+  { id: 'factory', label: 'Factory', fullLabel: 'Factory / Workshop', defaultPlaceSuffix: 'Factory', icon: Factory },
+  { id: 'service', label: 'Hotel / Restro / Lodge', fullLabel: 'Hotel & Restaurant', defaultPlaceSuffix: 'Hotel', icon: Briefcase },
+  { id: 'coaching', label: 'Coaching / Tuition', fullLabel: 'Coaching & Tuition', defaultPlaceSuffix: 'Institute', icon: GraduationCap },
+  { id: 'landlord', label: 'Landlord', fullLabel: 'Landlord / Property', defaultPlaceSuffix: 'Property', icon: Home },
+  { id: 'contractor', label: 'Contractor', fullLabel: 'Contractor / Site', defaultPlaceSuffix: 'Site', icon: HardHat },
 ];
+
+const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  shopkeeper: Store,
+  office: Briefcase,
+  company: Building2,
+  factory: Factory,
+  hotel_lodge: BedDouble,
+  restaurant_cafe: UtensilsCrossed,
+  coaching: GraduationCap,
+  tuition: BookOpen,
+  landlord: Home,
+  contractor: HardHat,
+  other: LayoutGrid,
+};
+
+const OTHER_BUSINESS_OPTION: BusinessCategoryOption = {
+  key: 'other',
+  businessTypeId: 'shopkeeper',
+  label: 'Other',
+  fullLabel: 'Other Business',
+  defaultPlaceSuffix: 'Business',
+  subtypeQuestion: 'आपका कौन सा Business है?',
+  subtypePlaceholder: 'अपने Business का नाम लिखें...',
+  subtypes: [
+    { id: 'clinic', label: 'Clinic / Hospital', sub: 'Doctor & Lab' },
+    { id: 'gym', label: 'Gym / Fitness', sub: 'Health Club' },
+    { id: 'studio', label: 'Studio / Printing', sub: 'Photo & Press' },
+    { id: 'service_center', label: 'Service Center', sub: 'Garage & Repair' },
+    { id: 'event_tent', label: 'Tent / Event', sub: 'Decoration & DJ' },
+    { id: 'ngo_trust', label: 'NGO / Trust', sub: 'Society & Org' },
+  ],
+};
 
 const STAFF_ROLE_OPTIONS: RoleOption[] = [
   { id: 'shop_staff', label: 'Shop Staff', fullLabel: 'Shop Staff', defaultPlaceSuffix: 'Shop Staff', icon: UserCheck },
@@ -99,6 +139,8 @@ export interface OnboardingGooglePayload {
 
 interface WelcomeSetupModalProps {
   isOpen: boolean;
+  startAtBusinessType?: boolean;
+  onCloseIfSwitcher?: () => void;
   onComplete: (payload: {
     userType: UserAccountType;
     roleSubType?: string;
@@ -109,6 +151,8 @@ interface WelcomeSetupModalProps {
     defaultSalaryRule: SalaryRule;
     businessProfile?: BusinessSetupProfile;
   }) => void;
+  onBeforeGoogleAuth?: () => void;
+  onGoogleAuthCancelled?: () => void;
   onGoogleAuthComplete: (payload: OnboardingGooglePayload) => Promise<void>;
 }
 
@@ -192,15 +236,98 @@ const GoogleGIcon: React.FC = () => (
 
 const OWNER_STEPS: OwnerWizardStep[] = [
   'type',
+  'name',
   'staff',
   'salary',
   'location',
   'summary',
 ];
 
+function getBusinessNamePrompt(
+  businessTypeId: string,
+  categoryKey: string | undefined,
+  subType: string
+): { question: string; placeholder: string } {
+  if (categoryKey === 'other') {
+    return {
+      question: 'अपने Business का नाम लिखें',
+      placeholder: subType ? `जैसे: My ${subType}` : 'जैसे: Balaji Enterprises',
+    };
+  }
+  switch (businessTypeId) {
+    case 'shopkeeper':
+      return {
+        question: 'आपकी Shop का नाम क्या है?',
+        placeholder: subType.includes('बर्तन')
+          ? 'जैसे: Laxmi Bartan Bhandar'
+          : subType.includes('किराना')
+            ? 'जैसे: Gupta Kirana Store'
+            : subType.includes('मेडिकल')
+              ? 'जैसे: Apollo Medical Store'
+              : 'जैसे: Sharma Garments / Fashion Point',
+      };
+    case 'office':
+      return {
+        question: 'आपके Office का नाम क्या है?',
+        placeholder: 'जैसे: Verma & Co. CA Office',
+      };
+    case 'company':
+      return {
+        question: 'आपकी Company का नाम क्या है?',
+        placeholder: 'जैसे: Apex Solutions Pvt Ltd',
+      };
+    case 'factory':
+      return {
+        question: 'आपकी Factory का नाम क्या है?',
+        placeholder: 'जैसे: Shakti Agro / Textile Mills',
+      };
+    case 'service':
+      return {
+        question:
+          categoryKey === 'hotel_lodge'
+            ? 'आपके Hotel / Lodge का नाम क्या है?'
+            : 'आपके Restaurant / Cafe का नाम क्या है?',
+        placeholder:
+          categoryKey === 'hotel_lodge'
+            ? 'जैसे: Hotel Royal Palace'
+            : 'जैसे: Spice Garden Restaurant',
+      };
+    case 'coaching':
+      return {
+        question:
+          categoryKey === 'tuition'
+            ? 'आपकी Tuition / Classes का नाम क्या है?'
+            : 'आपकी Coaching का नाम क्या है?',
+        placeholder:
+          categoryKey === 'tuition'
+            ? 'जैसे: Bright Future Classes'
+            : 'जैसे: Sankalp PSC Academy',
+      };
+    case 'landlord':
+      return {
+        question: 'आपकी Property / Building का नाम क्या है?',
+        placeholder: 'जैसे: Shanti Niwas / Om PG Hostel',
+      };
+    case 'contractor':
+      return {
+        question: 'आपकी Firm / Contractor का नाम क्या है?',
+        placeholder: 'जैसे: Mishra Construction Works',
+      };
+    default:
+      return {
+        question: 'अपने Business का नाम लिखें',
+        placeholder: 'जैसे: My Business Name',
+      };
+  }
+}
+
 export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   isOpen,
+  startAtBusinessType = false,
+  onCloseIfSwitcher,
   onComplete,
+  onBeforeGoogleAuth,
+  onGoogleAuthCancelled,
   onGoogleAuthComplete,
 }) => {
   const [selectedCategory, setSelectedCategory] =
@@ -220,6 +347,23 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   const [district, setDistrict] = useState<string>('');
   const [customDistrictInput, setCustomDistrictInput] = useState<string>('');
 
+  // Domain-specific setup states (Grouped Categories + Sub-type drill-down + Business Name)
+  const [pickedCategory, setPickedCategory] =
+    useState<BusinessCategoryOption | null>(null);
+  const [selectedSubType, setSelectedSubType] = useState<string>('');
+  const [customSubTypeInput, setCustomSubTypeInput] = useState<string>('');
+  const [businessNameInput, setBusinessNameInput] = useState<string>('');
+  const [coachingExam, setCoachingExam] = useState<string>('PSC / UPSC');
+  const [coachingBatches, setCoachingBatches] = useState<string[]>([
+    'PSC Foundation Batch',
+    'PSC Prelims Target',
+  ]);
+  const [customBatchInput, setCustomBatchInput] = useState<string>('');
+  const [coachingFeePlan, setCoachingFeePlan] = useState<'one_time' | 'emi' | 'monthly'>('emi');
+  const [landlordPropertyType, setLandlordPropertyType] = useState<string>('Rooms / House');
+  const [hospitalityVenueType, setHospitalityVenueType] = useState<string>('Restaurant / Cafe');
+  const [contractorWorkType, setContractorWorkType] = useState<string>('Civil / Building Work');
+
   // Optional Mobile / Password form
   const [showPasswordView, setShowPasswordView] = useState(false);
   const [mode, setMode] = useState<AuthMode>('login');
@@ -234,19 +378,24 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setSelectedCategory(null);
+      setSelectedCategory(startAtBusinessType ? 'shopkeeper' : null);
       setOwnerStep('type');
+      setPickedCategory(null);
+      setSelectedSubType('');
+      setCustomSubTypeInput('');
+      setBusinessNameInput('');
       setCustomStaffInput('');
       setCustomSalaryInput('');
       setStateCode('');
       setStateSearch('');
       setDistrict('');
       setCustomDistrictInput('');
+      setCustomBatchInput('');
       setShowPasswordView(false);
       setErrorMsg('');
       setInfoMsg('');
     }
-  }, [isOpen]);
+  }, [isOpen, startAtBusinessType]);
 
   const activeStateRule = useMemo(
     () => (stateCode ? getStateRule(stateCode) : null),
@@ -262,11 +411,12 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
     () =>
       evaluateBusinessCompliance({
         businessTypeId: selectedRole.id,
+        businessSubType: selectedSubType,
         maxStaffCount,
         maxStaffSalary,
         stateCode: stateCode || 'BR',
       }),
-    [selectedRole.id, maxStaffCount, maxStaffSalary, stateCode]
+    [selectedRole.id, selectedSubType, maxStaffCount, maxStaffSalary, stateCode]
   );
 
   const activeDomain = useMemo(
@@ -280,11 +430,80 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   const isOwner = selectedCategory === 'shopkeeper';
   const ownerStepIndex = OWNER_STEPS.indexOf(ownerStep);
 
+  const handleChooseCategoryOption = (cat: BusinessCategoryOption) => {
+    const icon = CATEGORY_ICON_MAP[cat.key] || LayoutGrid;
+    setPickedCategory(cat);
+    setSelectedRole({
+      id: cat.businessTypeId,
+      label: cat.label,
+      fullLabel: cat.fullLabel,
+      defaultPlaceSuffix: cat.defaultPlaceSuffix,
+      icon,
+    });
+    setSelectedSubType('');
+    setCustomSubTypeInput('');
+    setErrorMsg('');
+  };
+
+  const handleChooseSubType = (subLabel: string, subId?: string) => {
+    const cleanSub = subLabel.trim();
+    if (!cleanSub) return;
+    setSelectedSubType(cleanSub);
+    setCustomSubTypeInput('');
+
+    const bType = pickedCategory?.businessTypeId || selectedRole.id;
+    if (bType === 'coaching') {
+      setCoachingExam(cleanSub);
+      const matchedPreset = COACHING_EXAM_PRESETS.find(
+        (p) => p.id === subId || p.label.toLowerCase() === cleanSub.toLowerCase()
+      );
+      if (matchedPreset) {
+        setCoachingBatches(matchedPreset.suggestedBatches.map((b) => b.name));
+        setMaxStaffSalary(matchedPreset.suggestedBatches[0]?.defaultFee || 12000);
+        setCoachingFeePlan(
+          matchedPreset.id === 'board_school' || pickedCategory?.key === 'tuition'
+            ? 'monthly'
+            : 'emi'
+        );
+      } else {
+        setCoachingBatches([`${cleanSub} Morning Batch`, `${cleanSub} Evening Batch`]);
+        if (pickedCategory?.key === 'tuition') {
+          setCoachingFeePlan('monthly');
+          setMaxStaffSalary(1500);
+        } else {
+          setCoachingFeePlan('emi');
+          setMaxStaffSalary(12000);
+        }
+      }
+      setOwnerStep('name');
+      return;
+    }
+
+    if (bType === 'landlord') {
+      setLandlordPropertyType(cleanSub);
+    } else if (bType === 'service') {
+      setHospitalityVenueType(cleanSub);
+    } else if (bType === 'contractor') {
+      setContractorWorkType(cleanSub);
+    }
+    setOwnerStep('name');
+  };
+
+  const handleConfirmBusinessName = () => {
+    setErrorMsg('');
+    if (selectedRole.id === 'coaching') {
+      setOwnerStep('salary');
+    } else {
+      setOwnerStep('staff');
+    }
+  };
+
   const buildActiveBusinessProfile = (): BusinessSetupProfile | undefined => {
     if (!isOwner) return undefined;
-    return buildBusinessProfileFromWizard({
+    const base = buildBusinessProfileFromWizard({
       businessTypeId: selectedRole.id,
       businessTypeLabel: selectedRole.fullLabel,
+      businessSubType: selectedSubType || undefined,
       maxStaffCount,
       maxStaffSalary,
       stateCode: stateCode || 'BR',
@@ -294,6 +513,36 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
         activeStateRule?.districts[0] ||
         '',
     });
+    const trimmedBizName = businessNameInput.trim();
+    return {
+      ...base,
+      businessDisplayName: trimmedBizName || undefined,
+      businessSubType: selectedSubType || base.businessSubType,
+      coachingExam:
+        selectedRole.id === 'coaching'
+          ? selectedSubType || coachingExam
+          : undefined,
+      coachingBatches:
+        selectedRole.id === 'coaching'
+          ? coachingBatches.length > 0
+            ? coachingBatches
+            : [`${selectedSubType || coachingExam} Batch 1`]
+          : undefined,
+      coachingFeePlan:
+        selectedRole.id === 'coaching' ? coachingFeePlan : undefined,
+      landlordPropertyType:
+        selectedRole.id === 'landlord'
+          ? selectedSubType || landlordPropertyType
+          : undefined,
+      hospitalityVenueType:
+        selectedRole.id === 'service'
+          ? selectedSubType || hospitalityVenueType
+          : undefined,
+      contractorWorkType:
+        selectedRole.id === 'contractor'
+          ? selectedSubType || contractorWorkType
+          : undefined,
+    };
   };
 
   const handleSelectCategory = (cat: UserAccountType) => {
@@ -303,6 +552,9 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
     );
     if (cat === 'shopkeeper') {
       setOwnerStep('type');
+      setPickedCategory(null);
+      setSelectedSubType('');
+      setBusinessNameInput('');
     }
     setShowPasswordView(false);
     setErrorMsg('');
@@ -312,11 +564,25 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   const handleOwnerBack = () => {
     setErrorMsg('');
     if (ownerStep === 'type') {
-      setSelectedCategory(null);
-    } else if (ownerStep === 'staff') {
+      if (pickedCategory) {
+        setPickedCategory(null);
+        setSelectedSubType('');
+        setCustomSubTypeInput('');
+      } else if (startAtBusinessType && onCloseIfSwitcher) {
+        onCloseIfSwitcher();
+      } else {
+        setSelectedCategory(null);
+      }
+    } else if (ownerStep === 'name') {
       setOwnerStep('type');
+    } else if (ownerStep === 'staff') {
+      setOwnerStep('name');
     } else if (ownerStep === 'salary') {
-      setOwnerStep('staff');
+      if (selectedRole.id === 'coaching') {
+        setOwnerStep('name');
+      } else {
+        setOwnerStep('staff');
+      }
     } else if (ownerStep === 'location') {
       if (stateCode) {
         setStateCode('');
@@ -331,13 +597,18 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
 
   const handleQuickStartBusiness = () => {
     const profile = buildActiveBusinessProfile();
-    const placeName = district
-      ? `${selectedRole.label} · ${district}`
-      : `My ${selectedRole.defaultPlaceSuffix}`;
+    const typedName = businessNameInput.trim();
+    const placeName =
+      typedName ||
+      (selectedSubType
+        ? `${selectedSubType}${district ? ` · ${district}` : ''}`
+        : district
+          ? `${selectedRole.label} · ${district}`
+          : `My ${selectedRole.defaultPlaceSuffix}`);
     onComplete({
       userType: 'shopkeeper',
-      roleSubType: selectedRole.fullLabel,
-      name: `${selectedRole.label} Owner`,
+      roleSubType: selectedSubType || selectedRole.fullLabel,
+      name: typedName || `${selectedRole.label} Owner`,
       salary: 0,
       workplace: placeName,
       phone: '',
@@ -355,21 +626,27 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
     setBusyAction('google');
 
     try {
+      onBeforeGoogleAuth?.();
       const cred = await signInWithPopup(auth, googleProvider);
       const businessProfile =
         targetCategory === 'shopkeeper' ? buildActiveBusinessProfile() : undefined;
       await onGoogleAuthComplete({
         user: cred.user,
         category: targetCategory,
-        roleSubType: targetCategory === 'auto' ? '' : selectedRole.fullLabel,
+        roleSubType:
+          targetCategory === 'auto'
+            ? ''
+            : selectedSubType || selectedRole.fullLabel,
         defaultPlaceSuffix:
           targetCategory === 'auto' ? 'Shop' : selectedRole.defaultPlaceSuffix,
-        businessName: '',
+        businessName:
+          targetCategory === 'shopkeeper' ? businessNameInput.trim() : '',
         phone: '',
         joinCode: '',
         businessProfile,
       });
     } catch (err) {
+      onGoogleAuthCancelled?.();
       setErrorMsg(mapFirebaseAuthError(err));
     } finally {
       setBusyAction(null);
@@ -430,10 +707,11 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
           (resolved.isMobile ? '' : resolved.authEmail.split('@')[0]);
         onComplete({
           userType: activeCat,
-          roleSubType: selectedRole.fullLabel,
+          roleSubType: selectedSubType || selectedRole.fullLabel,
           name: displayName,
           salary: 0,
-          workplace: '',
+          workplace:
+            activeCat === 'shopkeeper' ? businessNameInput.trim() : '',
           phone: resolved.phone,
           defaultSalaryRule: DEFAULT_26_SALARY_RULE,
           businessProfile,
@@ -453,10 +731,11 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
         }
         onComplete({
           userType: activeCat,
-          roleSubType: selectedRole.fullLabel,
+          roleSubType: selectedSubType || selectedRole.fullLabel,
           name: trimmedName,
           salary: 0,
-          workplace: '',
+          workplace:
+            activeCat === 'shopkeeper' ? businessNameInput.trim() : '',
           phone: resolved.phone,
           defaultSalaryRule: DEFAULT_26_SALARY_RULE,
           businessProfile,
@@ -753,46 +1032,181 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 ))}
               </div>
 
-              {/* STEP 1: BUSINESS TYPE */}
+              {/* STEP 1: FLOATING ZERO-BOX GROUPED PILLS -> SUB-TYPE PILL CLOUD */}
               {ownerStep === 'type' && (
                 <div className="flex w-full flex-col items-center gap-3">
-                  <div className="rounded-full border border-white/85 bg-white/80 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-sm backdrop-blur-xl">
-                    किस type का Business है?
-                  </div>
+                  {!pickedCategory ? (
+                    <>
+                      <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                        किस type का Business है?
+                      </div>
 
-                  <div className="flex flex-wrap justify-center gap-2 py-0.5">
-                    {OWNER_ROLE_OPTIONS.map((option) => {
-                      const Icon = option.icon;
-                      const active = selectedRole.id === option.id;
-                      return (
+                      <div className="flex w-full flex-col items-center gap-2.5 py-0.5">
+                        {BUSINESS_CATEGORY_GROUPS.map((group) => (
+                          <div
+                            key={group.id}
+                            className="flex w-full flex-wrap items-center justify-center gap-2"
+                          >
+                            {group.items.map((item) => {
+                              const Icon = CATEGORY_ICON_MAP[item.key] || LayoutGrid;
+                              const isHighlighted =
+                                selectedRole.id === item.businessTypeId &&
+                                selectedRole.label === item.label;
+                              return (
+                                <button
+                                  key={item.key}
+                                  type="button"
+                                  onClick={() => handleChooseCategoryOption(item)}
+                                  className={`touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[13.5px] font-bold transition-all active:scale-[0.95] ${
+                                    isHighlighted
+                                      ? 'border-pink-400 bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-[0_10px_24px_-6px_rgba(236,72,153,0.55)]'
+                                      : 'border-white/90 bg-white/92 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl hover:bg-white'
+                                  }`}
+                                >
+                                  <Icon
+                                    className={`h-4 w-4 shrink-0 ${
+                                      isHighlighted ? 'text-white' : 'text-slate-700'
+                                    }`}
+                                  />
+                                  <span>{item.label}</span>
+                                </button>
+                              );
+                            })}
+                            {group.id === 'property_site' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleChooseCategoryOption(OTHER_BUSINESS_OPTION)
+                                }
+                                className="touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border border-white/90 bg-white/92 px-4 text-[13.5px] font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-all hover:bg-white active:scale-[0.95]"
+                              >
+                                <LayoutGrid className="h-4 w-4 shrink-0 text-slate-700" />
+                                <span>Other</span>
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                        {pickedCategory.subtypeQuestion}
+                      </div>
+
+                      <div className="flex max-h-[300px] w-full flex-wrap items-center justify-center gap-2 overflow-y-auto py-1">
+                        {pickedCategory.subtypes.map((sub, idx) => {
+                          const isPicked =
+                            selectedSubType === sub.label ||
+                            (!selectedSubType && idx === 0);
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => handleChooseSubType(sub.label, sub.id)}
+                              className={`touch-manipulation inline-flex h-11 items-center gap-1.5 rounded-full border px-4 text-[13px] font-bold transition-all active:scale-[0.95] ${
+                                isPicked
+                                  ? 'border-pink-400 bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-[0_10px_24px_-6px_rgba(236,72,153,0.5)]'
+                                  : 'border-white/90 bg-white/92 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl hover:bg-white'
+                              }`}
+                            >
+                              <span>{sub.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Custom Sub-type Floating Pill */}
+                      <div className="flex h-11 w-full items-center gap-1.5 rounded-full border border-white/90 bg-white/90 p-1 pl-3.5 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                        <Sparkles className="h-4 w-4 shrink-0 text-pink-500" />
+                        <input
+                          type="text"
+                          value={customSubTypeInput}
+                          onChange={(e) => setCustomSubTypeInput(e.target.value)}
+                          placeholder={pickedCategory.subtypePlaceholder}
+                          className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+                        />
                         <button
-                          key={option.id}
                           type="button"
-                          onClick={() => {
-                            setSelectedRole(option);
-                            setErrorMsg('');
-                            setOwnerStep('staff');
-                          }}
-                          className={`touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[13px] font-bold shadow-md backdrop-blur-xl transition-all active:scale-[0.95] ${
-                            active
-                              ? 'border-pink-400 bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-pink-500/30'
-                              : 'border-white/85 bg-white/85 text-slate-800 hover:bg-white'
-                          }`}
+                          disabled={!customSubTypeInput.trim()}
+                          onClick={() => handleChooseSubType(customSubTypeInput.trim())}
+                          className="touch-manipulation inline-flex h-9 items-center gap-1 rounded-full bg-slate-900 px-3.5 text-xs font-bold text-white disabled:opacity-35"
                         >
-                          <Icon className="h-4 w-4" />
-                          <span>{option.label}</span>
+                          <span>Next</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
                         </button>
-                      );
-                    })}
-                  </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
-              {/* STEP 2: DOMAIN-ADAPTIVE COUNT (Rooms / Students / Staff / Workers) */}
+              {/* STEP 1B / 2: BUSINESS / SHOP / HOTEL / COACHING NAME */}
+              {ownerStep === 'name' && (() => {
+                const prompt = getBusinessNamePrompt(
+                  selectedRole.id,
+                  pickedCategory?.key,
+                  selectedSubType
+                );
+                const RoleIcon = selectedRole.icon || Store;
+                return (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleConfirmBusinessName();
+                    }}
+                    className="flex w-full flex-col items-center gap-3 py-1"
+                  >
+                    <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                      {prompt.question}
+                    </div>
+
+                    {selectedSubType && (
+                      <div className="inline-flex items-center gap-1.5 rounded-full border border-pink-200/80 bg-pink-50/90 px-3.5 py-1 text-[11.5px] font-bold text-pink-700 shadow-xs backdrop-blur-xl">
+                        <RoleIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {selectedRole.label} · {selectedSubType}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex h-13 w-full items-center gap-2 rounded-full border border-white/95 bg-white/95 p-1.5 pl-4 shadow-[0_12px_28px_-8px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                      <RoleIcon className="h-4.5 w-4.5 shrink-0 text-pink-500" />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={businessNameInput}
+                        onChange={(e) => setBusinessNameInput(e.target.value)}
+                        placeholder={prompt.placeholder}
+                        className="min-w-0 flex-1 bg-transparent text-sm font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="touch-manipulation inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-pink-500 to-rose-500 px-4 text-xs font-bold text-white shadow-md shadow-pink-500/35 transition-transform active:scale-95"
+                      >
+                        <span>Next</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleConfirmBusinessName}
+                      className="rounded-full border border-white/80 bg-white/75 px-4 py-1.5 text-[11.5px] font-semibold text-slate-700 shadow-xs backdrop-blur-xl hover:bg-white"
+                    >
+                      बाद में नाम लिखेंगे (Skip) →
+                    </button>
+                  </form>
+                );
+              })()}
+
+              {/* STEP 2: TEAM / UNITS COUNT */}
               {ownerStep === 'staff' && (
                 <div className="flex w-full flex-col items-center gap-2.5">
                   <div className="rounded-full border border-white/85 bg-white/82 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-sm backdrop-blur-xl">
-                    {activeDomain.wizard.countQuestion}
+                    {selectedSubType
+                      ? `${selectedSubType} · ${activeDomain.wizard.countQuestion}`
+                      : activeDomain.wizard.countQuestion}
                   </div>
 
                   <div className="grid w-full grid-cols-2 gap-2">
@@ -860,75 +1274,196 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 </div>
               )}
 
-              {/* STEP 3: DOMAIN-ADAPTIVE MONTHLY AMOUNT (Rent / Fee / Salary) */}
+              {/* STEP 3: COACHING BATCHES + EMI/ONE-TIME FEES  OR  RENT/SALARY */}
               {ownerStep === 'salary' && (
                 <div className="flex w-full flex-col items-center gap-2.5">
-                  <div className="rounded-full border border-white/85 bg-white/82 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-sm backdrop-blur-xl">
-                    {activeDomain.wizard.amountQuestion}
-                  </div>
+                  {selectedRole.id === 'coaching' ? (
+                    <>
+                      <div className="rounded-full border border-white/85 bg-white/84 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-sm backdrop-blur-xl">
+                        Batches और Fee System (One-Time / EMI) सेट करें
+                      </div>
 
-                  <div className="grid w-full grid-cols-2 gap-2">
-                    {activeDomain.wizard.amountOptions.map((opt) => {
-                      const isPicked = opt.value === maxStaffSalary;
-                      return (
+                      <div className="w-full space-y-2.5 rounded-[26px] border border-white/85 bg-white/86 p-3.5 shadow-lg backdrop-blur-2xl">
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-600">
+                            Active Batches ({coachingBatches.length})
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {coachingBatches.map((b) => (
+                              <button
+                                key={b}
+                                type="button"
+                                onClick={() => {
+                                  if (coachingBatches.length > 1) {
+                                    setCoachingBatches((prev) =>
+                                      prev.filter((item) => item !== b)
+                                    );
+                                  }
+                                }}
+                                title="Tap to remove batch"
+                                className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-1 text-[11px] font-bold text-violet-800"
+                              >
+                                <span>{b}</span>
+                                {coachingBatches.length > 1 && (
+                                  <span className="opacity-60">×</span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="mt-2 flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={customBatchInput}
+                              onChange={(e) => setCustomBatchInput(e.target.value)}
+                              placeholder="Add batch (e.g. Railway Evening)"
+                              className="h-9 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-violet-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={!customBatchInput.trim()}
+                              onClick={() => {
+                                const b = customBatchInput.trim();
+                                if (b && !coachingBatches.includes(b)) {
+                                  setCoachingBatches((prev) => [...prev, b]);
+                                }
+                                setCustomBatchInput('');
+                              }}
+                              className="h-9 rounded-xl bg-violet-600 px-3 text-xs font-bold text-white disabled:opacity-40"
+                            >
+                              + Add
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-600">
+                            Fee Payment Mode
+                          </div>
+                          <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                ['emi', 'EMI / Installment'],
+                                ['one_time', 'One-Time'],
+                                ['monthly', 'Monthly'],
+                              ] as const
+                            ).map(([k, lbl]) => (
+                              <button
+                                key={k}
+                                type="button"
+                                onClick={() => setCoachingFeePlan(k)}
+                                className={`touch-manipulation rounded-xl border py-2 text-[11px] font-bold transition-all ${
+                                  coachingFeePlan === k
+                                    ? 'border-violet-600 bg-violet-600 text-white'
+                                    : 'border-slate-200 bg-slate-50 text-slate-700'
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-600">
+                            {coachingFeePlan === 'monthly'
+                              ? 'Typical Monthly Fee (₹)'
+                              : 'Typical Course Fee (₹)'}
+                          </div>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              value={customSalaryInput || String(maxStaffSalary)}
+                              onChange={(e) => {
+                                setCustomSalaryInput(e.target.value);
+                                const v = Number(e.target.value);
+                                if (Number.isFinite(v) && v > 0) setMaxStaffSalary(v);
+                              }}
+                              placeholder="e.g. 12000"
+                              className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 font-mono-num text-sm font-bold text-slate-900 focus:border-violet-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setOwnerStep('location')}
+                              className="touch-manipulation inline-flex h-10 items-center gap-1 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white"
+                            >
+                              <span>Next</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="rounded-full border border-white/85 bg-white/82 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-sm backdrop-blur-xl">
+                        {activeDomain.wizard.amountQuestion}
+                      </div>
+
+                      <div className="grid w-full grid-cols-2 gap-2">
+                        {activeDomain.wizard.amountOptions.map((opt) => {
+                          const isPicked = opt.value === maxStaffSalary;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                setMaxStaffSalary(opt.value);
+                                setCustomSalaryInput('');
+                                setOwnerStep('location');
+                              }}
+                              className={`touch-manipulation flex flex-col items-start rounded-[22px] border px-3 py-2.5 text-left shadow-md backdrop-blur-2xl transition-all active:scale-[0.96] ${
+                                isPicked
+                                  ? 'border-pink-400 bg-gradient-to-br from-pink-500 to-rose-500 text-white shadow-pink-500/30'
+                                  : 'border-white/85 bg-white/85 text-slate-900 hover:bg-white'
+                              }`}
+                            >
+                              <span className="font-mono-num text-[13px] font-extrabold">
+                                {opt.label}
+                              </span>
+                              <span
+                                className={`mt-0.5 text-[10px] font-medium ${
+                                  isPicked ? 'text-pink-100' : 'text-slate-500'
+                                }`}
+                              >
+                                {opt.sub}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Quick Exact Amount Pill */}
+                      <div className="flex h-11 w-full items-center gap-1.5 rounded-full border border-white/85 bg-white/80 p-1 pl-3.5 shadow-md backdrop-blur-xl">
+                        <IndianRupee className="h-4 w-4 shrink-0 text-pink-500" />
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={100}
+                          max={10000000}
+                          value={customSalaryInput}
+                          onChange={(e) => setCustomSalaryInput(e.target.value)}
+                          placeholder={activeDomain.wizard.amountPlaceholder}
+                          className="min-w-0 flex-1 bg-transparent font-mono-num text-xs font-semibold text-slate-900 placeholder:font-sans placeholder:text-slate-500 focus:outline-none"
+                        />
                         <button
-                          key={opt.id}
                           type="button"
+                          disabled={!customSalaryInput.trim() || Number(customSalaryInput) < 100}
                           onClick={() => {
-                            setMaxStaffSalary(opt.value);
-                            setCustomSalaryInput('');
-                            setOwnerStep('location');
+                            const n = Math.round(Number(customSalaryInput));
+                            if (Number.isFinite(n) && n >= 100) {
+                              setMaxStaffSalary(n);
+                              setOwnerStep('location');
+                            }
                           }}
-                          className={`touch-manipulation flex flex-col items-start rounded-[22px] border px-3 py-2.5 text-left shadow-md backdrop-blur-2xl transition-all active:scale-[0.96] ${
-                            isPicked
-                              ? 'border-pink-400 bg-gradient-to-br from-pink-500 to-rose-500 text-white shadow-pink-500/30'
-                              : 'border-white/85 bg-white/85 text-slate-900 hover:bg-white'
-                          }`}
+                          className="touch-manipulation inline-flex h-9 items-center gap-1 rounded-full bg-slate-900 px-3.5 text-xs font-bold text-white transition-all hover:bg-slate-800 disabled:opacity-35"
                         >
-                          <span className="font-mono-num text-[13px] font-extrabold">
-                            {opt.label}
-                          </span>
-                          <span
-                            className={`mt-0.5 text-[10px] font-medium ${
-                              isPicked ? 'text-pink-100' : 'text-slate-500'
-                            }`}
-                          >
-                            {opt.sub}
-                          </span>
+                          <span>Next</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
                         </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Quick Exact Amount Pill */}
-                  <div className="flex h-11 w-full items-center gap-1.5 rounded-full border border-white/85 bg-white/80 p-1 pl-3.5 shadow-md backdrop-blur-xl">
-                    <IndianRupee className="h-4 w-4 shrink-0 text-pink-500" />
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min={100}
-                      max={10000000}
-                      value={customSalaryInput}
-                      onChange={(e) => setCustomSalaryInput(e.target.value)}
-                      placeholder={activeDomain.wizard.amountPlaceholder}
-                      className="min-w-0 flex-1 bg-transparent font-mono-num text-xs font-semibold text-slate-900 placeholder:font-sans placeholder:text-slate-500 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={!customSalaryInput.trim() || Number(customSalaryInput) < 100}
-                      onClick={() => {
-                        const n = Math.round(Number(customSalaryInput));
-                        if (Number.isFinite(n) && n >= 100) {
-                          setMaxStaffSalary(n);
-                          setOwnerStep('location');
-                        }
-                      }}
-                      className="touch-manipulation inline-flex h-9 items-center gap-1 rounded-full bg-slate-900 px-3.5 text-xs font-bold text-white transition-all hover:bg-slate-800 disabled:opacity-35"
-                    >
-                      <span>Next</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1043,13 +1578,25 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                           <Sparkles className="h-3.5 w-3.5" />
                           <span>{activeDomain.wizard.systemTitle}</span>
                         </div>
-                        <div className="mt-0.5 font-display text-[14.5px] font-extrabold text-slate-900">
-                          {selectedRole.label} · {maxStaffCount}{' '}
-                          {activeDomain.wizard.countUnit} ·{' '}
-                          {activeDomain.wizard.amountPrefix} ₹
-                          {maxStaffSalary.toLocaleString('en-IN')}
+                        <div className="mt-0.5 font-display text-[15px] font-extrabold text-slate-900">
+                          {businessNameInput.trim() ||
+                            selectedSubType ||
+                            selectedRole.label}
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                        <div className="text-[11.5px] font-semibold text-slate-600">
+                          {selectedRole.label}
+                          {selectedSubType ? ` · ${selectedSubType}` : ''}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-medium text-slate-500">
+                          <span>
+                            {maxStaffCount} {activeDomain.wizard.countUnit}
+                          </span>
+                          <span>·</span>
+                          <span>
+                            {activeDomain.wizard.amountPrefix} ₹
+                            {maxStaffSalary.toLocaleString('en-IN')}
+                          </span>
+                          <span>·</span>
                           <MapPin className="h-3 w-3 text-slate-400" />
                           <span>
                             {district ? `${district}, ` : ''}
@@ -1059,102 +1606,141 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => setOwnerStep('type')}
+                        onClick={() => {
+                          setPickedCategory(null);
+                          setOwnerStep('type');
+                        }}
                         className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-100"
                       >
                         Edit
                       </button>
                     </div>
 
-                    {/* Auto-Applied Domain Workspace & Rules Summary */}
+                    {/* Auto-Applied Domain Workspace & Statutory Tax / PF / ESIC / TA-DA Summary */}
                     <div className="mt-3 space-y-1.5 border-t border-slate-200/80 pt-2.5">
-                      {activeDomain.mode === 'landlord' ? (
+                      {activeDomain.mode === 'landlord' && (
                         <div className="flex items-start gap-2.5 rounded-2xl bg-amber-50/95 px-3 py-2.5 text-amber-950">
                           <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-600 text-white">
                             <Check className="h-3 w-3" />
                           </span>
                           <div className="min-w-0">
                             <div className="text-xs font-extrabold">
-                              RentBook — Tenant &amp; Rent Layout Ready
+                              RentBook · {selectedSubType || landlordPropertyType} Ready
                             </div>
                             <div className="mt-0.5 text-[10.5px] leading-snug text-amber-900/90">
-                              {activeDomain.wizard.systemHighlight} · कोई Staff/PF clutter नहीं।
-                              {maxStaffSalary > 50000
-                                ? ' (₹50k+ Rent पर TDS 194-IB Receipt तैयार)'
-                                : ''}
+                              Rooms Grid · Tenant Rent · Bijli Meter Billing · Security Deposit · Separate from Shop data.
                             </div>
                           </div>
                         </div>
-                      ) : activeDomain.mode === 'coaching' ? (
+                      )}
+
+                      {activeDomain.mode === 'coaching' && (
                         <div className="flex items-start gap-2.5 rounded-2xl bg-violet-50/95 px-3 py-2.5 text-violet-950">
                           <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white">
                             <Check className="h-3 w-3" />
                           </span>
                           <div className="min-w-0">
                             <div className="text-xs font-extrabold">
-                              Coaching — Student &amp; Fee Layout Ready
+                              {selectedSubType || coachingExam} · {coachingBatches.length} Batches Ready
                             </div>
                             <div className="mt-0.5 text-[10.5px] leading-snug text-violet-900/90">
-                              {activeDomain.wizard.systemHighlight} · Students के लिए अलग Roll-Call व Fees पेज।
+                              {coachingBatches.slice(0, 2).join(', ')} ·{' '}
+                              {coachingFeePlan === 'emi'
+                                ? 'EMI Installments'
+                                : coachingFeePlan === 'one_time'
+                                  ? 'One-Time Course Fee'
+                                  : 'Monthly Fee'}{' '}
+                              · Separate from Shop data.
                             </div>
                           </div>
                         </div>
-                      ) : (
-                        (() => {
-                          const appliedRules = complianceEval.items.filter(
-                            (item) => item.key !== 'tada' && item.applies
-                          );
-                          if (appliedRules.length === 0) {
-                            return (
-                              <div className="flex items-start gap-2.5 rounded-2xl bg-emerald-50/95 px-3 py-2.5 text-emerald-950">
-                                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
-                                  <Check className="h-3 w-3" />
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="text-xs font-extrabold">
-                                    कोई Tax / PF / ESIC लागू नहीं
-                                  </div>
-                                  <div className="mt-0.5 text-[10.5px] leading-snug text-emerald-800">
-                                    आपके {maxStaffCount} {activeDomain.entityPlural} और{' '}
-                                    {complianceEval.stateRule.name} rules के हिसाब से{' '}
-                                    {activeDomain.brandTitle} अपने आप तैयार है।
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          }
-                          return (
-                            <>
-                              <div className="px-0.5 text-[10.5px] font-bold text-slate-500">
-                                System ने ये rules अपने आप लगा दिए हैं:
-                              </div>
-                              {appliedRules.map((item) => (
-                                <div
-                                  key={item.key}
-                                  className="flex items-center justify-between gap-2 rounded-2xl bg-emerald-50/90 px-3 py-2 text-xs text-emerald-950"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5 font-bold">
-                                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
-                                        <Check className="h-2.5 w-2.5" />
-                                      </span>
-                                      <span className="truncate">
-                                        {item.shortLabel}
-                                      </span>
-                                    </div>
-                                    <div className="mt-0.5 pl-5.5 text-[10px] leading-tight text-emerald-800/90">
-                                      {item.rateSummary}
-                                    </div>
-                                  </div>
-                                  <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                                    Auto-Set
-                                  </span>
-                                </div>
-                              ))}
-                            </>
-                          );
-                        })()
                       )}
+
+                      {selectedRole.id === 'service' && (
+                        <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50/95 px-3 py-2.5 text-rose-950">
+                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white">
+                            <Check className="h-3 w-3" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold">
+                              {selectedSubType || hospitalityVenueType} Operations Ready
+                            </div>
+                            <div className="mt-0.5 text-[10.5px] leading-snug text-rose-900/90">
+                              Live Tables/Rooms · Dept Shifts (Kitchen, Service, Desk) · Daily Cashbook · Separate from Shop.
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedRole.id === 'contractor' && (
+                        <div className="flex items-start gap-2.5 rounded-2xl bg-orange-50/95 px-3 py-2.5 text-orange-950">
+                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-600 text-white">
+                            <Check className="h-3 w-3" />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold">
+                              {selectedSubType || contractorWorkType} · Site Hajri Ready
+                            </div>
+                            <div className="mt-0.5 text-[10.5px] leading-snug text-orange-900/90">
+                              Project Sites · Mistri/Helper Dihadi · Hafta Kharcha &amp; Material Ledger · Separate from Shop.
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {(() => {
+                        const appliedRules = complianceEval.items.filter(
+                          (item) => item.applies
+                        );
+                        if (appliedRules.length === 0) {
+                          if (activeDomain.mode !== 'payroll') return null;
+                          return (
+                            <div className="flex items-start gap-2.5 rounded-2xl bg-emerald-50/95 px-3 py-2.5 text-emerald-950">
+                              <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
+                                <Check className="h-3 w-3" />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-xs font-extrabold">
+                                  कोई Tax / PF / ESIC / TA-DA लागू नहीं
+                                </div>
+                                <div className="mt-0.5 text-[10.5px] leading-snug text-emerald-800">
+                                  आपके {maxStaffCount} {activeDomain.entityPlural} और{' '}
+                                  {complianceEval.stateRule.name} rules के हिसाब से{' '}
+                                  {activeDomain.brandTitle} अपने आप तैयार है।
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return (
+                          <>
+                            <div className="px-0.5 text-[10.5px] font-bold text-slate-500">
+                              System ने ये Tax / PF / TA-DA अपने आप लागू कर दिए हैं:
+                            </div>
+                            {appliedRules.map((item) => (
+                              <div
+                                key={item.key}
+                                className="flex items-center justify-between gap-2 rounded-2xl bg-emerald-50/90 px-3 py-2 text-xs text-emerald-950"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 font-bold">
+                                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
+                                      <Check className="h-2.5 w-2.5" />
+                                    </span>
+                                    <span className="truncate">{item.shortLabel}</span>
+                                  </div>
+                                  <div className="mt-0.5 pl-5.5 text-[10px] leading-tight text-emerald-800/90">
+                                    {item.rateSummary}
+                                  </div>
+                                </div>
+                                <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                                  Auto-Set
+                                </span>
+                              </div>
+                            ))}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
 

@@ -844,22 +844,27 @@ export interface BusinessComplianceEvaluation {
   pfApplies: boolean;
   ptApplies: boolean;
   tdsApplies: boolean;
+  taApplies: boolean;
+  daApplies: boolean;
+  defaultTaAmount: number;
+  defaultDaPercent: number;
   taDaRecommended: boolean;
   items: ComplianceRuleItem[];
   stateRule: IndianStateRule;
 }
 
 /**
- * Evaluates Indian statutory payroll applicability from Business Setup answers.
+ * Evaluates Indian statutory payroll & allowance applicability from Business Setup answers.
  * Rules used (FY 2025-26 / 2026-27):
  * - ESIC: >= 10 staff AND monthly gross salary <= ₹21,000 (0.75% Emp + 3.25% Er)
- * - EPF / PF: >= 20 staff (mandatory for Basic+DA up to statutory ₹15k/₹25k ceiling; 12% Emp + 12% Er)
- * - Professional Tax (PT): State-specific threshold & slab
- * - Income Tax (TDS): New Tax Regime zero tax up to ₹12,75,000/yr (~₹1,06,250/mo incl. ₹75k std deduction)
- * - TA / DA: Optional employer policy (suggested for Company, Factory, Contractor, Coaching)
+ * - EPF / PF: >= 20 staff (12% Emp + 12% Er)
+ * - Professional Tax (PT): State-specific threshold & slab (all 36 States/UTs)
+ * - Income Tax (TDS): New Tax Regime zero tax up to ₹12,75,000/yr (~₹1,06,250/mo)
+ * - TA / DA: Automatically enabled wherever standard for the business type & sub-type
  */
 export function evaluateBusinessCompliance(input: {
   businessTypeId: string;
+  businessSubType?: string;
   maxStaffCount: number;
   maxStaffSalary: number;
   stateCode: string;
@@ -867,50 +872,85 @@ export function evaluateBusinessCompliance(input: {
   const stateRule = getStateRule(input.stateCode);
   const staff = Math.max(1, Math.round(input.maxStaffCount || 1));
   const salary = Math.max(0, Math.round(input.maxStaffSalary || 0));
+  const sub = (input.businessSubType || '').toLowerCase();
 
-  // Non-payroll business domains: Landlord (Tenants & Rent) and Coaching (Students & Fees)
+  // Non-payroll business domains: Landlord (Tenants & Rent) and Coaching/Tuition (Students & Fees)
   if (input.businessTypeId === 'landlord') {
     const highRentTds = salary > 50000;
+    const isCommercial = /shop|market|godown|warehouse|commercial/i.test(sub);
+    const items: ComplianceRuleItem[] = [];
+    if (highRentTds) {
+      items.push({
+        key: 'tds',
+        title: 'Rent TDS (Section 194-IB)',
+        shortLabel: 'Rent TDS > ₹50k/mo',
+        applies: true,
+        statusLabel: 'Auto-Set',
+        reason: '2% TDS u/s 194-IB applies on monthly rent above ₹50,000',
+        rateSummary: 'Rent Receipt + PAN ready',
+      });
+    }
+    if (isCommercial) {
+      items.push({
+        key: 'pt',
+        title: 'Commercial Rent GST Info',
+        shortLabel: 'Commercial Rent GST',
+        applies: true,
+        statusLabel: 'Auto-Set',
+        reason: '18% GST applies on commercial shop/godown rent if annual rent > ₹20L',
+        rateSummary: 'Commercial Receipt Format',
+      });
+    }
     return {
       tier: 'simple',
       tierTitle: 'Property & Rent System',
-      tierSummary: highRentTds
-        ? 'Monthly Rent, Bijli/Water Bills, Tenant Ledger & Rent Receipt (TDS u/s 194-IB info for rent >₹50k).'
-        : 'Monthly Rent, Bijli/Water Bills, Tenant Ledger & Instant Rent Receipts.',
+      tierSummary:
+        items.length > 0
+          ? 'Monthly Rent, Bijli Meter Billing, Security Deposit & auto-configured Rent Tax notes.'
+          : 'Monthly Rent, Bijli/Water Bills, Tenant Ledger & Instant Rent Receipts.',
       esicApplies: false,
       pfApplies: false,
       ptApplies: false,
       tdsApplies: false,
+      taApplies: false,
+      daApplies: false,
+      defaultTaAmount: 0,
+      defaultDaPercent: 0,
       taDaRecommended: false,
-      items: highRentTds
-        ? [
-            {
-              key: 'tds',
-              title: 'Rent TDS Note (Section 194-IB)',
-              shortLabel: 'Rent > ₹50,000/mo',
-              applies: true,
-              statusLabel: 'Info',
-              reason: 'Tenant deducts 2% TDS u/s 194-IB on monthly rent above ₹50,000',
-              rateSummary: 'Rent Receipt + PAN ready',
-            },
-          ]
-        : [],
+      items,
       stateRule,
     };
   }
 
   if (input.businessTypeId === 'coaching') {
+    const isTuition = /board|school|tuition|kids|play/i.test(sub);
     return {
       tier: 'simple',
-      tierTitle: 'Coaching Student & Fee System',
+      tierTitle: isTuition ? 'Tuition & Class System' : 'Coaching Institute System',
       tierSummary:
-        'Daily Class Roll-Call, Monthly Student Fee Collection, Books/Exam Charges & Fee Receipts.',
+        'Multi-Batch Roll-Call, One-Time & EMI Fee Collection, Fee Receipts & Institute Ledger.',
       esicApplies: false,
       pfApplies: false,
       ptApplies: false,
       tdsApplies: false,
+      taApplies: false,
+      daApplies: false,
+      defaultTaAmount: 0,
+      defaultDaPercent: 0,
       taDaRecommended: false,
-      items: [],
+      items: [
+        {
+          key: 'pt',
+          title: isTuition ? 'Education Fee Tax' : 'Coaching GST Threshold',
+          shortLabel: isTuition ? 'GST Exempt' : 'GST Info (>₹20L/yr)',
+          applies: true,
+          statusLabel: 'Auto-Set',
+          reason: isTuition
+            ? 'School/Board tuition fees are GST-exempt'
+            : 'No GST up to ₹20L annual coaching turnover; 18% above ₹20L',
+          rateSummary: 'Clean Fee Receipt Ready',
+        },
+      ],
       stateRule,
     };
   }
@@ -922,9 +962,39 @@ export function evaluateBusinessCompliance(input: {
     salary >= stateRule.ptMinMonthlySalary &&
     stateRule.ptMinMonthlySalary > 0;
   const tdsApplies = salary > 106250; // > ₹12.75L/year New Tax Regime
-  const taDaRecommended = ['company', 'factory', 'contractor'].includes(
-    input.businessTypeId
-  );
+
+  // Flag TA (Travel Allowance) & DA (Dearness Allowance) where relevant, without forcing arbitrary rupee/% amounts
+  let taApplies = false;
+  const defaultTaAmount = 0;
+  let daApplies = false;
+  const defaultDaPercent = 0;
+
+  if (input.businessTypeId === 'company') {
+    taApplies = true;
+    daApplies = true;
+  } else if (input.businessTypeId === 'office') {
+    taApplies = true;
+    daApplies = staff >= 10 || /ca|tax|finance|legal|it/i.test(sub);
+  } else if (input.businessTypeId === 'factory') {
+    taApplies = staff >= 10;
+    daApplies = true;
+  } else if (input.businessTypeId === 'contractor') {
+    taApplies = true;
+    daApplies = staff >= 20;
+  } else if (input.businessTypeId === 'service') {
+    taApplies = staff >= 10 || /catering|banquet|resort/i.test(sub);
+    daApplies = staff >= 20;
+  } else {
+    // Shopkeeper: keep small shops (<10 staff) clean; enable TA/DA option for larger showrooms/wholesale/field
+    taApplies = staff >= 10 || /wholesale|jewellery|auto|hardware|electronics/i.test(sub);
+    daApplies = staff >= 20;
+  }
+
+  const taDaRecommended = taApplies || daApplies;
+  const taDaParts = [
+    taApplies ? 'TA (Enter ₹)' : '',
+    daApplies ? 'DA (Enter %)' : '',
+  ].filter(Boolean);
 
   const items: ComplianceRuleItem[] = [
     {
@@ -932,7 +1002,7 @@ export function evaluateBusinessCompliance(input: {
       title: 'ESIC (Medical Insurance)',
       shortLabel: 'ESIC',
       applies: esicApplies,
-      statusLabel: esicApplies ? 'Applies' : 'Not Required',
+      statusLabel: esicApplies ? 'Auto-Set' : 'Not Required',
       reason: esicApplies
         ? `${staff} staff (≥10) & salary ₹${salary.toLocaleString('en-IN')} ≤ ₹21,000`
         : staff < 10
@@ -945,7 +1015,7 @@ export function evaluateBusinessCompliance(input: {
       title: 'EPF / PF (Provident Fund)',
       shortLabel: 'EPF / PF',
       applies: pfApplies,
-      statusLabel: pfApplies ? 'Applies' : 'Not Required',
+      statusLabel: pfApplies ? 'Auto-Set' : 'Not Required',
       reason: pfApplies
         ? `${staff} staff (≥20 statutory limit)`
         : `Less than 20 staff (${staff} selected)`,
@@ -956,7 +1026,7 @@ export function evaluateBusinessCompliance(input: {
       title: `Professional Tax (${stateRule.name})`,
       shortLabel: 'Prof. Tax',
       applies: ptApplies,
-      statusLabel: ptApplies ? 'Applies' : 'Not Required',
+      statusLabel: ptApplies ? 'Auto-Set' : 'Not Required',
       reason: !stateRule.hasProfessionalTax
         ? stateRule.ptNote
         : ptApplies
@@ -971,7 +1041,7 @@ export function evaluateBusinessCompliance(input: {
       title: 'Income Tax (TDS)',
       shortLabel: 'TDS',
       applies: tdsApplies,
-      statusLabel: tdsApplies ? 'Applies' : 'Not Required',
+      statusLabel: tdsApplies ? 'Auto-Set' : 'Not Required',
       reason: tdsApplies
         ? 'Above ₹12.75L/yr (₹1,06,250/mo) New Tax Regime'
         : 'Zero tax up to ₹12.75L/yr (₹1,06,250/mo)',
@@ -982,16 +1052,22 @@ export function evaluateBusinessCompliance(input: {
       title: 'TA / DA Allowances',
       shortLabel: 'TA / DA',
       applies: taDaRecommended,
-      optional: true,
-      statusLabel: taDaRecommended ? 'Recommended' : 'Optional',
-      reason: 'Owner policy — turn ON anytime for travel or dearness allowance',
-      rateSummary: 'Custom ₹ TA / % DA',
+      optional: false,
+      statusLabel: taDaRecommended ? 'Auto-Set' : 'Not Required',
+      reason: taDaRecommended
+        ? `Auto-applied for ${input.businessSubType || input.businessTypeId}`
+        : 'Not required for small local counter staff',
+      rateSummary: taDaParts.length > 0 ? taDaParts.join(' + ') : '₹0/month',
     },
   ];
 
-  const activeStatutoryCount = [esicApplies, pfApplies, ptApplies, tdsApplies].filter(
-    Boolean
-  ).length;
+  const activeStatutoryCount = [
+    esicApplies,
+    pfApplies,
+    ptApplies,
+    tdsApplies,
+    taDaRecommended,
+  ].filter(Boolean).length;
 
   let tier: BusinessSystemTier = 'simple';
   let tierTitle = 'Simple Business Payroll';
@@ -1002,13 +1078,14 @@ export function evaluateBusinessCompliance(input: {
     tier = 'full_payroll';
     tierTitle = 'Full Statutory Payroll System';
     tierSummary =
-      'Auto-calculates active statutory deductions (PF / ESIC / PT / TDS) & allowances.';
-  } else if (esicApplies || ptApplies) {
+      'Auto-calculates active statutory deductions (PF / ESIC / PT / TDS) & TA / DA allowances.';
+  } else if (esicApplies || ptApplies || taDaRecommended) {
     tier = 'statutory_lite';
     tierTitle = 'Smart Compliance Payroll';
     tierSummary = `Auto-configured with ${[
       esicApplies ? 'ESIC' : '',
       ptApplies ? `${stateRule.code} PT` : '',
+      taDaRecommended ? 'TA/DA' : '',
     ]
       .filter(Boolean)
       .join(' + ')} directly in monthly salary.`;
@@ -1022,6 +1099,10 @@ export function evaluateBusinessCompliance(input: {
     pfApplies,
     ptApplies,
     tdsApplies,
+    taApplies,
+    daApplies,
+    defaultTaAmount,
+    defaultDaPercent,
     taDaRecommended,
     items,
     stateRule,
@@ -1104,23 +1185,36 @@ export interface StaffStatutoryPayrollBreakdown {
   tdsAmount: number;
   totalStatutoryDeductions: number;
   netAdjustment: number; // +allowances - statutoryDeductions
+  appliedDaPercent?: number;
+}
+
+export interface StaffAllowanceOverride {
+  taEnabled?: boolean;
+  taAmount?: number;
+  daEnabled?: boolean;
+  daPercent?: number;
 }
 
 /**
  * Computes individual staff monthly allowances (TA/DA) and statutory deductions
- * (ESIC, EPF, PT, TDS) strictly based on the owner's active BusinessSetupProfile
- * and the individual staff member's actual monthly salary & earned pay.
+ * (ESIC, EPF, PT, TDS) based on the active BusinessSetupProfile plus any
+ * per-staff TA/DA override set specifically for that employee.
  */
 export function calculateStaffStatutoryPayroll(
   monthlySalary: number,
   earnedGross: number,
-  profile?: BusinessSetupProfile | null
+  profile?: BusinessSetupProfile | null,
+  staffOverride?: StaffAllowanceOverride | null
 ): StaffStatutoryPayrollBreakdown {
+  const hasStaffAllowance = Boolean(
+    (staffOverride?.taEnabled && (staffOverride.taAmount || 0) > 0) ||
+      (staffOverride?.daEnabled && (staffOverride.daPercent || 0) > 0)
+  );
   if (
-    !profile ||
+    (!profile && !hasStaffAllowance) ||
     monthlySalary <= 0 ||
-    profile.businessTypeId === 'landlord' ||
-    profile.businessTypeId === 'coaching'
+    profile?.businessTypeId === 'landlord' ||
+    profile?.businessTypeId === 'coaching'
   ) {
     return {
       hasAnyAdjustment: false,
@@ -1135,27 +1229,47 @@ export function calculateStaffStatutoryPayroll(
       tdsAmount: 0,
       totalStatutoryDeductions: 0,
       netAdjustment: 0,
+      appliedDaPercent: 0,
     };
   }
 
   const ratio =
     monthlySalary > 0 ? Math.min(1, Math.max(0, earnedGross / monthlySalary)) : 0;
 
+  // Per-staff TA/DA takes priority over shop-wide default
+  const effectiveTaEnabled =
+    staffOverride?.taEnabled !== undefined
+      ? staffOverride.taEnabled
+      : Boolean(profile?.enableTa);
+  const effectiveTaMonthly =
+    staffOverride?.taEnabled !== undefined
+      ? Math.max(0, staffOverride.taAmount || 0)
+      : Math.max(0, profile?.defaultTaAmount || 0);
+
+  const effectiveDaEnabled =
+    staffOverride?.daEnabled !== undefined
+      ? staffOverride.daEnabled
+      : Boolean(profile?.enableDa);
+  const effectiveDaPercent =
+    staffOverride?.daEnabled !== undefined
+      ? Math.max(0, staffOverride.daPercent || 0)
+      : Math.max(0, profile?.defaultDaPercent || 0);
+
   // TA / DA (pro-rated with earned ratio if partial month)
   const taAmount =
-    profile.enableTa && profile.defaultTaAmount > 0
-      ? Math.round(profile.defaultTaAmount * ratio)
+    effectiveTaEnabled && effectiveTaMonthly > 0
+      ? Math.round(effectiveTaMonthly * ratio)
       : 0;
   const daAmount =
-    profile.enableDa && profile.defaultDaPercent > 0
-      ? Math.round((earnedGross * profile.defaultDaPercent) / 100)
+    effectiveDaEnabled && effectiveDaPercent > 0
+      ? Math.round((earnedGross * effectiveDaPercent) / 100)
       : 0;
   const totalAllowances = taAmount + daAmount;
 
   const grossForStatutory = Math.max(0, earnedGross + totalAllowances);
 
   // ESIC: Applies only to employees whose monthly salary <= ₹21,000
-  const esicEligibleForStaff = profile.enableEsic && monthlySalary <= 21000;
+  const esicEligibleForStaff = Boolean(profile?.enableEsic) && monthlySalary <= 21000;
   const esicEmployee = esicEligibleForStaff
     ? Math.ceil(grossForStatutory * 0.0075)
     : 0;
@@ -1165,19 +1279,19 @@ export function calculateStaffStatutoryPayroll(
 
   // EPF / PF: 12% on earned basic+DA capped at statutory ₹15,000 ceiling (or actual if lower)
   const pfWageBase = Math.min(earnedGross + daAmount, 15000);
-  const pfEmployee = profile.enablePf ? Math.round(pfWageBase * 0.12) : 0;
-  const pfEmployer = profile.enablePf ? Math.round(pfWageBase * 0.12) : 0;
+  const pfEmployee = profile?.enablePf ? Math.round(pfWageBase * 0.12) : 0;
+  const pfEmployer = profile?.enablePf ? Math.round(pfWageBase * 0.12) : 0;
 
   // Professional Tax: State-specific on earned gross
-  const stateRule = getStateRule(profile.stateCode);
+  const stateRule = getStateRule(profile?.stateCode || 'CG');
   const professionalTax =
-    profile.enablePt && grossForStatutory > 0
+    profile?.enablePt && grossForStatutory > 0
       ? computeMonthlyPt(monthlySalary, stateRule)
       : 0;
 
   // TDS: New Tax Regime monthly deduction if staff salary > ₹1,06,250/mo
   const tdsAmount =
-    profile.enableTds && monthlySalary > 106250
+    profile?.enableTds && monthlySalary > 106250
       ? computeMonthlyTds(monthlySalary)
       : 0;
 
@@ -1200,12 +1314,14 @@ export function calculateStaffStatutoryPayroll(
     tdsAmount,
     totalStatutoryDeductions,
     netAdjustment,
+    appliedDaPercent: effectiveDaEnabled ? effectiveDaPercent : 0,
   };
 }
 
 export function buildBusinessProfileFromWizard(params: {
   businessTypeId: string;
   businessTypeLabel: string;
+  businessSubType?: string;
   maxStaffCount: number;
   maxStaffSalary: number;
   stateCode: string;
@@ -1215,6 +1331,7 @@ export function buildBusinessProfileFromWizard(params: {
   return {
     businessTypeId: params.businessTypeId,
     businessTypeLabel: params.businessTypeLabel,
+    businessSubType: params.businessSubType?.trim() || undefined,
     staffRangeId: inferStaffRangeId(params.maxStaffCount),
     maxStaffCount: Math.max(1, Math.round(params.maxStaffCount)),
     salaryRangeId: inferSalaryRangeId(params.maxStaffSalary),
@@ -1226,10 +1343,10 @@ export function buildBusinessProfileFromWizard(params: {
     enablePf: evalRes.pfApplies,
     enablePt: evalRes.ptApplies,
     enableTds: evalRes.tdsApplies,
-    enableTa: false,
-    enableDa: false,
-    defaultTaAmount: 500,
-    defaultDaPercent: 10,
+    enableTa: evalRes.taApplies,
+    enableDa: evalRes.daApplies,
+    defaultTaAmount: 0,
+    defaultDaPercent: 0,
     updatedAt: Date.now(),
   };
 }
@@ -1243,6 +1360,7 @@ export function loadBusinessProfile(): BusinessSetupProfile | null {
     const base = buildBusinessProfileFromWizard({
       businessTypeId: parsed.businessTypeId,
       businessTypeLabel: parsed.businessTypeLabel || 'Business',
+      businessSubType: parsed.businessSubType,
       maxStaffCount: parsed.maxStaffCount || 1,
       maxStaffSalary: parsed.maxStaffSalary || 0,
       stateCode: parsed.stateCode,
@@ -1250,10 +1368,18 @@ export function loadBusinessProfile(): BusinessSetupProfile | null {
     });
     return {
       ...base,
-      enableTa: Boolean(parsed.enableTa),
-      enableDa: Boolean(parsed.enableDa),
-      defaultTaAmount: parsed.defaultTaAmount ?? 500,
-      defaultDaPercent: parsed.defaultDaPercent ?? 10,
+      businessSubType: parsed.businessSubType ?? base.businessSubType,
+      coachingExam: parsed.coachingExam,
+      coachingBatches: parsed.coachingBatches,
+      coachingFeePlan: parsed.coachingFeePlan,
+      landlordPropertyType: parsed.landlordPropertyType,
+      hospitalityVenueType: parsed.hospitalityVenueType,
+      contractorWorkType: parsed.contractorWorkType,
+      businessDisplayName: parsed.businessDisplayName,
+      enableTa: parsed.enableTa ?? base.enableTa,
+      enableDa: parsed.enableDa ?? base.enableDa,
+      defaultTaAmount: parsed.defaultTaAmount ?? base.defaultTaAmount,
+      defaultDaPercent: parsed.defaultDaPercent ?? base.defaultDaPercent,
       updatedAt: parsed.updatedAt || Date.now(),
     };
   } catch {

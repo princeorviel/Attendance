@@ -1,0 +1,1279 @@
+import {
+  BusinessSalaryRangeId,
+  BusinessSetupProfile,
+  BusinessStaffRangeId,
+} from '../types';
+
+export const BUSINESS_PROFILE_STORAGE_KEY = 'meri_hazri_business_profile_v1';
+
+export interface IndianStateRule {
+  code: string;
+  name: string;
+  hasProfessionalTax: boolean;
+  /** Minimum monthly gross salary at which PT starts in this state (₹) */
+  ptMinMonthlySalary: number;
+  /** Standard monthly PT amount once above threshold (₹) */
+  ptStandardMonthly: number;
+  ptNote: string;
+  districts: string[];
+}
+
+export const INDIAN_STATES: IndianStateRule[] = [
+  {
+    code: 'BR',
+    name: 'Bihar',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 25001,
+    ptStandardMonthly: 167,
+    ptNote: 'Applies above ₹25,000/mo (₹3L/yr slab)',
+    districts: [
+      'Patna',
+      'Gaya',
+      'Muzaffarpur',
+      'Bhagalpur',
+      'Darbhanga',
+      'Purnia',
+      'Begusarai',
+      'Saran (Chhapra)',
+      'Nalanda',
+      'Samastipur',
+      'East Champaran',
+      'West Champaran',
+      'Rohtas',
+      'Katihar',
+      'Siwan',
+      'Vaishali',
+      'Bhojpur',
+      'Saharsa',
+      'Munger',
+      'Madhubani',
+    ],
+  },
+  {
+    code: 'UP',
+    name: 'Uttar Pradesh',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Uttar Pradesh',
+    districts: [
+      'Lucknow',
+      'Kanpur Nagar',
+      'Noida (Gautam Buddha Nagar)',
+      'Ghaziabad',
+      'Varanasi',
+      'Prayagraj',
+      'Agra',
+      'Meerut',
+      'Gorakhpur',
+      'Bareilly',
+      'Aligarh',
+      'Moradabad',
+      'Jhansi',
+      'Mathura',
+      'Ayodhya',
+      'Saharanpur',
+      'Muzaffarnagar',
+      'Firozabad',
+      'Jaunpur',
+      'Azamgarh',
+    ],
+  },
+  {
+    code: 'DL',
+    name: 'Delhi (NCT)',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Delhi',
+    districts: [
+      'Central Delhi',
+      'New Delhi',
+      'South Delhi',
+      'North Delhi',
+      'East Delhi',
+      'West Delhi',
+      'South West Delhi',
+      'North West Delhi',
+      'North East Delhi',
+      'Shahdara',
+      'South East Delhi',
+    ],
+  },
+  {
+    code: 'MH',
+    name: 'Maharashtra',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 7501,
+    ptStandardMonthly: 200,
+    ptNote: '₹175/mo (₹7.5k–₹10k), ₹200/mo (>₹10k)',
+    districts: [
+      'Mumbai',
+      'Mumbai Suburban',
+      'Pune',
+      'Thane',
+      'Nagpur',
+      'Nashik',
+      'Chhatrapati Sambhajinagar',
+      'Solapur',
+      'Kolhapur',
+      'Raigad',
+      'Palghar',
+      'Ahmednagar',
+      'Jalgaon',
+      'Satara',
+      'Sangli',
+      'Amravati',
+      'Nanded',
+    ],
+  },
+  {
+    code: 'GJ',
+    name: 'Gujarat',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 12001,
+    ptStandardMonthly: 200,
+    ptNote: '₹200/mo above ₹12,000/mo (up to ₹12,000 Nil)',
+    districts: [
+      'Ahmedabad',
+      'Surat',
+      'Vadodara',
+      'Rajkot',
+      'Bhavnagar',
+      'Jamnagar',
+      'Gandhinagar',
+      'Junagadh',
+      'Anand',
+      'Kutch',
+      'Navsari',
+      'Valsad',
+      'Bharuch',
+      'Mehsana',
+      'Morbi',
+    ],
+  },
+  {
+    code: 'RJ',
+    name: 'Rajasthan',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Rajasthan',
+    districts: [
+      'Jaipur',
+      'Jodhpur',
+      'Udaipur',
+      'Kota',
+      'Ajmer',
+      'Bikaner',
+      'Alwar',
+      'Bhilwara',
+      'Sikar',
+      'Bharatpur',
+      'Pali',
+      'Sri Ganganagar',
+      'Chittorgarh',
+      'Nagaur',
+    ],
+  },
+  {
+    code: 'MP',
+    name: 'Madhya Pradesh',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 18751,
+    ptStandardMonthly: 208,
+    ptNote: 'Applies above ₹18,750/mo (₹2.25L/yr)',
+    districts: [
+      'Indore',
+      'Bhopal',
+      'Jabalpur',
+      'Gwalior',
+      'Ujjain',
+      'Sagar',
+      'Rewa',
+      'Satna',
+      'Dewas',
+      'Ratlam',
+      'Chhindwara',
+      'Singrauli',
+      'Katni',
+      'Morena',
+    ],
+  },
+  {
+    code: 'KA',
+    name: 'Karnataka',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 25001,
+    ptStandardMonthly: 200,
+    ptNote: '₹200/mo above ₹25,000/mo (up to ₹25,000 Nil)',
+    districts: [
+      'Bengaluru Urban',
+      'Bengaluru Rural',
+      'Mysuru',
+      'Dakshina Kannada (Mangaluru)',
+      'Dharwad (Hubballi)',
+      'Belagavi',
+      'Kalaburagi',
+      'Ballari',
+      'Tumakuru',
+      'Shivamogga',
+      'Udupi',
+      'Davanagere',
+    ],
+  },
+  {
+    code: 'WB',
+    name: 'West Bengal',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 20001,
+    ptStandardMonthly: 140,
+    ptNote: '₹100–₹208/mo above ₹20,000/mo (2026 revised slab)',
+    districts: [
+      'Kolkata',
+      'Howrah',
+      'North 24 Parganas',
+      'South 24 Parganas',
+      'Hooghly',
+      'Darjeeling',
+      'Paschim Bardhaman',
+      'Purba Bardhaman',
+      'Nadia',
+      'Murshidabad',
+      'Jalpaiguri',
+      'Malda',
+      'Paschim Medinipur',
+    ],
+  },
+  {
+    code: 'TN',
+    name: 'Tamil Nadu',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 3501,
+    ptStandardMonthly: 208,
+    ptNote: 'Slab-based ₹23–₹208/mo above ₹3,500/mo',
+    districts: [
+      'Chennai',
+      'Coimbatore',
+      'Madurai',
+      'Tiruchirappalli',
+      'Salem',
+      'Tiruppur',
+      'Erode',
+      'Vellore',
+      'Kanchipuram',
+      'Chengalpattu',
+      'Thanjavur',
+      'Tirunelveli',
+    ],
+  },
+  {
+    code: 'HR',
+    name: 'Haryana',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Haryana',
+    districts: [
+      'Gurugram',
+      'Faridabad',
+      'Panipat',
+      'Ambala',
+      'Karnal',
+      'Hisar',
+      'Rohtak',
+      'Sonipat',
+      'Panchkula',
+      'Rewari',
+      'Yamunanagar',
+      'Kurukshetra',
+    ],
+  },
+  {
+    code: 'PB',
+    name: 'Punjab',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No standard monthly Professional Tax for regular shop salaries in Punjab',
+    districts: [
+      'Ludhiana',
+      'Amritsar',
+      'Jalandhar',
+      'Patiala',
+      'SAS Nagar (Mohali)',
+      'Bathinda',
+      'Hoshiarpur',
+      'Pathankot',
+      'Moga',
+      'Sangrur',
+    ],
+  },
+  {
+    code: 'JH',
+    name: 'Jharkhand',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 25001,
+    ptStandardMonthly: 100,
+    ptNote: 'Applies above ₹25,000/mo (₹3L/yr slab)',
+    districts: [
+      'Ranchi',
+      'East Singhbhum (Jamshedpur)',
+      'Dhanbad',
+      'Bokaro',
+      'Hazaribagh',
+      'Deoghar',
+      'Giridih',
+      'Ramgarh',
+      'Palamu',
+      'Dumka',
+    ],
+  },
+  {
+    code: 'TS',
+    name: 'Telangana',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 15001,
+    ptStandardMonthly: 200,
+    ptNote: '₹150/mo (₹15k–₹20k), ₹200/mo (>₹20k)',
+    districts: [
+      'Hyderabad',
+      'Rangareddy',
+      'Medchal-Malkajgiri',
+      'Warangal',
+      'Karimnagar',
+      'Nizamabad',
+      'Khammam',
+      'Nalgonda',
+      'Sangareddy',
+    ],
+  },
+  {
+    code: 'AP',
+    name: 'Andhra Pradesh',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 15001,
+    ptStandardMonthly: 200,
+    ptNote: '₹150/mo (₹15k–₹20k), ₹200/mo (>₹20k)',
+    districts: [
+      'Visakhapatnam',
+      'NTR (Vijayawada)',
+      'Guntur',
+      'Tirupati',
+      'Kurnool',
+      'Kakinada',
+      'Nellore',
+      'Anantapur',
+      'East Godavari',
+    ],
+  },
+  {
+    code: 'KL',
+    name: 'Kerala',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 2000,
+    ptStandardMonthly: 208,
+    ptNote: 'Half-yearly slab (up to ₹208/mo equivalent)',
+    districts: [
+      'Ernakulam (Kochi)',
+      'Thiruvananthapuram',
+      'Kozhikode',
+      'Thrissur',
+      'Malappuram',
+      'Kannur',
+      'Kollam',
+      'Palakkad',
+      'Kottayam',
+      'Alappuzha',
+    ],
+  },
+  {
+    code: 'OR',
+    name: 'Odisha',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'Professional Tax abolished in Odisha (effective April 2026)',
+    districts: [
+      'Khordha (Bhubaneswar)',
+      'Cuttack',
+      'Sundargarh (Rourkela)',
+      'Ganjam (Berhampur)',
+      'Puri',
+      'Sambalpur',
+      'Balasore',
+      'Mayurbhanj',
+    ],
+  },
+  {
+    code: 'AS',
+    name: 'Assam',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 15001,
+    ptStandardMonthly: 180,
+    ptNote: '₹180/mo (₹15k–₹25k), ₹208/mo (>₹25k)',
+    districts: [
+      'Kamrup Metropolitan (Guwahati)',
+      'Dibrugarh',
+      'Jorhat',
+      'Cachar (Silchar)',
+      'Nagaon',
+      'Tinsukia',
+      'Sonitpur',
+      'Barpeta',
+    ],
+  },
+  {
+    code: 'CG',
+    name: 'Chhattisgarh',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'Salaried staff are exempt from Professional Tax in Chhattisgarh',
+    districts: [
+      'Raipur',
+      'Durg (Bhilai)',
+      'Bilaspur',
+      'Korba',
+      'Raigarh',
+      'Rajnandgaon',
+      'Bastar (Jagdalpur)',
+      'Surguja (Ambikapur)',
+      'Dhamtari',
+      'Janjgir-Champa',
+      'Mahasamund',
+      'Kanker',
+      'Kabirdham (Kawardha)',
+      'Balod',
+      'Baloda Bazar',
+      'Bemetara',
+      'Jashpur',
+      'Mungeli',
+      'Surajpur',
+      'Koriya',
+    ],
+  },
+  {
+    code: 'UK',
+    name: 'Uttarakhand',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Uttarakhand',
+    districts: [
+      'Dehradun',
+      'Haridwar',
+      'Nainital (Haldwani)',
+      'Udham Singh Nagar',
+      'Tehri Garhwal',
+      'Almora',
+      'Pauri Garhwal',
+    ],
+  },
+  {
+    code: 'HP',
+    name: 'Himachal Pradesh',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Himachal Pradesh',
+    districts: [
+      'Shimla',
+      'Kangra (Dharamshala)',
+      'Solan',
+      'Mandi',
+      'Kullu',
+      'Una',
+      'Hamirpur',
+      'Sirmaur',
+    ],
+  },
+  {
+    code: 'JK',
+    name: 'Jammu & Kashmir',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in J&K',
+    districts: ['Jammu', 'Srinagar', 'Anantnag', 'Baramulla', 'Udhampur', 'Kathua'],
+  },
+  {
+    code: 'GA',
+    name: 'Goa',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Goa',
+    districts: ['North Goa (Panaji)', 'South Goa (Margao)'],
+  },
+  {
+    code: 'CH',
+    name: 'Chandigarh',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Chandigarh',
+    districts: ['Chandigarh'],
+  },
+  {
+    code: 'TR',
+    name: 'Tripura',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 7501,
+    ptStandardMonthly: 208,
+    ptNote: 'Slab-based above ₹7,500/mo',
+    districts: ['West Tripura (Agartala)', 'South Tripura', 'North Tripura', 'Gomati'],
+  },
+  {
+    code: 'ML',
+    name: 'Meghalaya',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 4167,
+    ptStandardMonthly: 208,
+    ptNote: 'Slab-based above ₹50k/yr',
+    districts: ['East Khasi Hills (Shillong)', 'West Garo Hills (Tura)', 'Ri Bhoi'],
+  },
+  {
+    code: 'MN',
+    name: 'Manipur',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 4167,
+    ptStandardMonthly: 208,
+    ptNote: 'Slab-based above ₹50k/yr',
+    districts: ['Imphal West', 'Imphal East', 'Thoubal', 'Churachandpur'],
+  },
+  {
+    code: 'MZ',
+    name: 'Mizoram',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 5001,
+    ptStandardMonthly: 208,
+    ptNote: 'Slab-based above ₹5,000/mo',
+    districts: ['Aizawl', 'Lunglei', 'Champhai'],
+  },
+  {
+    code: 'NL',
+    name: 'Nagaland',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 4001,
+    ptStandardMonthly: 208,
+    ptNote: 'Slab-based above ₹4,000/mo',
+    districts: ['Dimapur', 'Kohima', 'Mokokchung'],
+  },
+  {
+    code: 'SK',
+    name: 'Sikkim',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 20001,
+    ptStandardMonthly: 200,
+    ptNote: 'Applies above ₹20,000/mo',
+    districts: ['Gangtok', 'Namchi', 'Gyalshing'],
+  },
+  {
+    code: 'AR',
+    name: 'Arunachal Pradesh',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Arunachal Pradesh',
+    districts: ['Papum Pare (Itanagar)', 'Tawang', 'East Siang'],
+  },
+  {
+    code: 'PY',
+    name: 'Puducherry',
+    hasProfessionalTax: true,
+    ptMinMonthlySalary: 16667,
+    ptStandardMonthly: 150,
+    ptNote: 'Half-yearly slab above ₹1L/6-months',
+    districts: ['Puducherry', 'Karaikal', 'Yanam', 'Mahe'],
+  },
+  {
+    code: 'DN',
+    name: 'Dadra & Nagar Haveli and Daman & Diu',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in DNH & DD',
+    districts: ['Dadra & Nagar Haveli (Silvassa)', 'Daman', 'Diu'],
+  },
+  {
+    code: 'AN',
+    name: 'Andaman & Nicobar',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in A&N Islands',
+    districts: ['South Andaman (Port Blair)', 'North & Middle Andaman', 'Nicobar'],
+  },
+  {
+    code: 'LA',
+    name: 'Ladakh',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Ladakh',
+    districts: ['Leh', 'Kargil'],
+  },
+  {
+    code: 'LD',
+    name: 'Lakshadweep',
+    hasProfessionalTax: false,
+    ptMinMonthlySalary: 0,
+    ptStandardMonthly: 0,
+    ptNote: 'No Professional Tax in Lakshadweep',
+    districts: ['Kavaratti', 'Agatti', 'Minicoy'],
+  },
+];
+
+export const POPULAR_STATE_CODES = [
+  'BR',
+  'UP',
+  'DL',
+  'MH',
+  'GJ',
+  'RJ',
+  'MP',
+  'CG',
+  'KA',
+  'WB',
+  'TN',
+  'HR',
+  'JH',
+  'PB',
+  'OR',
+  'TS',
+  'AP',
+  'KL',
+  'AS',
+  'UK',
+  'HP',
+];
+
+const STATE_SEARCH_ALIASES: Record<string, string[]> = {
+  CG: ['chattigarh', 'chattisgarh', 'chhatisgarh', 'chhattishgarh', 'cg'],
+  OR: ['orissa', 'odisa', 'odisha'],
+  UK: ['uttaranchal', 'uttrakhand', 'uttarakhand'],
+  PY: ['pondicherry', 'pondi', 'puducherry'],
+  MH: ['maharastra', 'mumbai', 'bombay', 'pune'],
+  GJ: ['gujrat', 'gujarat', 'ahmedabad', 'surat'],
+  RJ: ['rajastan', 'rajashthan', 'rajasthan', 'jaipur'],
+  KA: ['karnatak', 'karnataka', 'bangalore', 'bengaluru'],
+  TS: ['telengana', 'telangana', 'hyderabad'],
+  JH: ['jharkand', 'jharkhand', 'ranchi'],
+  WB: ['bengal', 'west bengal', 'kolkata', 'calcutta'],
+  TN: ['tamilnadu', 'tamil nadu', 'chennai', 'madras'],
+  JK: ['jammu', 'kashmir', 'j&k', 'jk'],
+  DL: ['new delhi', 'ncr', 'delhi'],
+  UP: ['uttarpradesh', 'up', 'lucknow', 'noida'],
+  MP: ['madhyapradesh', 'mp', 'indore', 'bhopal'],
+  AP: ['andhra', 'andhrapradesh', 'ap'],
+  HP: ['himachal', 'shimla'],
+  DN: ['daman', 'diu', 'dadra', 'silvassa'],
+  AN: ['andaman', 'nicobar', 'port blair'],
+};
+
+const ALL_STATES_SORTED: IndianStateRule[] = [...INDIAN_STATES].sort((a, b) =>
+  a.name.localeCompare(b.name)
+);
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  let i = 0;
+  for (let j = 0; j < haystack.length && i < needle.length; j++) {
+    if (needle[i] === haystack[j]) i++;
+  }
+  return i === needle.length;
+}
+
+/**
+ * Returns all 36 Indian States & UTs alphabetically when query is empty,
+ * and supports direct name/code/district/alias & typo-tolerant matching when searching.
+ */
+export function searchIndianStates(query: string): IndianStateRule[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return ALL_STATES_SORTED;
+
+  const compactQ = q.replace(/[^a-z0-9]/g, '');
+
+  return ALL_STATES_SORTED.filter((st) => {
+    const nameLower = st.name.toLowerCase();
+    const codeLower = st.code.toLowerCase();
+    if (nameLower.includes(q) || codeLower === q) return true;
+
+    const aliases = STATE_SEARCH_ALIASES[st.code] || [];
+    if (aliases.some((al) => al.includes(q) || q.includes(al))) return true;
+
+    if (st.districts.some((d) => d.toLowerCase().includes(q))) return true;
+
+    if (compactQ.length >= 3) {
+      const compactName = nameLower.replace(/[^a-z0-9]/g, '');
+      if (isSubsequence(compactQ, compactName)) return true;
+      if (
+        aliases.some((al) =>
+          isSubsequence(compactQ, al.replace(/[^a-z0-9]/g, ''))
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+export interface StaffRangeOption {
+  id: BusinessStaffRangeId;
+  label: string;
+  sub: string;
+  representativeMax: number;
+}
+
+export const STAFF_RANGE_OPTIONS: StaffRangeOption[] = [
+  {
+    id: '1_9',
+    label: '1 – 9 Staff',
+    sub: 'Small Shop / Team',
+    representativeMax: 9,
+  },
+  {
+    id: '10_19',
+    label: '10 – 19 Staff',
+    sub: 'ESIC Threshold (10+)',
+    representativeMax: 15,
+  },
+  {
+    id: '20_49',
+    label: '20 – 49 Staff',
+    sub: 'PF & ESIC Active (20+)',
+    representativeMax: 30,
+  },
+  {
+    id: '50_plus',
+    label: '50+ Staff',
+    sub: 'Full Company Payroll',
+    representativeMax: 60,
+  },
+];
+
+export interface SalaryRangeOption {
+  id: BusinessSalaryRangeId;
+  label: string;
+  sub: string;
+  representativeMax: number;
+}
+
+export const SALARY_RANGE_OPTIONS: SalaryRangeOption[] = [
+  {
+    id: 'up_to_10k',
+    label: 'Up to ₹10,000',
+    sub: 'Basic Staff Pay',
+    representativeMax: 10000,
+  },
+  {
+    id: '10k_15k',
+    label: '₹10,001 – ₹15,000',
+    sub: 'Standard Staff',
+    representativeMax: 15000,
+  },
+  {
+    id: '15k_21k',
+    label: '₹15,001 – ₹21,000',
+    sub: 'ESIC Limit ₹21k',
+    representativeMax: 20000,
+  },
+  {
+    id: '21k_25k',
+    label: '₹21,001 – ₹25,000',
+    sub: 'Above ESIC · PF Ceiling',
+    representativeMax: 25000,
+  },
+  {
+    id: '25k_100k',
+    label: '₹25,001 – ₹1,00,000',
+    sub: 'No Income Tax (TDS)',
+    representativeMax: 45000,
+  },
+  {
+    id: 'above_106k',
+    label: 'Above ₹1,06,250',
+    sub: '₹12.75L+/yr · TDS Applies',
+    representativeMax: 120000,
+  },
+];
+
+export function getStateRule(stateCode: string): IndianStateRule {
+  return (
+    INDIAN_STATES.find((s) => s.code === stateCode) ||
+    INDIAN_STATES.find((s) => s.code === 'BR') ||
+    INDIAN_STATES[0]
+  );
+}
+
+export function inferStaffRangeId(count: number): BusinessStaffRangeId {
+  if (count >= 50) return '50_plus';
+  if (count >= 20) return '20_49';
+  if (count >= 10) return '10_19';
+  return '1_9';
+}
+
+export function inferSalaryRangeId(salary: number): BusinessSalaryRangeId {
+  if (salary > 106250) return 'above_106k';
+  if (salary > 25000) return '25k_100k';
+  if (salary > 21000) return '21k_25k';
+  if (salary > 15000) return '15k_21k';
+  if (salary > 10000) return '10k_15k';
+  return 'up_to_10k';
+}
+
+export interface ComplianceRuleItem {
+  key: 'esic' | 'pf' | 'pt' | 'tds' | 'tada';
+  title: string;
+  shortLabel: string;
+  applies: boolean;
+  optional?: boolean;
+  statusLabel: string;
+  reason: string;
+  rateSummary: string;
+}
+
+export type BusinessSystemTier = 'simple' | 'statutory_lite' | 'full_payroll';
+
+export interface BusinessComplianceEvaluation {
+  tier: BusinessSystemTier;
+  tierTitle: string;
+  tierSummary: string;
+  esicApplies: boolean;
+  pfApplies: boolean;
+  ptApplies: boolean;
+  tdsApplies: boolean;
+  taDaRecommended: boolean;
+  items: ComplianceRuleItem[];
+  stateRule: IndianStateRule;
+}
+
+/**
+ * Evaluates Indian statutory payroll applicability from Business Setup answers.
+ * Rules used (FY 2025-26 / 2026-27):
+ * - ESIC: >= 10 staff AND monthly gross salary <= ₹21,000 (0.75% Emp + 3.25% Er)
+ * - EPF / PF: >= 20 staff (mandatory for Basic+DA up to statutory ₹15k/₹25k ceiling; 12% Emp + 12% Er)
+ * - Professional Tax (PT): State-specific threshold & slab
+ * - Income Tax (TDS): New Tax Regime zero tax up to ₹12,75,000/yr (~₹1,06,250/mo incl. ₹75k std deduction)
+ * - TA / DA: Optional employer policy (suggested for Company, Factory, Contractor, Coaching)
+ */
+export function evaluateBusinessCompliance(input: {
+  businessTypeId: string;
+  maxStaffCount: number;
+  maxStaffSalary: number;
+  stateCode: string;
+}): BusinessComplianceEvaluation {
+  const stateRule = getStateRule(input.stateCode);
+  const staff = Math.max(1, Math.round(input.maxStaffCount || 1));
+  const salary = Math.max(0, Math.round(input.maxStaffSalary || 0));
+
+  // Non-payroll business domains: Landlord (Tenants & Rent) and Coaching (Students & Fees)
+  if (input.businessTypeId === 'landlord') {
+    const highRentTds = salary > 50000;
+    return {
+      tier: 'simple',
+      tierTitle: 'Property & Rent System',
+      tierSummary: highRentTds
+        ? 'Monthly Rent, Bijli/Water Bills, Tenant Ledger & Rent Receipt (TDS u/s 194-IB info for rent >₹50k).'
+        : 'Monthly Rent, Bijli/Water Bills, Tenant Ledger & Instant Rent Receipts.',
+      esicApplies: false,
+      pfApplies: false,
+      ptApplies: false,
+      tdsApplies: false,
+      taDaRecommended: false,
+      items: highRentTds
+        ? [
+            {
+              key: 'tds',
+              title: 'Rent TDS Note (Section 194-IB)',
+              shortLabel: 'Rent > ₹50,000/mo',
+              applies: true,
+              statusLabel: 'Info',
+              reason: 'Tenant deducts 2% TDS u/s 194-IB on monthly rent above ₹50,000',
+              rateSummary: 'Rent Receipt + PAN ready',
+            },
+          ]
+        : [],
+      stateRule,
+    };
+  }
+
+  if (input.businessTypeId === 'coaching') {
+    return {
+      tier: 'simple',
+      tierTitle: 'Coaching Student & Fee System',
+      tierSummary:
+        'Daily Class Roll-Call, Monthly Student Fee Collection, Books/Exam Charges & Fee Receipts.',
+      esicApplies: false,
+      pfApplies: false,
+      ptApplies: false,
+      tdsApplies: false,
+      taDaRecommended: false,
+      items: [],
+      stateRule,
+    };
+  }
+
+  const esicApplies = staff >= 10 && salary > 0 && salary <= 21000;
+  const pfApplies = staff >= 20;
+  const ptApplies =
+    stateRule.hasProfessionalTax &&
+    salary >= stateRule.ptMinMonthlySalary &&
+    stateRule.ptMinMonthlySalary > 0;
+  const tdsApplies = salary > 106250; // > ₹12.75L/year New Tax Regime
+  const taDaRecommended = ['company', 'factory', 'contractor'].includes(
+    input.businessTypeId
+  );
+
+  const items: ComplianceRuleItem[] = [
+    {
+      key: 'esic',
+      title: 'ESIC (Medical Insurance)',
+      shortLabel: 'ESIC',
+      applies: esicApplies,
+      statusLabel: esicApplies ? 'Applies' : 'Not Required',
+      reason: esicApplies
+        ? `${staff} staff (≥10) & salary ₹${salary.toLocaleString('en-IN')} ≤ ₹21,000`
+        : staff < 10
+          ? `Less than 10 staff (${staff} selected)`
+          : `Salary ₹${salary.toLocaleString('en-IN')} is above ₹21,000 ESIC limit`,
+      rateSummary: 'Employee 0.75% · Employer 3.25%',
+    },
+    {
+      key: 'pf',
+      title: 'EPF / PF (Provident Fund)',
+      shortLabel: 'EPF / PF',
+      applies: pfApplies,
+      statusLabel: pfApplies ? 'Applies' : 'Not Required',
+      reason: pfApplies
+        ? `${staff} staff (≥20 statutory limit)`
+        : `Less than 20 staff (${staff} selected)`,
+      rateSummary: 'Employee 12% · Employer 12%',
+    },
+    {
+      key: 'pt',
+      title: `Professional Tax (${stateRule.name})`,
+      shortLabel: 'Prof. Tax',
+      applies: ptApplies,
+      statusLabel: ptApplies ? 'Applies' : 'Not Required',
+      reason: !stateRule.hasProfessionalTax
+        ? stateRule.ptNote
+        : ptApplies
+          ? `${stateRule.ptNote}`
+          : `${stateRule.name} PT starts at ₹${stateRule.ptMinMonthlySalary.toLocaleString('en-IN')}/mo`,
+      rateSummary: ptApplies
+        ? `~₹${computeMonthlyPt(salary, stateRule)}/month`
+        : '₹0/month',
+    },
+    {
+      key: 'tds',
+      title: 'Income Tax (TDS)',
+      shortLabel: 'TDS',
+      applies: tdsApplies,
+      statusLabel: tdsApplies ? 'Applies' : 'Not Required',
+      reason: tdsApplies
+        ? 'Above ₹12.75L/yr (₹1,06,250/mo) New Tax Regime'
+        : 'Zero tax up to ₹12.75L/yr (₹1,06,250/mo)',
+      rateSummary: tdsApplies ? 'New Regime Slab Auto-Calc' : '₹0/month',
+    },
+    {
+      key: 'tada',
+      title: 'TA / DA Allowances',
+      shortLabel: 'TA / DA',
+      applies: taDaRecommended,
+      optional: true,
+      statusLabel: taDaRecommended ? 'Recommended' : 'Optional',
+      reason: 'Owner policy — turn ON anytime for travel or dearness allowance',
+      rateSummary: 'Custom ₹ TA / % DA',
+    },
+  ];
+
+  const activeStatutoryCount = [esicApplies, pfApplies, ptApplies, tdsApplies].filter(
+    Boolean
+  ).length;
+
+  let tier: BusinessSystemTier = 'simple';
+  let tierTitle = 'Simple Business Payroll';
+  let tierSummary =
+    'Clean Attendance + Salary + Advance ledger with zero unnecessary tax clutter.';
+
+  if (pfApplies || tdsApplies || activeStatutoryCount >= 2) {
+    tier = 'full_payroll';
+    tierTitle = 'Full Statutory Payroll System';
+    tierSummary =
+      'Auto-calculates active statutory deductions (PF / ESIC / PT / TDS) & allowances.';
+  } else if (esicApplies || ptApplies) {
+    tier = 'statutory_lite';
+    tierTitle = 'Smart Compliance Payroll';
+    tierSummary = `Auto-configured with ${[
+      esicApplies ? 'ESIC' : '',
+      ptApplies ? `${stateRule.code} PT` : '',
+    ]
+      .filter(Boolean)
+      .join(' + ')} directly in monthly salary.`;
+  }
+
+  return {
+    tier,
+    tierTitle,
+    tierSummary,
+    esicApplies,
+    pfApplies,
+    ptApplies,
+    tdsApplies,
+    taDaRecommended,
+    items,
+    stateRule,
+  };
+}
+
+export function computeMonthlyPt(
+  monthlySalary: number,
+  stateRule: IndianStateRule
+): number {
+  if (!stateRule.hasProfessionalTax || monthlySalary < stateRule.ptMinMonthlySalary) {
+    return 0;
+  }
+  // Accurate quick slabs for top states
+  if (stateRule.code === 'MH') {
+    return monthlySalary > 10000 ? 200 : 175;
+  }
+  if (stateRule.code === 'TS' || stateRule.code === 'AP') {
+    return monthlySalary > 20000 ? 200 : 150;
+  }
+  if (stateRule.code === 'WB') {
+    if (monthlySalary > 100000) return 208;
+    if (monthlySalary > 50000) return 170;
+    if (monthlySalary > 30000) return 140;
+    return 100;
+  }
+  if (stateRule.code === 'AS') {
+    return monthlySalary > 25000 ? 208 : 180;
+  }
+  if (stateRule.code === 'MP') {
+    if (monthlySalary > 33333) return 208;
+    if (monthlySalary > 25000) return 167;
+    return 125;
+  }
+  return stateRule.ptStandardMonthly;
+}
+
+/**
+ * Estimates monthly Income Tax TDS under New Tax Regime (FY 2025-26 / 2026-27)
+ * Standard Deduction: ₹75,000; Section 87A zero-tax threshold: ₹12,00,000 taxable (₹12,75,000 gross).
+ */
+export function computeMonthlyTds(monthlyGross: number): number {
+  const annualGross = monthlyGross * 12;
+  if (annualGross <= 1275000) return 0;
+  const taxable = Math.max(0, annualGross - 75000);
+
+  let annualTax = 0;
+  const slabs: Array<[number, number, number]> = [
+    [400000, 800000, 0.05],
+    [800000, 1200000, 0.1],
+    [1200000, 1600000, 0.15],
+    [1600000, 2000000, 0.2],
+    [2000000, 2400000, 0.25],
+    [2400000, Infinity, 0.3],
+  ];
+  for (const [low, high, rate] of slabs) {
+    if (taxable > low) {
+      annualTax += (Math.min(taxable, high) - low) * rate;
+    }
+  }
+  // Marginal relief just above ₹12L taxable
+  if (taxable > 1200000 && annualTax > taxable - 1200000) {
+    annualTax = taxable - 1200000;
+  }
+  // Add 4% Health & Education Cess
+  const withCess = annualTax * 1.04;
+  return Math.round(withCess / 12);
+}
+
+export interface StaffStatutoryPayrollBreakdown {
+  hasAnyAdjustment: boolean;
+  taAmount: number;
+  daAmount: number;
+  totalAllowances: number;
+  esicEmployee: number;
+  esicEmployer: number;
+  pfEmployee: number;
+  pfEmployer: number;
+  professionalTax: number;
+  tdsAmount: number;
+  totalStatutoryDeductions: number;
+  netAdjustment: number; // +allowances - statutoryDeductions
+}
+
+/**
+ * Computes individual staff monthly allowances (TA/DA) and statutory deductions
+ * (ESIC, EPF, PT, TDS) strictly based on the owner's active BusinessSetupProfile
+ * and the individual staff member's actual monthly salary & earned pay.
+ */
+export function calculateStaffStatutoryPayroll(
+  monthlySalary: number,
+  earnedGross: number,
+  profile?: BusinessSetupProfile | null
+): StaffStatutoryPayrollBreakdown {
+  if (
+    !profile ||
+    monthlySalary <= 0 ||
+    profile.businessTypeId === 'landlord' ||
+    profile.businessTypeId === 'coaching'
+  ) {
+    return {
+      hasAnyAdjustment: false,
+      taAmount: 0,
+      daAmount: 0,
+      totalAllowances: 0,
+      esicEmployee: 0,
+      esicEmployer: 0,
+      pfEmployee: 0,
+      pfEmployer: 0,
+      professionalTax: 0,
+      tdsAmount: 0,
+      totalStatutoryDeductions: 0,
+      netAdjustment: 0,
+    };
+  }
+
+  const ratio =
+    monthlySalary > 0 ? Math.min(1, Math.max(0, earnedGross / monthlySalary)) : 0;
+
+  // TA / DA (pro-rated with earned ratio if partial month)
+  const taAmount =
+    profile.enableTa && profile.defaultTaAmount > 0
+      ? Math.round(profile.defaultTaAmount * ratio)
+      : 0;
+  const daAmount =
+    profile.enableDa && profile.defaultDaPercent > 0
+      ? Math.round((earnedGross * profile.defaultDaPercent) / 100)
+      : 0;
+  const totalAllowances = taAmount + daAmount;
+
+  const grossForStatutory = Math.max(0, earnedGross + totalAllowances);
+
+  // ESIC: Applies only to employees whose monthly salary <= ₹21,000
+  const esicEligibleForStaff = profile.enableEsic && monthlySalary <= 21000;
+  const esicEmployee = esicEligibleForStaff
+    ? Math.ceil(grossForStatutory * 0.0075)
+    : 0;
+  const esicEmployer = esicEligibleForStaff
+    ? Math.ceil(grossForStatutory * 0.0325)
+    : 0;
+
+  // EPF / PF: 12% on earned basic+DA capped at statutory ₹15,000 ceiling (or actual if lower)
+  const pfWageBase = Math.min(earnedGross + daAmount, 15000);
+  const pfEmployee = profile.enablePf ? Math.round(pfWageBase * 0.12) : 0;
+  const pfEmployer = profile.enablePf ? Math.round(pfWageBase * 0.12) : 0;
+
+  // Professional Tax: State-specific on earned gross
+  const stateRule = getStateRule(profile.stateCode);
+  const professionalTax =
+    profile.enablePt && grossForStatutory > 0
+      ? computeMonthlyPt(monthlySalary, stateRule)
+      : 0;
+
+  // TDS: New Tax Regime monthly deduction if staff salary > ₹1,06,250/mo
+  const tdsAmount =
+    profile.enableTds && monthlySalary > 106250
+      ? computeMonthlyTds(monthlySalary)
+      : 0;
+
+  const totalStatutoryDeductions =
+    esicEmployee + pfEmployee + professionalTax + tdsAmount;
+  const netAdjustment = totalAllowances - totalStatutoryDeductions;
+  const hasAnyAdjustment =
+    totalAllowances > 0 || totalStatutoryDeductions > 0;
+
+  return {
+    hasAnyAdjustment,
+    taAmount,
+    daAmount,
+    totalAllowances,
+    esicEmployee,
+    esicEmployer,
+    pfEmployee,
+    pfEmployer,
+    professionalTax,
+    tdsAmount,
+    totalStatutoryDeductions,
+    netAdjustment,
+  };
+}
+
+export function buildBusinessProfileFromWizard(params: {
+  businessTypeId: string;
+  businessTypeLabel: string;
+  maxStaffCount: number;
+  maxStaffSalary: number;
+  stateCode: string;
+  district: string;
+}): BusinessSetupProfile {
+  const evalRes = evaluateBusinessCompliance(params);
+  return {
+    businessTypeId: params.businessTypeId,
+    businessTypeLabel: params.businessTypeLabel,
+    staffRangeId: inferStaffRangeId(params.maxStaffCount),
+    maxStaffCount: Math.max(1, Math.round(params.maxStaffCount)),
+    salaryRangeId: inferSalaryRangeId(params.maxStaffSalary),
+    maxStaffSalary: Math.max(0, Math.round(params.maxStaffSalary)),
+    stateCode: evalRes.stateRule.code,
+    stateName: evalRes.stateRule.name,
+    district: params.district.trim() || evalRes.stateRule.districts[0] || '',
+    enableEsic: evalRes.esicApplies,
+    enablePf: evalRes.pfApplies,
+    enablePt: evalRes.ptApplies,
+    enableTds: evalRes.tdsApplies,
+    enableTa: false,
+    enableDa: false,
+    defaultTaAmount: 500,
+    defaultDaPercent: 10,
+    updatedAt: Date.now(),
+  };
+}
+
+export function loadBusinessProfile(): BusinessSetupProfile | null {
+  try {
+    const raw = localStorage.getItem(BUSINESS_PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<BusinessSetupProfile>;
+    if (!parsed || !parsed.stateCode || !parsed.businessTypeId) return null;
+    const base = buildBusinessProfileFromWizard({
+      businessTypeId: parsed.businessTypeId,
+      businessTypeLabel: parsed.businessTypeLabel || 'Business',
+      maxStaffCount: parsed.maxStaffCount || 1,
+      maxStaffSalary: parsed.maxStaffSalary || 0,
+      stateCode: parsed.stateCode,
+      district: parsed.district || '',
+    });
+    return {
+      ...base,
+      enableTa: Boolean(parsed.enableTa),
+      enableDa: Boolean(parsed.enableDa),
+      defaultTaAmount: parsed.defaultTaAmount ?? 500,
+      defaultDaPercent: parsed.defaultDaPercent ?? 10,
+      updatedAt: parsed.updatedAt || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveBusinessProfile(
+  profile: BusinessSetupProfile | null
+): void {
+  try {
+    if (!profile) {
+      localStorage.removeItem(BUSINESS_PROFILE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(
+        BUSINESS_PROFILE_STORAGE_KEY,
+        JSON.stringify(profile)
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}

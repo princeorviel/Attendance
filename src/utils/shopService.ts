@@ -30,6 +30,7 @@ import {
   ShopShareDoc,
   StaffDirectoryCard,
   Story,
+  UserAccountType,
   UserShopSummary,
 } from '../types';
 import { DEFAULT_SHOP_CLOSE_TIME, isValidHHMM } from './dataLock';
@@ -83,6 +84,8 @@ function sanitizeStoriesForFirestore(stories: Story[] | undefined): Story[] {
 export async function ensureUserDoc(user: User): Promise<{
   activeShopId: string;
   shopIds: string[];
+  userType?: UserAccountType;
+  phone?: string;
 }> {
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
@@ -95,11 +98,16 @@ export async function ensureUserDoc(user: User): Promise<{
 
   if (snap.exists()) {
     const data = snap.data();
+    const rawType = data.userType;
+    const userType: UserAccountType | undefined =
+      rawType === 'shopkeeper' || rawType === 'staff' ? rawType : undefined;
     return {
       activeShopId: String(data.activeShopId || ''),
       shopIds: Array.isArray(data.shopIds)
         ? data.shopIds.map((x) => String(x)).filter(Boolean)
         : [],
+      userType,
+      phone: typeof data.phone === 'string' ? data.phone : '',
     };
   }
 
@@ -117,6 +125,41 @@ export async function ensureUserDoc(user: User): Promise<{
     return { activeShopId: '', shopIds: [] };
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function saveUserAccountCategory(
+  user: User,
+  userType: UserAccountType,
+  phone = ''
+): Promise<void> {
+  const path = `users/${user.uid}`;
+  const ref = doc(db, 'users', user.uid);
+  const cleanPhone = normalizeMobileNumber(phone);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid: user.uid,
+        email: clampStr(user.email || 'user@example.com', 200),
+        displayName: clampStr(user.displayName || user.email || 'User', 100) || 'User',
+        photoUrl: clampStr(user.photoURL || '', 1000),
+        activeShopId: '',
+        shopIds: [],
+        userType,
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    await updateDoc(ref, {
+      userType,
+      ...(cleanPhone ? { phone: cleanPhone } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -310,12 +353,13 @@ export async function createShopWorkspace(
   user: User,
   shopName: string,
   localAccounts: Account[],
-  ownerPhone = ''
+  ownerPhone = '',
+  options?: { allowEmptyPhone?: boolean }
 ): Promise<{ shop: ShopDoc; member: ShopMemberDoc }> {
   const cleanOwnerPhone = normalizeMobileNumber(
     ownerPhone || localAccounts[0]?.ph || ''
   );
-  if (!isValidMobileNumber(cleanOwnerPhone)) {
+  if (!options?.allowEmptyPhone && !isValidMobileNumber(cleanOwnerPhone)) {
     throw new Error(
       'Owner 10-digit mobile number is required to create a shop and add staff.'
     );

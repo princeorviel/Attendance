@@ -8,7 +8,13 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { Account, AttendanceStatus, DataMismatchItem, SalaryRule } from '../types';
+import {
+  Account,
+  AttendanceStatus,
+  BusinessSetupProfile,
+  DataMismatchItem,
+  SalaryRule,
+} from '../types';
 import {
   MONTH_NAMES,
   MonthCalculation,
@@ -22,6 +28,11 @@ import {
   getMoneyEntryNote,
   isRegularMoneyEntry,
 } from '../utils/hazri';
+import { calculateStaffStatutoryPayroll } from '../utils/businessCompliance';
+import {
+  BusinessDomainConfig,
+  getDomainConfigById,
+} from '../utils/businessDomain';
 
 interface HisabCardProps {
   account: Account;
@@ -32,6 +43,8 @@ interface HisabCardProps {
   monthEnd: string;
   calculation: MonthCalculation;
   defaultSalaryRule?: SalaryRule;
+  businessProfile?: BusinessSetupProfile | null;
+  domain?: BusinessDomainConfig;
   readOnlyFinance?: boolean;
   readOnlyHint?: string;
   salaryMismatch?: DataMismatchItem | null;
@@ -75,6 +88,8 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   monthEnd: _monthEnd,
   calculation,
   defaultSalaryRule,
+  businessProfile,
+  domain,
   readOnlyFinance,
   readOnlyHint,
   salaryMismatch,
@@ -91,6 +106,10 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   onOpenTransactions,
   onJumpToMonthYear,
 }) => {
+  const activeDomain = domain || getDomainConfigById(businessProfile?.businessTypeId);
+  const isLandlordMode = activeDomain.mode === 'landlord';
+  const isCoachingMode = activeDomain.mode === 'coaching';
+  const isCollectionMode = isLandlordMode || isCoachingMode;
   const [salaryReviewSent, setSalaryReviewSent] = useState(false);
   const [carryForwardOpen, setCarryForwardOpen] = useState(false);
   const {
@@ -180,6 +199,16 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     totalDeductDays > 0.001 &&
     payableDays > 0 &&
     accountedDeductDays + otherDeductDays <= baseDaysUpToDate + 0.001;
+  const statutory = calculateStaffStatutoryPayroll(
+    salary,
+    grossEarned,
+    businessProfile
+  );
+  const collectionTotalBilled = (salary || 0) + (totalAdvance || 0);
+  const collectionDue = collectionTotalBilled - (totalPayment || 0);
+  const adjustedNetBalance = isCollectionMode
+    ? collectionDue
+    : netBalance + statutory.netAdjustment;
   const showTotalRow =
     hasEarningsBasis ||
     hasCarryForward ||
@@ -246,7 +275,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-            {account.name}&apos;s Salary
+            {account.name}&apos;s {activeDomain.tabs.salary}
           </h2>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             {typeof monthIndex === 'number' &&
@@ -355,9 +384,9 @@ export const HisabCard: React.FC<HisabCardProps> = ({
               htmlFor="monthly-salary-input"
               className="block truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400"
             >
-              Monthly Salary (₹)
+              {activeDomain.copy.baseAmountLabel} (₹)
             </label>
-            {canEditRule && (
+            {canEditRule && !isCollectionMode && (
               <button
                 type="button"
                 onClick={() => {
@@ -377,7 +406,11 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             inputMode="decimal"
             value={salary || ''}
             readOnly={Boolean(readOnlyFinance)}
-            placeholder={readOnlyFinance ? 'Set by Owner' : 'e.g. 12000'}
+            placeholder={
+              readOnlyFinance
+                ? `Set by ${activeDomain.ownerLabel}`
+                : activeDomain.copy.baseAmountPlaceholder
+            }
             onChange={(e) => {
               if (!readOnlyFinance) {
                 onChangeSalary(parseFloat(e.target.value) || 0);
@@ -394,7 +427,8 @@ export const HisabCard: React.FC<HisabCardProps> = ({
 
       {readOnlyFinance ? (
         <p className="mt-1 text-[11px] font-medium text-slate-400">
-          {readOnlyHint || 'Only the Owner can edit salary'}
+          {readOnlyHint ||
+            `Only the ${activeDomain.ownerLabel} can edit ${activeDomain.copy.baseAmountLabel.toLowerCase()}`}
         </p>
       ) : (
         !hasEarningsBasis &&
@@ -402,39 +436,49 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           <button
             type="button"
             onClick={() => onChangeSalary(lastKnownSalary)}
-            className="mt-1.5 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+            className={`mt-1.5 text-xs font-semibold hover:underline ${activeDomain.theme.accentText}`}
           >
-            Apply previous salary ({formatRs(lastKnownSalary)})
+            Apply previous {activeDomain.copy.baseAmountLabel.toLowerCase()} (
+            {formatRs(lastKnownSalary)})
           </button>
         )
       )}
 
-      {calculation.todayExcludedUnmarked && hasEarningsBasis && (
+      {!isCollectionMode && calculation.todayExcludedUnmarked && hasEarningsBasis && (
         <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
           Today&apos;s attendance is not marked yet — today is excluded from salary until marked.
         </p>
       )}
 
-      {/* 5-Column Summary Strip */}
-      <div className="mt-2.5 grid grid-cols-5 gap-1.5 sm:mt-3.5 sm:gap-2">
-        {STAT_KEYS.map(({ key, colorClass }) => (
-          <div
-            key={key}
-            className="rounded-xl bg-slate-50 px-1 py-2 text-center sm:py-2.5 dark:bg-slate-800/80"
-          >
-            <div className={`font-mono-num text-base font-bold sm:text-xl ${colorClass}`}>
-              {counts[key]}
+      {/* Attendance Summary Strip (Hidden for Landlord; P/A/L/O for Coaching; full 5-col for Payroll) */}
+      {!isLandlordMode && (
+        <div
+          className={`mt-2.5 grid gap-1.5 sm:mt-3.5 sm:gap-2 ${
+            isCoachingMode ? 'grid-cols-4' : 'grid-cols-5'
+          }`}
+        >
+          {(isCoachingMode
+            ? STAT_KEYS.filter((s) => s.key !== 'H')
+            : STAT_KEYS
+          ).map(({ key, colorClass }) => (
+            <div
+              key={key}
+              className="rounded-xl bg-slate-50 px-1 py-2 text-center sm:py-2.5 dark:bg-slate-800/80"
+            >
+              <div className={`font-mono-num text-base font-bold sm:text-xl ${colorClass}`}>
+                {counts[key]}
+              </div>
+              <div className="mt-0.5 text-[10px] font-medium text-slate-500 sm:text-[11px] dark:text-slate-400">
+                {STATUS_META[key].label}
+              </div>
             </div>
-            <div className="mt-0.5 text-[10px] font-medium text-slate-500 sm:text-[11px] dark:text-slate-400">
-              {STATUS_META[key].label}
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       {/* Calculation Breakdown */}
       <div className="mt-2.5 divide-y divide-dashed divide-slate-200 text-[13px] sm:mt-3.5 sm:text-sm dark:divide-slate-700/80">
-        {hasCarryForward && (
+        {hasCarryForward && !isCollectionMode && (
           <div className="py-1 sm:py-1.5">
             <button
               type="button"
@@ -469,7 +513,19 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           </div>
         )}
 
-        {hasEarningsBasis &&
+        {isCollectionMode && salary > 0 && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-slate-700 dark:text-slate-200">
+              {activeDomain.copy.baseAmountLabel}
+            </span>
+            <span className="font-mono-num shrink-0 font-semibold text-slate-900 dark:text-white">
+              {formatRs(salary)}
+            </span>
+          </div>
+        )}
+
+        {!isCollectionMode &&
+          hasEarningsBasis &&
           (showItemizedDeductions ? (
             <>
               <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
@@ -561,11 +617,20 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 className="touch-manipulation group -mx-2 flex min-h-[38px] w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-xl px-2 py-1 text-left transition-colors hover:bg-rose-50/70 active:bg-rose-100/70 dark:hover:bg-rose-950/35"
               >
                 <span className="font-medium text-slate-700 group-hover:text-rose-700 dark:text-slate-200 dark:group-hover:text-rose-300">
-                  Advance Taken
+                  {isCollectionMode
+                    ? activeDomain.copy.chargeOrAdvanceLabel
+                    : 'Advance Taken'}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <span className="font-mono-num font-semibold text-red-600 dark:text-red-400">
-                    − {formatRs(totalAdvance)}
+                  <span
+                    className={`font-mono-num font-semibold ${
+                      isCollectionMode
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-red-600 dark:text-red-400'
+                    }`}
+                  >
+                    {isCollectionMode ? '+ ' : '− '}
+                    {formatRs(totalAdvance)}
                   </span>
                   <ChevronRight className="h-4 w-4 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-rose-600 dark:text-slate-500 dark:group-hover:text-rose-400" />
                 </span>
@@ -573,14 +638,25 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-              <span className="text-slate-600 dark:text-slate-300">Advance Taken</span>
-              <span className="font-mono-num shrink-0 font-medium text-red-600 dark:text-red-400">
-                − {formatRs(totalAdvance)}
+              <span className="text-slate-600 dark:text-slate-300">
+                {isCollectionMode
+                  ? activeDomain.copy.chargeOrAdvanceLabel
+                  : 'Advance Taken'}
+              </span>
+              <span
+                className={`font-mono-num shrink-0 font-medium ${
+                  isCollectionMode
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {isCollectionMode ? '+ ' : '− '}
+                {formatRs(totalAdvance)}
               </span>
             </div>
           ))}
 
-        {totalLoanEmi > 0 && (
+        {!isCollectionMode && totalLoanEmi > 0 && (
           <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span className="font-medium text-amber-800 dark:text-amber-300">
@@ -611,7 +687,9 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 className="touch-manipulation group -mx-2 flex min-h-[38px] w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-xl px-2 py-1 text-left transition-colors hover:bg-emerald-50/70 active:bg-emerald-100/70 dark:hover:bg-emerald-950/35"
               >
                 <span className="font-medium text-slate-700 group-hover:text-emerald-700 dark:text-slate-200 dark:group-hover:text-emerald-300">
-                  Payment Received
+                  {isCollectionMode
+                    ? activeDomain.copy.paymentEntryLabel
+                    : 'Payment Received'}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
                   <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
@@ -623,37 +701,126 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-              <span className="text-slate-600 dark:text-slate-300">Payment Received</span>
+              <span className="text-slate-600 dark:text-slate-300">
+                {isCollectionMode
+                  ? activeDomain.copy.paymentEntryLabel
+                  : 'Payment Received'}
+              </span>
               <span className="font-mono-num shrink-0 font-medium text-emerald-600 dark:text-emerald-400">
                 − {formatRs(totalPayment)}
               </span>
             </div>
           ))}
 
+        {statutory.taAmount > 0 && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-slate-600 dark:text-slate-300">
+              TA (Travel Allowance)
+            </span>
+            <span className="font-mono-num shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">
+              + {formatRs(statutory.taAmount)}
+            </span>
+          </div>
+        )}
+
+        {statutory.daAmount > 0 && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-slate-600 dark:text-slate-300">
+              DA ({businessProfile?.defaultDaPercent || 0}% Allowance)
+            </span>
+            <span className="font-mono-num shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">
+              + {formatRs(statutory.daAmount)}
+            </span>
+          </div>
+        )}
+
+        {statutory.esicEmployee > 0 && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-slate-600 dark:text-slate-300">
+              ESIC (0.75% Emp · Er {formatRs(statutory.esicEmployer)})
+            </span>
+            <span className="font-mono-num shrink-0 font-medium text-rose-600 dark:text-rose-400">
+              − {formatRs(statutory.esicEmployee)}
+            </span>
+          </div>
+        )}
+
+        {statutory.pfEmployee > 0 && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-slate-600 dark:text-slate-300">
+              EPF / PF (12% Emp · Er {formatRs(statutory.pfEmployer)})
+            </span>
+            <span className="font-mono-num shrink-0 font-medium text-rose-600 dark:text-rose-400">
+              − {formatRs(statutory.pfEmployee)}
+            </span>
+          </div>
+        )}
+
+        {statutory.professionalTax > 0 && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-slate-600 dark:text-slate-300">
+              Professional Tax ({businessProfile?.stateCode || 'State'})
+            </span>
+            <span className="font-mono-num shrink-0 font-medium text-rose-600 dark:text-rose-400">
+              − {formatRs(statutory.professionalTax)}
+            </span>
+          </div>
+        )}
+
+        {statutory.tdsAmount > 0 && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-slate-600 dark:text-slate-300">
+              Income Tax (Est. Monthly TDS)
+            </span>
+            <span className="font-mono-num shrink-0 font-medium text-rose-600 dark:text-rose-400">
+              − {formatRs(statutory.tdsAmount)}
+            </span>
+          </div>
+        )}
+
         {showTotalRow && (
           <div className="flex items-center justify-between gap-2 pt-2.5 pb-0.5 text-sm font-bold sm:pt-3 sm:text-base">
             <span className="text-slate-900 dark:text-white">
-              {totalLoanEmi > 0
-                ? 'In-Hand Payable (After EMI)'
-                : hasCarryForward
-                  ? 'Net Payable (Incl. Opening)'
-                  : 'Net Payable'}
+              {isCollectionMode
+                ? adjustedNetBalance <= 0
+                  ? isLandlordMode
+                    ? 'Rent Paid (Full)'
+                    : 'Fees Paid (Full)'
+                  : isLandlordMode
+                    ? 'Rent Pending (बकाया)'
+                    : 'Fee Pending (बकाया)'
+                : statutory.hasAnyAdjustment
+                  ? 'In-Hand Payable (After Rules)'
+                  : totalLoanEmi > 0
+                    ? 'In-Hand Payable (After EMI)'
+                    : hasCarryForward
+                      ? 'Net Payable (Incl. Opening)'
+                      : 'Net Payable'}
             </span>
             <span
               className={`font-mono-num shrink-0 text-base sm:text-lg ${
-                netBalance < 0
-                  ? 'text-red-600 dark:text-red-400'
-                  : 'text-indigo-600 dark:text-indigo-400'
+                isCollectionMode
+                  ? adjustedNetBalance <= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : activeDomain.theme.accentText
+                  : adjustedNetBalance < 0
+                    ? 'text-red-600 dark:text-red-400'
+                    : activeDomain.theme.accentText
               }`}
             >
-              {formatRs(netBalance)}
+              {isCollectionMode && adjustedNetBalance <= 0
+                ? adjustedNetBalance < 0
+                  ? `Extra +${formatRs(Math.abs(adjustedNetBalance))}`
+                  : '₹0 (Paid)'
+                : formatRs(adjustedNetBalance)}
             </span>
           </div>
         )}
 
         {!hasEarningsBasis && (
           <p className="pt-2.5 text-center text-xs text-slate-500 dark:text-slate-400">
-            Enter monthly salary above to calculate earnings automatically
+            Enter {activeDomain.copy.baseAmountLabel.toLowerCase()} above to
+            calculate automatically
           </p>
         )}
       </div>

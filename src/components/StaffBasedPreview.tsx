@@ -41,6 +41,7 @@ import {
 import {
   Account,
   AttendanceStatus,
+  BusinessSetupProfile,
   DataMismatchItem,
   MoneyEntry,
   SalaryRule,
@@ -51,11 +52,20 @@ import {
 } from '../types';
 import { AdBanner } from './AdBanner';
 import { Avatar } from './Avatar';
+import { BusinessSystemPanel } from './BusinessSystemPanel';
 import { DaySheetModal } from './DaySheetModal';
 import { HisabCard } from './HisabCard';
 import { LegalTab } from './LegalInfoModal';
 import { MonthYearPickerModal } from './MonthYearPickerModal';
 import { InstallShareModal } from './PWAComponents';
+import {
+  ShopkeeperAttendanceOverview,
+  ShopkeeperCalendarOverview,
+  ShopkeeperSalaryOverview,
+  ShopkeeperTransactionsOverview,
+  getShopStaffAccounts,
+} from './ShopkeeperAllStaffView';
+import { resolveActiveDomain } from '../utils/businessDomain';
 import { generateSalarySlipPdfBlob } from '../utils/pdfLedger';
 import {
   BluetoothDeviceLike,
@@ -195,6 +205,16 @@ interface StaffBasedPreviewProps {
   onChangeUserType?: (nextType: UserAccountType) => void;
   accountIndex?: number;
   onOpenAccountList: () => void;
+  shopViewMode?: 'all' | 'single';
+  onChangeShopViewMode?: (mode: 'all' | 'single') => void;
+  onSelectStaffAccount?: (accountId: string) => void;
+  onMarkStaffTodayStatus?: (accountId: string, status: AttendanceStatus) => void;
+  onMarkStaffDateStatus?: (accountId: string, dateKey: string, status: AttendanceStatus) => void;
+  onMarkAllStaffPresent?: (dateKey?: string) => void;
+  onAddStaffLedgerEntry?: (
+    accountId: string,
+    entry: Omit<MoneyEntry, 'id'>
+  ) => { ok: boolean; error?: string };
   onOpenCreateAccount: () => void;
   onOpenEditProfile?: () => void;
   onOpenStoryComposer?: (mode?: StoryMediaType) => void;
@@ -213,6 +233,10 @@ interface StaffBasedPreviewProps {
     mismatch: DataMismatchItem,
     note: string
   ) => Promise<void>;
+  onSignOut?: () => Promise<void> | void;
+  businessProfile?: BusinessSetupProfile | null;
+  onUpdateBusinessProfile?: (next: BusinessSetupProfile) => void;
+  targetTabRequest?: { tab: StaffTab; seq: number } | null;
 }
 
 const TILE_STYLES: Record<Exclude<AttendanceStatus, ''>, string> = {
@@ -271,6 +295,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onChangeUserType,
   accountIndex = 0,
   onOpenAccountList,
+  shopViewMode: shopViewModeProp,
+  onChangeShopViewMode,
+  onSelectStaffAccount,
+  onMarkStaffTodayStatus,
+  onMarkStaffDateStatus,
+  onMarkAllStaffPresent,
+  onAddStaffLedgerEntry,
   onOpenCreateAccount,
   onOpenEditProfile,
   onOpenStoryComposer,
@@ -285,6 +316,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   isTodayLockedForStaff = false,
   ownerPhone,
   onSendMismatchReview,
+  onSignOut,
+  businessProfile = null,
+  onUpdateBusinessProfile,
+  targetTabRequest = null,
 }) => {
   const [ledgerReviewSentIds, setLedgerReviewSentIds] = useState<
     Record<string, boolean>
@@ -295,6 +330,100 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const [prefs, setPrefs] = useState<StaffPrefs>(() => loadStaffPrefs());
   const [profileEditOpen, setProfileEditOpen] = useState(false);
   const [moreInfoOpen, setMoreInfoOpen] = useState(false);
+  const [signOutConfirm, setSignOutConfirm] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [internalShopViewMode, setInternalShopViewMode] = useState<'all' | 'single'>('all');
+  const shopViewMode = shopViewModeProp ?? internalShopViewMode;
+  const setShopViewMode = (mode: 'all' | 'single') => {
+    setInternalShopViewMode(mode);
+    onChangeShopViewMode?.(mode);
+  };
+
+  const isShopkeeperMulti =
+    userType === 'shopkeeper' && cloudRole !== 'staff' && allAccounts.length > 0;
+  const showShopAllStaff = isShopkeeperMulti && shopViewMode === 'all';
+  const activeDomain = useMemo(() => {
+    let roleSubType: string | null = null;
+    try {
+      roleSubType = localStorage.getItem('meri_hazri_role_subtype_v1');
+    } catch {
+      // ignore
+    }
+    return resolveActiveDomain(businessProfile, userType, roleSubType);
+  }, [businessProfile, userType]);
+  const isCollectionDomain =
+    activeDomain.mode === 'landlord' || activeDomain.mode === 'coaching';
+  const shopStaffList = useMemo(
+    () => getShopStaffAccounts(allAccounts),
+    [allAccounts]
+  );
+  const ownerProfileAccount = useMemo(
+    () => allAccounts.find((a) => a.roleLabel === 'owner') || account,
+    [allAccounts, account]
+  );
+  const ownerProfileIndex = useMemo(() => {
+    const idx = allAccounts.findIndex((a) => a.id === ownerProfileAccount.id);
+    return idx >= 0 ? idx : accountIndex;
+  }, [allAccounts, ownerProfileAccount.id, accountIndex]);
+  const shopProfileStats = useMemo(() => {
+    if (!isShopkeeperMulti) {
+      return { totalPayroll: 0, presentToday: 0, paidCount: 0, totalStaff: 0 };
+    }
+    let totalPayroll = 0;
+    let presentToday = 0;
+    let paidCount = 0;
+    for (const st of shopStaffList) {
+      const sCalc = calculateMonthSummary(
+        st,
+        year,
+        monthIndex,
+        upToDate,
+        todayKey,
+        defaultSalaryRule
+      );
+      if (isCollectionDomain) {
+        const totalBilled = (sCalc.salary || 0) + (sCalc.totalAdvance || 0);
+        const collected = sCalc.totalPayment || 0;
+        const due = Math.max(0, totalBilled - collected);
+        totalPayroll += due;
+        if (totalBilled > 0 && due <= 0) paidCount += 1;
+      } else {
+        totalPayroll += sCalc.netBalance;
+      }
+      if (st.days?.[todayKey]?.s === 'P') presentToday += 1;
+    }
+    return {
+      totalPayroll,
+      presentToday,
+      paidCount,
+      totalStaff: shopStaffList.length,
+    };
+  }, [
+    isShopkeeperMulti,
+    isCollectionDomain,
+    shopStaffList,
+    year,
+    monthIndex,
+    upToDate,
+    todayKey,
+    defaultSalaryRule,
+  ]);
+
+  const handleDrillIntoStaff = (
+    staffId: string,
+    targetSlide?: 'duty' | 'calendar' | 'salary' | 'ledger'
+  ) => {
+    onSelectStaffAccount?.(staffId);
+    setShopViewMode('single');
+    if (targetSlide && targetSlide !== currentSlide) {
+      goToSlide(targetSlide, true);
+    }
+  };
+
+  const handleOpenStaffSalarySlip = (staffId: string) => {
+    setSlipTargetId(staffId);
+    setShareOpen(true);
+  };
 
   useEffect(() => {
     if (activeTab === 'ledger' && pendingLedgerFilterRef.current) {
@@ -542,6 +671,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     },
     [goToSlide]
   );
+
+  useEffect(() => {
+    if (!targetTabRequest) return;
+    const id = window.setTimeout(() => {
+      goToTab(targetTabRequest.tab, true);
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, [targetTabRequest, goToTab]);
 
   const openCalendarView = useCallback(() => {
     goToSlide('calendar', true);
@@ -1132,31 +1269,59 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       className="fixed inset-0 flex flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
     >
       {/* Clean Single-Row Top Header */}
-      <header className="pt-safe z-30 shrink-0 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
+      <header
+        className={`pt-safe z-30 shrink-0 border-b bg-white/95 backdrop-blur-md dark:bg-slate-900/95 ${activeDomain.theme.headerBorder}`}
+      >
         <div className="mx-auto flex h-13 max-w-lg items-center justify-between gap-3 px-4">
           <span className="font-display shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            Attendance
+            {activeDomain.brandTitle}
           </span>
 
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
-                if (!canCreateAccount) {
+                if (!canCreateAccount && !isShopkeeperMulti) {
                   goToTab('profile', true);
                 } else {
                   onOpenAccountList();
                 }
               }}
-              title={canCreateAccount ? 'Switch staff' : 'View profile'}
-              className="touch-manipulation inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              title={
+                showShopAllStaff
+                  ? `Viewing ${activeDomain.allEntitiesLabel} — tap to switch`
+                  : canCreateAccount || isShopkeeperMulti
+                    ? `Switch ${activeDomain.entitySingular.toLowerCase()} or ${activeDomain.allEntitiesLabel}`
+                    : 'View profile'
+              }
+              className={`touch-manipulation inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-semibold transition-colors ${
+                showShopAllStaff
+                  ? `${activeDomain.theme.accentSoftBorder} ${activeDomain.theme.accentSoftBg} ${activeDomain.theme.accentSoftText}`
+                  : 'border-slate-200/90 bg-slate-50 text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
+              }`}
             >
-              <Avatar account={account} index={accountIndex} size="sm" />
-              <span className="max-w-[84px] truncate sm:max-w-[120px]">
-                {account.name}
-              </span>
-              {canCreateAccount && (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              {showShopAllStaff ? (
+                <>
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${activeDomain.theme.iconBg}`}
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="max-w-[96px] truncate sm:max-w-[130px]">
+                    {activeDomain.allEntitiesLabel} ({shopStaffList.length})
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                </>
+              ) : (
+                <>
+                  <Avatar account={account} index={accountIndex} size="sm" />
+                  <span className="max-w-[84px] truncate sm:max-w-[120px]">
+                    {account.name}
+                  </span>
+                  {(canCreateAccount || isShopkeeperMulti) && (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  )}
+                </>
               )}
             </button>
 
@@ -1164,9 +1329,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               <button
                 type="button"
                 onClick={onOpenCreateAccount}
-                aria-label="Add Staff"
-                title="Add new staff"
-                className="touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+                aria-label={activeDomain.addEntityLabel}
+                title={activeDomain.addEntityLabel}
+                className={`touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${activeDomain.theme.accentSoftBorder} ${activeDomain.theme.accentSoftBg} ${activeDomain.theme.accentSoftText}`}
               >
                 <UserPlus className="h-4 w-4" />
               </button>
@@ -1253,6 +1418,48 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         >
           <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
             {dataLockBanner}
+            {isShopkeeperMulti && shopViewMode === 'single' && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setShopViewMode('all')}
+                  className={`touch-manipulation inline-flex items-center gap-1 text-xs font-bold hover:underline ${activeDomain.theme.accentText}`}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>{activeDomain.copy.calendarTitle}</span>
+                </button>
+                <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {account.name}
+                </span>
+              </div>
+            )}
+            {showShopAllStaff ? (
+              <ShopkeeperCalendarOverview
+                accounts={allAccounts}
+                activeShopName={activeShopName}
+                year={year}
+                monthIndex={monthIndex}
+                todayKey={todayKey}
+                upToDate={upToDate}
+                defaultSalaryRule={defaultSalaryRule}
+                businessProfile={businessProfile}
+                domain={activeDomain}
+                readOnlyAttendance={readOnlyAttendance}
+                canCreateAccount={canCreateAccount}
+                onPrevMonth={onPrevMonth}
+                onNextMonth={onNextMonth}
+                onOpenMonthPicker={() => openJumpPicker('month')}
+                onOpenYearPicker={() => openJumpPicker('year')}
+                onResetToCurrentMonth={onResetToCurrentMonth}
+                onOpenSummary={() => goToSlide('duty', true)}
+                onSelectStaff={handleDrillIntoStaff}
+                onOpenCreateAccount={onOpenCreateAccount}
+                onOpenStaffSlip={handleOpenStaffSalarySlip}
+                onMarkStaffDate={onMarkStaffDateStatus}
+                onMarkAllPresent={onMarkAllStaffPresent}
+                onToast={showToast}
+              />
+            ) : (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -1455,6 +1662,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
               </section>
             </div>
+            )}
             {currentSlide === 'calendar' && (
               <div className="mt-3">
                 <AdBanner variant="banner" format="horizontal" />
@@ -1472,7 +1680,48 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         >
           <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
             {dataLockBanner}
-            {(() => {
+            {isShopkeeperMulti && shopViewMode === 'single' && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setShopViewMode('all')}
+                  className={`touch-manipulation inline-flex items-center gap-1 text-xs font-bold hover:underline ${activeDomain.theme.accentText}`}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>{activeDomain.allEntitiesLabel} Overview</span>
+                </button>
+                <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {account.name}
+                </span>
+              </div>
+            )}
+            {showShopAllStaff ? (
+              <ShopkeeperAttendanceOverview
+                accounts={allAccounts}
+                activeShopName={activeShopName}
+                year={year}
+                monthIndex={monthIndex}
+                todayKey={todayKey}
+                upToDate={upToDate}
+                defaultSalaryRule={defaultSalaryRule}
+                businessProfile={businessProfile}
+                domain={activeDomain}
+                readOnlyAttendance={readOnlyAttendance}
+                readOnlyFinance={readOnlyFinance}
+                canCreateAccount={canCreateAccount}
+                onPrevMonth={onPrevMonth}
+                onNextMonth={onNextMonth}
+                onOpenMonthPicker={() => openJumpPicker('month')}
+                onOpenCalendar={() => goToSlide('calendar', true)}
+                onSelectStaff={handleDrillIntoStaff}
+                onOpenCreateAccount={onOpenCreateAccount}
+                onOpenStaffSlip={handleOpenStaffSalarySlip}
+                onMarkStaffToday={onMarkStaffTodayStatus}
+                onMarkAllPresent={onMarkAllStaffPresent}
+                onAddStaffLedgerEntry={onAddStaffLedgerEntry}
+                onToast={showToast}
+              />
+            ) : (() => {
           const todayDisabledForStaff =
             isStaffCloud && (isStaffSystemLocked || isTodayLockedForStaff);
           const todayWeekdayShort = new Date(
@@ -1799,6 +2048,56 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         >
           <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
             {dataLockBanner}
+            {userType === 'shopkeeper' &&
+              cloudRole !== 'staff' &&
+              onUpdateBusinessProfile && (
+                <BusinessSystemPanel
+                  profile={businessProfile}
+                  onUpdateProfile={onUpdateBusinessProfile}
+                  onToast={showToast}
+                />
+              )}
+            {isShopkeeperMulti && shopViewMode === 'single' && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setShopViewMode('all')}
+                  className={`touch-manipulation inline-flex items-center gap-1 text-xs font-bold hover:underline ${activeDomain.theme.accentText}`}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>
+                    {activeDomain.allEntitiesLabel} {activeDomain.tabs.salary}
+                  </span>
+                </button>
+                <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {account.name}
+                </span>
+              </div>
+            )}
+            {showShopAllStaff ? (
+              <ShopkeeperSalaryOverview
+                accounts={allAccounts}
+                activeShopName={activeShopName}
+                year={year}
+                monthIndex={monthIndex}
+                todayKey={todayKey}
+                upToDate={upToDate}
+                defaultSalaryRule={defaultSalaryRule}
+                businessProfile={businessProfile}
+                domain={activeDomain}
+                readOnlyAttendance={readOnlyAttendance}
+                readOnlyFinance={readOnlyFinance}
+                canCreateAccount={canCreateAccount}
+                onPrevMonth={onPrevMonth}
+                onNextMonth={onNextMonth}
+                onOpenMonthPicker={() => openJumpPicker('month')}
+                onSelectStaff={handleDrillIntoStaff}
+                onOpenCreateAccount={onOpenCreateAccount}
+                onOpenStaffSlip={handleOpenStaffSalarySlip}
+                onAddStaffLedgerEntry={onAddStaffLedgerEntry}
+                onToast={showToast}
+              />
+            ) : (
             <div className="mx-auto w-full max-w-2xl space-y-3 sm:space-y-5">
               <HisabCard
                 account={account}
@@ -1809,6 +2108,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 monthEnd={monthEnd}
                 calculation={calculation}
                 defaultSalaryRule={defaultSalaryRule}
+                businessProfile={
+                  userType === 'shopkeeper' && cloudRole !== 'staff'
+                    ? businessProfile
+                    : null
+                }
+                domain={activeDomain}
                 readOnlyFinance={readOnlyFinance || isStaffSystemLocked}
                 readOnlyHint={
                   isStaffSystemLocked
@@ -1848,6 +2153,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 onJumpToMonthYear={onJumpToMonthYear}
               />
             </div>
+            )}
             {activeTab === 'salary' && (
               <div className="mt-3">
                 <AdBanner variant="banner" format="horizontal" />
@@ -1865,7 +2171,47 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         >
           <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
             {dataLockBanner}
-            {(() => {
+            {isShopkeeperMulti && shopViewMode === 'single' && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setShopViewMode('all')}
+                  className={`touch-manipulation inline-flex items-center gap-1 text-xs font-bold hover:underline ${activeDomain.theme.accentText}`}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>
+                    {activeDomain.allEntitiesLabel} {activeDomain.tabs.ledger}
+                  </span>
+                </button>
+                <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {account.name}
+                </span>
+              </div>
+            )}
+            {showShopAllStaff ? (
+              <ShopkeeperTransactionsOverview
+                accounts={allAccounts}
+                activeShopName={activeShopName}
+                year={year}
+                monthIndex={monthIndex}
+                todayKey={todayKey}
+                upToDate={upToDate}
+                defaultSalaryRule={defaultSalaryRule}
+                businessProfile={businessProfile}
+                domain={activeDomain}
+                readOnlyAttendance={readOnlyAttendance}
+                readOnlyFinance={readOnlyFinance}
+                canCreateAccount={canCreateAccount}
+                onPrevMonth={onPrevMonth}
+                onNextMonth={onNextMonth}
+                onOpenMonthPicker={() => openJumpPicker('month')}
+                onSelectStaff={handleDrillIntoStaff}
+                onOpenCreateAccount={onOpenCreateAccount}
+                onOpenStaffSlip={handleOpenStaffSalarySlip}
+                onAddStaffLedgerEntry={onAddStaffLedgerEntry}
+                onToast={showToast}
+              />
+            ) : (() => {
           const filteredMonthMoney =
             ledgerFilter === 'all'
               ? calculation.monthMoney
@@ -1876,7 +2222,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               {/* Clean Single-Row Header + Month Switcher */}
               <div className="flex items-center justify-between gap-2">
                 <h1 className="font-display truncate text-base font-bold text-slate-900 sm:text-lg dark:text-white">
-                  Transactions
+                  {activeDomain.tabs.ledger}
                 </h1>
                 <div className="flex shrink-0 items-center gap-1">
                   <button
@@ -1931,7 +2277,11 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    <span>Advance Taken</span>
+                    <span>
+                      {isCollectionDomain
+                        ? activeDomain.copy.chargeOrAdvanceLabel
+                        : 'Advance Taken'}
+                    </span>
                     {ledgerFilter === 'adv' && (
                       <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
                         ✓ Active
@@ -1959,7 +2309,11 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    <span>Payment Received</span>
+                    <span>
+                      {isCollectionDomain
+                        ? activeDomain.copy.paymentEntryLabel
+                        : 'Payment Received'}
+                    </span>
                     {ledgerFilter === 'pay' && (
                       <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                         ✓ Active
@@ -2520,17 +2874,38 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         >
           <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
             {dataLockBanner}
+            {isShopkeeperMulti && shopViewMode === 'single' && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setShopViewMode('all')}
+                  className="touch-manipulation inline-flex items-center gap-1 text-xs font-bold text-sky-600 hover:underline dark:text-sky-400"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>All Staff Profile</span>
+                </button>
+                <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {account.name}
+                </span>
+              </div>
+            )}
             {(() => {
           const isPersonalStaff = userType === 'staff' || cloudRole === 'staff';
+          const profileAcct = showShopAllStaff ? ownerProfileAccount : account;
+          const profileIdx = showShopAllStaff ? ownerProfileIndex : accountIndex;
           const monthlySal = calculation.salary || calculation.lastKnownSalary || 0;
           const roleText = isPersonalStaff
             ? prefs.workplace.trim()
               ? `Staff · ${prefs.workplace.trim()}`
               : 'Staff Account'
-            : activeShopName
-              ? `Shopkeeper · ${activeShopName}`
-              : 'Shopkeeper';
-          const metaParts = [roleText, account.ph ? account.ph : ''].filter(Boolean);
+            : showShopAllStaff
+              ? activeShopName
+                ? `Shop Owner · ${activeShopName}`
+                : 'Shop Owner'
+              : activeShopName
+                ? `Staff · ${activeShopName}`
+                : 'Staff';
+          const metaParts = [roleText, profileAcct.ph ? profileAcct.ph : ''].filter(Boolean);
 
           const saveProfileInline = () => {
             const patch: { name?: string; ph?: string } = {};
@@ -2556,15 +2931,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 <div className="flex items-center gap-3.5">
                   <div className="relative shrink-0">
                     <Avatar
-                      account={account}
-                      index={accountIndex}
+                      account={profileAcct}
+                      index={profileIdx}
                       size="lg"
                       onClick={() => {
-                        if (onOpenEditProfile) onOpenEditProfile();
+                        if (showShopAllStaff) onOpenAccountList();
+                        else if (onOpenEditProfile) onOpenEditProfile();
                         else setProfileEditOpen((v) => !v);
                       }}
                     />
-                    {onOpenEditProfile && (
+                    {onOpenEditProfile && !showShopAllStaff && (
                       <button
                         type="button"
                         onClick={onOpenEditProfile}
@@ -2578,7 +2954,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
                   <div className="min-w-0 flex-1">
                     <h1 className="font-display truncate text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-                      {account.name}
+                      {profileAcct.name}
                     </h1>
                     <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                       {metaParts.join(' · ')}
@@ -2593,15 +2969,27 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setProfileEditOpen((v) => !v)}
-                    aria-label={profileEditOpen ? 'Close profile editor' : 'Edit profile'}
+                    onClick={() => {
+                      if (showShopAllStaff) {
+                        onOpenAccountList();
+                      } else {
+                        setProfileEditOpen((v) => !v);
+                      }
+                    }}
+                    aria-label={
+                      showShopAllStaff
+                        ? 'Manage shop & team'
+                        : profileEditOpen
+                          ? 'Close profile editor'
+                          : 'Edit profile'
+                    }
                     className={`touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors active:scale-95 ${
-                      profileEditOpen
+                      !showShopAllStaff && profileEditOpen
                         ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                     }`}
                   >
-                    {profileEditOpen ? (
+                    {!showShopAllStaff && profileEditOpen ? (
                       <X className="h-4 w-4" />
                     ) : (
                       <Pencil className="h-4 w-4" />
@@ -2611,73 +2999,128 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
                 {/* Integrated 3-Column Live Attendance & Pay Strip */}
                 <div className="mt-3.5 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-3 dark:divide-slate-800 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => goToTab('salary', true)}
-                    className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
-                  >
-                    <span className="font-mono-num block truncate text-sm font-bold text-slate-900 tabular-nums dark:text-white">
-                      {monthlySal > 0 ? formatRs(monthlySal) : 'Set'}
-                    </span>
-                    <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
-                      Monthly Salary
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => goToTab('duty', true)}
-                    className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
-                  >
-                    <span className="font-mono-num block truncate text-sm font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
-                      {calculation.counts.P}P
-                      {calculation.counts.A > 0 ? (
-                        <span className="text-rose-500 dark:text-rose-400">
-                          {' '}· {calculation.counts.A}A
-                        </span>
-                      ) : calculation.counts.H > 0 ? (
-                        <span className="text-amber-500 dark:text-amber-400">
-                          {' '}· {calculation.counts.H}H
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
-                      {MONTH_NAMES[monthIndex].slice(0, 3)} Attendance
-                    </span>
-                  </button>
-
-                  {isPersonalStaff ? (
-                    <button
-                      type="button"
-                      onClick={() => goToTab('salary', true)}
-                      className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
-                    >
-                      <span
-                        className={`font-mono-num block truncate text-sm font-bold tabular-nums ${
-                          calculation.netBalance < 0
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : 'text-indigo-600 dark:text-indigo-400'
-                        }`}
+                  {showShopAllStaff ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => goToTab('salary', true)}
+                        className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
                       >
-                        {formatRs(calculation.netBalance)}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
-                        Net Payable
-                      </span>
-                    </button>
+                        <span className="font-mono-num block truncate text-sm font-bold text-slate-900 tabular-nums dark:text-white">
+                          {formatRs(shopProfileStats.totalPayroll)}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                          {activeDomain.mode === 'landlord'
+                            ? 'Rent Pending'
+                            : activeDomain.mode === 'coaching'
+                              ? 'Fees Pending'
+                              : 'Total Payable'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => goToTab('duty', true)}
+                        className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                      >
+                        <span className="font-mono-num block truncate text-sm font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                          {activeDomain.mode === 'landlord'
+                            ? `${shopProfileStats.paidCount}/${shopProfileStats.totalStaff}`
+                            : `${shopProfileStats.presentToday}/${shopProfileStats.totalStaff}`}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                          {activeDomain.mode === 'landlord'
+                            ? 'Rent Paid'
+                            : 'Present Today'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={onOpenAccountList}
+                        className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                      >
+                        <span
+                          className={`font-mono-num block truncate text-sm font-bold tabular-nums ${activeDomain.theme.accentText}`}
+                        >
+                          {shopProfileStats.totalStaff}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                          Total {activeDomain.entityPlural}
+                        </span>
+                      </button>
+                    </>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={onOpenAccountList}
-                      className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
-                    >
-                      <span className="font-mono-num block truncate text-sm font-bold text-indigo-600 tabular-nums dark:text-indigo-400">
-                        {accountsCount}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
-                        Total Staff
-                      </span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => goToTab('salary', true)}
+                        className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                      >
+                        <span className="font-mono-num block truncate text-sm font-bold text-slate-900 tabular-nums dark:text-white">
+                          {monthlySal > 0 ? formatRs(monthlySal) : 'Set'}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                          Monthly Salary
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => goToTab('duty', true)}
+                        className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                      >
+                        <span className="font-mono-num block truncate text-sm font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                          {calculation.counts.P}P
+                          {calculation.counts.A > 0 ? (
+                            <span className="text-rose-500 dark:text-rose-400">
+                              {' '}· {calculation.counts.A}A
+                            </span>
+                          ) : calculation.counts.H > 0 ? (
+                            <span className="text-amber-500 dark:text-amber-400">
+                              {' '}· {calculation.counts.H}H
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                          {MONTH_NAMES[monthIndex].slice(0, 3)} Attendance
+                        </span>
+                      </button>
+
+                      {isPersonalStaff ? (
+                        <button
+                          type="button"
+                          onClick={() => goToTab('salary', true)}
+                          className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                        >
+                          <span
+                            className={`font-mono-num block truncate text-sm font-bold tabular-nums ${
+                              calculation.netBalance < 0
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-indigo-600 dark:text-indigo-400'
+                            }`}
+                          >
+                            {formatRs(calculation.netBalance)}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                            Net Payable
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onOpenAccountList}
+                          className="touch-manipulation px-1.5 text-center transition-opacity active:opacity-70"
+                        >
+                          <span className="font-mono-num block truncate text-sm font-bold text-indigo-600 tabular-nums dark:text-indigo-400">
+                            {shopStaffList.length}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                            Total Staff
+                          </span>
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -2765,15 +3208,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 )}
               </section>
 
-              {/* 1.2 Quick Add Staff Action (Shopkeeper) */}
+              {/* 1.2 Quick Add Entity Action (Domain-Adaptive) */}
               {!isPersonalStaff && canCreateAccount && (
                 <button
                   type="button"
                   onClick={onOpenCreateAccount}
-                  className="touch-manipulation inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 active:scale-[0.98]"
+                  className={`touch-manipulation inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-4 text-xs font-semibold transition-colors active:scale-[0.98] ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
                 >
                   <UserPlus className="h-4 w-4" />
-                  <span>Add Staff</span>
+                  <span>{activeDomain.addEntityLabel}</span>
                 </button>
               )}
 
@@ -2840,16 +3283,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <div className="font-display truncate text-[15px] font-bold text-slate-900 dark:text-white">
                     {isPersonalStaff
                       ? firebaseUserEmail
-                        ? 'Live Shop Sync'
-                        : 'Connect Your Shop'
-                      : ownerDataLockPanel
-                        ? 'Shop Code & Team Sync'
-                        : 'Shop Cloud Hub'}
+                        ? `Live ${activeDomain.placeSingular} Sync`
+                        : `Connect Your ${activeDomain.placeSingular}`
+                      : activeDomain.copy.cloudHubTitle}
                   </div>
                   <p className="mt-0.5 line-clamp-1 text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
                     {isPersonalStaff
-                      ? 'Auto-sync attendance & salary with Shop Code'
-                      : 'Cloud backup, Shop Code & mismatch protection'}
+                      ? `Auto-sync records with ${activeDomain.placeSingular} Code`
+                      : activeDomain.copy.cloudHubSub}
                   </p>
                 </div>
 
@@ -2865,7 +3306,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </span>
               </button>
 
-              {/* 2.5 Shopkeeper Quick Tools (Manage Staff & Big Advance) */}
+              {/* 2.5 Owner Quick Tools (Manage Team & Big Advance) */}
               {!isPersonalStaff && (
                 <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
                   <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2874,15 +3315,17 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       onClick={onOpenAccountList}
                       className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${activeDomain.theme.accentSoftBg} ${activeDomain.theme.accentSoftText}`}
+                      >
                         <Users className="h-4 w-4" />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
-                          Manage Staff &amp; Shops
+                          {activeDomain.copy.manageTeamTitle}
                         </span>
                         <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                          Switch employee or branch
+                          {activeDomain.copy.manageTeamSub}
                         </span>
                       </span>
                       <span className="font-mono-num shrink-0 text-xs font-semibold text-slate-400 dark:text-slate-500">
@@ -2891,7 +3334,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                     </button>
 
-                    {onOpenLoanAccount && (
+                    {onOpenLoanAccount && !isCollectionDomain && (
                       <button
                         type="button"
                         onClick={onOpenLoanAccount}
@@ -2914,6 +3357,72 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       </button>
                     )}
                   </div>
+                </section>
+              )}
+
+              {/* 2.8 Direct Account Sign Out */}
+              {onSignOut && (
+                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                  {signOutConfirm ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white">
+                          Sign out of this account?
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {firebaseUserEmail || 'Returns to Login & Category selection'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={signingOut}
+                          onClick={() => setSignOutConfirm(false)}
+                          className="touch-manipulation rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={signingOut}
+                          onClick={async () => {
+                            setSigningOut(true);
+                            try {
+                              await onSignOut();
+                            } finally {
+                              setSigningOut(false);
+                              setSignOutConfirm(false);
+                            }
+                          }}
+                          className="touch-manipulation inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          <LogOut className="h-3.5 w-3.5" />
+                          <span>{signingOut ? 'Signing out…' : 'Sign Out'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSignOutConfirm(true)}
+                      className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-rose-50/70 active:bg-rose-50 dark:hover:bg-rose-950/30"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                        <LogOut className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-rose-600 dark:text-rose-400">
+                          Sign Out
+                        </span>
+                        <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                          {firebaseUserEmail
+                            ? `Signed in as ${firebaseUserEmail}`
+                            : 'Switch account or category (Owner / Staff)'}
+                        </span>
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-rose-400" />
+                    </button>
+                  )}
                 </section>
               )}
 
@@ -3016,10 +3525,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         <div className="mx-auto grid h-14 max-w-lg grid-cols-4">
           {(
             [
-              ['duty', 'Attendance', CalendarDays],
-              ['salary', 'Salary', IndianRupee],
-              ['ledger', 'Transactions', Clock],
-              ['profile', 'Profile', UserCircle2],
+              ['duty', activeDomain.tabs.duty, CalendarDays],
+              ['salary', activeDomain.tabs.salary, IndianRupee],
+              ['ledger', activeDomain.tabs.ledger, Clock],
+              ['profile', activeDomain.tabs.profile, UserCircle2],
             ] as Array<[StaffTab, string, React.ComponentType<{ className?: string }>]>
           ).map(([tabKey, label, Icon]) => (
             <button
@@ -3036,17 +3545,17 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               }}
               className={`touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold tracking-tight transition-colors ${
                 activeTab === tabKey
-                  ? 'text-indigo-600 dark:text-indigo-400'
+                  ? activeDomain.theme.accentText
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {tabKey === 'profile' && (account.photo || hasLiveStory) ? (
                 <span
-                  className={`flex h-5 w-5 items-center justify-center overflow-hidden rounded-full bg-indigo-600 text-[9px] font-bold text-white ${
+                  className={`flex h-5 w-5 items-center justify-center overflow-hidden rounded-full text-[9px] font-bold ${activeDomain.theme.iconBg} ${
                     hasLiveStory
                       ? 'ring-[1.5px] ring-pink-600 ring-offset-1 ring-offset-white dark:ring-offset-slate-900'
                       : activeTab === 'profile'
-                        ? 'ring-[1.5px] ring-indigo-600'
+                        ? 'ring-[1.5px] ring-current'
                         : ''
                   }`}
                 >

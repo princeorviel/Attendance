@@ -103,13 +103,47 @@ export interface Account {
   phoneVerified?: boolean;
 }
 
+export type BusinessStaffRangeId = '1_9' | '10_19' | '20_49' | '50_plus';
+
+export type BusinessSalaryRangeId =
+  | 'up_to_10k'
+  | '10k_15k'
+  | '15k_21k'
+  | '21k_25k'
+  | '25k_100k'
+  | 'above_106k';
+
+export interface BusinessSetupProfile {
+  businessTypeId: string;
+  businessTypeLabel: string;
+  staffRangeId: BusinessStaffRangeId;
+  maxStaffCount: number;
+  salaryRangeId: BusinessSalaryRangeId;
+  maxStaffSalary: number;
+  stateCode: string;
+  stateName: string;
+  district: string;
+  // Auto-calculated statutory & allowance toggles (owner can fine-tune anytime)
+  enableEsic: boolean;
+  enablePf: boolean;
+  enablePt: boolean;
+  enableTds: boolean;
+  enableTa: boolean;
+  enableDa: boolean;
+  defaultTaAmount: number; // Fixed monthly ₹ TA when enabled
+  defaultDaPercent: number; // % of monthly salary when enabled (or fixed via defaultDaAmount)
+  updatedAt: number;
+}
+
 export interface RootState {
   cur: string;
+  personalAccountId?: string;
   accts: Account[];
   userType?: UserAccountType;
   activeShopId?: string;
   shops?: LocalShop[];
   defaultSalaryRule?: SalaryRule;
+  businessProfile?: BusinessSetupProfile;
 }
 
 export interface DayLockInfo {

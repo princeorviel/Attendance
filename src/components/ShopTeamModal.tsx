@@ -881,7 +881,7 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
                     onClick={() => void onLeaveShopView()}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
-                    Local Mode
+                    Personal Staff
                   </button>
                   {isOwner && (
                     <button

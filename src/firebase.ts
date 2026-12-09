@@ -6,8 +6,14 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
+  setLogLevel,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+
+// Suppress noisy SDK transport retry warnings on flaky mobile networks;
+// real application & permission errors are surfaced via handleFirestoreError().
+setLogLevel('silent');
 
 const app = initializeApp(firebaseConfig);
 
@@ -17,6 +23,8 @@ function createFirestoreInstance(): Firestore {
       app,
       {
         experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
+        localCache: memoryLocalCache(),
       },
       firebaseConfig.firestoreDatabaseId
     );

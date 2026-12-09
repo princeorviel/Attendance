@@ -11,6 +11,7 @@ import {
   Store,
   Trash2,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { Account, LocalShop, ShopRole, UserAccountType } from '../types';
@@ -20,6 +21,10 @@ import {
   normalizeMobileNumber,
   resizeSquareAvatar,
 } from '../utils/hazri';
+import {
+  BusinessDomainConfig,
+  getDomainConfigById,
+} from '../utils/businessDomain';
 import { Avatar } from './Avatar';
 
 interface AccountModalProps {
@@ -34,6 +39,8 @@ interface AccountModalProps {
   activeShopId?: string;
   activeShopName?: string;
   ownerPhone?: string;
+  shopViewMode?: 'all' | 'single';
+  onSelectAllStaff?: () => void;
   onClose: () => void;
   onSelectAccount: (id: string) => void;
   onSaveAccount: (
@@ -58,6 +65,7 @@ interface AccountModalProps {
   onOpenStoryComposer: () => void;
   onOpenStoryViewer: (accountId: string) => void;
   onOpenShopTeam?: () => void;
+  domain?: BusinessDomainConfig;
 }
 
 export const AccountModal: React.FC<AccountModalProps> = ({
@@ -72,6 +80,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   activeShopId = '',
   activeShopName = '',
   ownerPhone = '',
+  shopViewMode = 'single',
+  onSelectAllStaff,
   onClose,
   onSelectAccount,
   onSaveAccount,
@@ -81,7 +91,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onOpenStoryComposer,
   onOpenStoryViewer,
   onOpenShopTeam,
+  domain,
 }) => {
+  const activeDomain = domain || getDomainConfigById();
   const isCloudStaff = cloudRole === 'staff';
   const isCloudMode = Boolean(cloudRole);
   const isStaffRole = isCloudMode ? isCloudStaff : userType === 'staff';
@@ -183,13 +195,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       // Adding a staff member to a shop requires BOTH shopkeeper and staff 10-digit mobile numbers!
       if (!isValidMobileNumber(cleanOwnerPhone)) {
         setFormError(
-          'Please enter a valid 10-digit mobile number for the shop owner first'
+          `Please enter a valid 10-digit mobile number for the ${activeDomain.ownerLabel.toLowerCase()} first`
         );
         return;
       }
       if (!isValidMobileNumber(cleanPhone)) {
         setFormError(
-          'A valid 10-digit staff mobile number is required to add and verify staff'
+          `A valid 10-digit ${activeDomain.entitySingular.toLowerCase()} mobile number is required to add and verify`
         );
         return;
       }
@@ -281,16 +293,16 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           <div className="min-w-0">
             <h3 className="font-display truncate text-base font-bold text-slate-900 dark:text-white">
               {mode === 'add'
-                ? 'Add New Staff'
+                ? activeDomain.addEntityLabel
                 : mode === 'edit'
                   ? 'Edit Profile'
                   : mode === 'newShop'
-                    ? 'Create Another Workplace'
+                    ? `Add Another ${activeDomain.placeSingular}`
                     : isStaffRole
-                      ? 'My Staff Account'
+                      ? `My ${activeDomain.entitySingular} Account`
                       : activeShopName
-                        ? `${activeShopName} — Team`
-                        : 'Workplace & Team'}
+                        ? `${activeShopName} — ${activeDomain.entityPlural}`
+                        : `${activeDomain.placeSingular} & ${activeDomain.entityPlural}`}
             </h3>
           </div>
           <button
@@ -303,15 +315,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           </button>
         </div>
 
-        {/* Local Multi-Shop Switcher for Shopkeeper */}
+        {/* Local Multi-Place Switcher */}
         {!isCloudMode &&
           !isStaffRole &&
           mode === 'list' &&
           localShops.length > 0 && (
-            <div className="mt-3 space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3 dark:border-indigo-900/60 dark:bg-indigo-950/30">
+            <div
+              className={`mt-3 space-y-2 rounded-2xl border p-3 ${activeDomain.theme.accentSoftBorder} ${activeDomain.theme.accentSoftBg}`}
+            >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200">
-                  Your Workplaces ({localShops.length})
+                <span className={`text-[11px] font-bold ${activeDomain.theme.accentSoftText}`}>
+                  Your {activeDomain.placePlural} ({localShops.length})
                 </span>
                 {onCreateLocalShop && (
                   <button
@@ -323,10 +337,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       setNewShopOwnerPhone(ownerPhone || '');
                       setMode('newShop');
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
                   >
                     <Plus className="h-3 w-3" />
-                    <span>Add Shop</span>
+                    <span>Add {activeDomain.placeSingular}</span>
                   </button>
                 )}
               </div>
@@ -363,8 +377,63 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </div>
             )}
 
+            {!isStaffRole && onSelectAllStaff && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectAllStaff();
+                  onClose();
+                }}
+                className={`touch-manipulation flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
+                  shopViewMode === 'all'
+                    ? `${activeDomain.theme.accentBg} border-transparent shadow-xs`
+                    : `${activeDomain.theme.accentSoftBorder} ${activeDomain.theme.accentSoftBg} ${activeDomain.theme.accentSoftText}`
+                }`}
+              >
+                <span
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                    shopViewMode === 'all'
+                      ? 'bg-white/20 text-white'
+                      : activeDomain.theme.iconBg
+                  }`}
+                >
+                  <Users className="h-4.5 w-4.5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold">
+                      {activeDomain.allEntitiesLabel} Overview
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                        shopViewMode === 'all'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-black/5 dark:bg-white/10'
+                      }`}
+                    >
+                      {accounts.filter((a) => a.roleLabel !== 'owner').length ||
+                        accounts.length}{' '}
+                      {activeDomain.entityPlural}
+                    </span>
+                  </div>
+                  <div
+                    className={`mt-0.5 truncate text-xs ${
+                      shopViewMode === 'all'
+                        ? 'text-white/85'
+                        : 'opacity-80'
+                    }`}
+                  >
+                    Combined {activeDomain.tabs.duty}, {activeDomain.tabs.salary} &amp;{' '}
+                    {activeDomain.tabs.ledger}
+                  </div>
+                </div>
+              </button>
+            )}
+
             {accounts.map((acct, idx) => {
-              const isCurrent = acct.id === currentAccount.id;
+              const isCurrent =
+                !( !isStaffRole && onSelectAllStaff && shopViewMode === 'all') &&
+                acct.id === currentAccount.id;
               const showContact = Boolean(acct.ph || acct.em);
               const isConfirming = confirmDeleteId === acct.id;
               const isOwnerAcct = acct.roleLabel === 'owner';
@@ -424,12 +493,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             {isOwnerAcct ? (
                               <>
                                 <Crown className="h-2.5 w-2.5" />
-                                <span>Owner</span>
+                                <span>{activeDomain.ownerLabel}</span>
                               </>
                             ) : (
                               <>
                                 <UserCheck className="h-2.5 w-2.5" />
-                                <span>Staff</span>
+                                <span>{activeDomain.entitySingular}</span>
                               </>
                             )}
                           </span>
@@ -517,10 +586,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     populateForm(null);
                     setMode('add');
                   }}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
                 >
                   <Plus className="h-4 w-4" />
-                  <span>Add Staff</span>
+                  <span>{activeDomain.addEntityLabel}</span>
                 </button>
               ) : (
                 <button
@@ -529,10 +598,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     onClose();
                     onOpenShopTeam?.();
                   }}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
                 >
                   <Store className="h-4 w-4" />
-                  <span>Join Workplace</span>
+                  <span>Join {activeDomain.placeSingular}</span>
                 </button>
               )}
             </div>
@@ -544,10 +613,13 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   onClose();
                   onOpenShopTeam();
                 }}
-                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200"
+                className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${activeDomain.theme.accentSoftBorder} ${activeDomain.theme.accentSoftBg} ${activeDomain.theme.accentSoftText}`}
               >
                 <Store className="h-4 w-4" />
-                <span>Online Shop Sync / Link Existing Staff</span>
+                <span>
+                  Online {activeDomain.placeSingular} Sync / Link{' '}
+                  {activeDomain.entitySingular}
+                </span>
               </button>
             )}
 
@@ -569,19 +641,21 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         {mode === 'newShop' && !isCloudMode && !isStaffRole && (
           <form onSubmit={handleCreateLocalShopSubmit} className="mt-4 space-y-3">
             <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-3 text-xs leading-relaxed text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-200">
-              Creates a separate <strong>Workplace Account</strong> with its own
-              staff roster, attendance log, and payroll records.
+              Creates a separate <strong>{activeDomain.placeSingular}</strong>{' '}
+              with its own {activeDomain.entityPlural.toLowerCase()},{' '}
+              {activeDomain.tabs.salary.toLowerCase()}, and ledger records.
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Workplace / Shop Name <span className="text-red-500">*</span>
+                {activeDomain.placeSingular} Name{' '}
+                <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
                 value={newShopName}
                 onChange={(e) => setNewShopName(e.target.value)}
-                placeholder="e.g. Sharma Garments — Branch 2"
+                placeholder={activeDomain.copy.workplaceNamePlaceholder}
                 required
                 autoFocus
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -590,7 +664,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Owner Name <span className="text-red-500">*</span>
+                {activeDomain.ownerLabel} Name{' '}
+                <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
@@ -604,7 +679,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Owner Mobile Number (Optional now, required when adding staff)
+                {activeDomain.ownerLabel} Mobile Number (Optional now)
               </label>
               <input
                 type="tel"
@@ -636,9 +711,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[46px] rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+                className={`min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-semibold ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
               >
-                Create Workplace
+                Create {activeDomain.placeSingular}
               </button>
             </div>
           </form>
@@ -654,10 +729,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <span>Mobile Number Verification Required</span>
                 </div>
                 <p className="mt-1 text-[11px]">
-                  Both the <strong>owner</strong> and <strong>staff</strong>{' '}
-                  10-digit mobile numbers are required when linking staff to a
-                  workplace. Existing staff accounts link automatically via this
-                  number.
+                  {activeDomain.copy.addMemberHint}
                 </p>
               </div>
             )}
@@ -738,14 +810,20 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                {mode === 'add' ? 'Staff Name' : 'Full Name'}{' '}
+                {mode === 'add'
+                  ? activeDomain.copy.addMemberNameLabel
+                  : 'Full Name'}{' '}
                 <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={mode === 'add' ? 'e.g. Mohan Yadav' : 'Your name'}
+                placeholder={
+                  mode === 'add'
+                    ? activeDomain.copy.addMemberNamePlaceholder
+                    : 'Your name'
+                }
                 required
                 autoFocus
                 className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -756,7 +834,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             {mode === 'add' && !isValidMobileNumber(ownerPhone) && (
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  Owner Mobile Number (10 digits){' '}
+                  {activeDomain.ownerLabel} Mobile Number (10 digits){' '}
                   <span className="text-red-500">*</span>
                 </label>
                 <input
@@ -765,7 +843,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   maxLength={14}
                   value={ownerPhoneInput}
                   onChange={(e) => setOwnerPhoneInput(e.target.value)}
-                  placeholder="Owner 10-digit mobile number"
+                  placeholder={`${activeDomain.ownerLabel} 10-digit mobile number`}
                   required
                   className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono-num text-sm text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
@@ -775,7 +853,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 {mode === 'add'
-                  ? 'Staff Mobile Number (10 digits)'
+                  ? activeDomain.copy.addMemberPhoneLabel
                   : 'Mobile Number (Optional)'}{' '}
                 {mode === 'add' && <span className="text-red-500">*</span>}
               </label>
@@ -787,7 +865,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder={
                   mode === 'add'
-                    ? 'Staff 10-digit mobile number (required)'
+                    ? `${activeDomain.entitySingular} 10-digit mobile number`
                     : '10-digit mobile number'
                 }
                 required={mode === 'add'}
@@ -806,7 +884,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 />
                 {isCloudMode && (
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    Staff can view their synced records as soon as they sign in with this mobile number or Gmail.
+                    {activeDomain.copy.addMemberHint}
                   </p>
                 )}
               </div>
@@ -836,12 +914,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <button
                 type="submit"
                 disabled={saving}
-                className="min-h-[46px] rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                className={`min-h-[46px] rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-60 ${activeDomain.theme.accentBg} ${activeDomain.theme.accentBgHover}`}
               >
                 {saving
                   ? 'Saving…'
                   : mode === 'add'
-                    ? 'Add Staff'
+                    ? activeDomain.addEntityLabel
                     : 'Save Changes'}
               </button>
             </div>

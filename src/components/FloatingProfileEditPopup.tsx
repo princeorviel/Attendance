@@ -62,6 +62,10 @@ export interface FloatingProfileFieldValues {
   phone?: string;
   ownerName?: string;
   workplace?: string;
+  post?: string;
+  staffAddress?: string;
+  workplaceType?: string;
+  workplaceLocation?: string;
   rulesPatch?: Partial<
     Pick<
       BusinessSetupProfile,
@@ -78,6 +82,7 @@ export interface FloatingProfileFieldValues {
   staffAllowancePatch?: {
     taEnabled: boolean;
     taAmount: number;
+    taMode: 'monthly' | 'per_day';
     daEnabled: boolean;
     daPercent: number;
   };
@@ -106,6 +111,10 @@ interface FloatingProfileEditPopupProps {
     phone?: string;
     ownerName?: string;
     workplace?: string;
+    post?: string;
+    staffAddress?: string;
+    workplaceType?: string;
+    workplaceLocation?: string;
   };
   businessProfile?: BusinessSetupProfile | null;
   /** When true (editing an individual staff member), shows a dedicated per-staff TA / DA tab */
@@ -113,6 +122,7 @@ interface FloatingProfileEditPopupProps {
   staffAllowance?: {
     taEnabled?: boolean;
     taAmount?: number;
+    taMode?: 'monthly' | 'per_day';
     daEnabled?: boolean;
     daPercent?: number;
   } | null;
@@ -126,6 +136,7 @@ interface FloatingProfileEditPopupProps {
   onSwitchBusiness?: () => void;
   /** Unified Cloud Backup, Shop Code & Team bridge merged directly inside Edit Profile */
   cloudBridge?: UnifiedCloudProfileBridge | null;
+  initialExpandJoinCode?: boolean;
   saveButtonLabel?: string;
 }
 
@@ -158,6 +169,7 @@ export const FloatingProfileEditPopup: React.FC<
   onChangePhoto,
   onSwitchBusiness,
   cloudBridge = null,
+  initialExpandJoinCode = false,
   saveButtonLabel = 'Save Profile',
 }) => {
   const [activeSegment, setActiveSegment] = useState<'details' | 'rules'>(
@@ -172,6 +184,16 @@ export const FloatingProfileEditPopup: React.FC<
   const [phone, setPhone] = useState(initialValues.phone || '');
   const [ownerName, setOwnerName] = useState(initialValues.ownerName || '');
   const [workplace, setWorkplace] = useState(initialValues.workplace || '');
+  const [post, setPost] = useState(initialValues.post || '');
+  const [staffAddress, setStaffAddress] = useState(
+    initialValues.staffAddress || ''
+  );
+  const [workplaceType, setWorkplaceType] = useState(
+    initialValues.workplaceType || ''
+  );
+  const [workplaceLocation, setWorkplaceLocation] = useState(
+    initialValues.workplaceLocation || ''
+  );
 
   // Merged Cloud & Shop Code state inside the single Edit Profile flow
   const [joinCodeDraft, setJoinCodeDraft] = useState('');
@@ -194,6 +216,9 @@ export const FloatingProfileEditPopup: React.FC<
     showStaffAllowanceTab
       ? Boolean(staffAllowance?.taEnabled)
       : Boolean(businessProfile?.enableTa)
+  );
+  const [taMode, setTaMode] = useState<'monthly' | 'per_day'>(
+    staffAllowance?.taMode === 'per_day' ? 'per_day' : 'monthly'
   );
   const [enableDa, setEnableDa] = useState(
     showStaffAllowanceTab
@@ -226,7 +251,7 @@ export const FloatingProfileEditPopup: React.FC<
     setActiveSegment(initialSegment);
     setShowTypePicker(false);
     setJoinCodeDraft('');
-    setShowJoinInput(false);
+    setShowJoinInput(Boolean(initialExpandJoinCode));
     setShowAdvancedCloud(false);
     setCloudBusy(false);
     setCloudError('');
@@ -237,12 +262,17 @@ export const FloatingProfileEditPopup: React.FC<
     setPhone(initialValues.phone || cloudBridge?.defaultPhone || '');
     setOwnerName(initialValues.ownerName || '');
     setWorkplace(initialValues.workplace || '');
+    setPost(initialValues.post || '');
+    setStaffAddress(initialValues.staffAddress || '');
+    setWorkplaceType(initialValues.workplaceType || '');
+    setWorkplaceLocation(initialValues.workplaceLocation || '');
     setEnableEsic(Boolean(businessProfile?.enableEsic));
     setEnablePf(Boolean(businessProfile?.enablePf));
     setEnablePt(Boolean(businessProfile?.enablePt));
     setEnableTds(Boolean(businessProfile?.enableTds));
     if (showStaffAllowanceTab) {
       setEnableTa(Boolean(staffAllowance?.taEnabled));
+      setTaMode(staffAllowance?.taMode === 'per_day' ? 'per_day' : 'monthly');
       setEnableDa(Boolean(staffAllowance?.daEnabled));
       setTaAmount(
         staffAllowance?.taEnabled && (staffAllowance.taAmount || 0) > 0
@@ -256,6 +286,7 @@ export const FloatingProfileEditPopup: React.FC<
       );
     } else {
       setEnableTa(Boolean(businessProfile?.enableTa));
+      setTaMode('monthly');
       setEnableDa(Boolean(businessProfile?.enableDa));
       setTaAmount(
         businessProfile?.enableTa && businessProfile.defaultTaAmount > 0
@@ -271,6 +302,7 @@ export const FloatingProfileEditPopup: React.FC<
   }, [
     open,
     initialSegment,
+    initialExpandJoinCode,
     initialValues.primaryName,
     initialValues.businessType,
     initialValues.city,
@@ -278,10 +310,15 @@ export const FloatingProfileEditPopup: React.FC<
     cloudBridge?.defaultPhone,
     initialValues.ownerName,
     initialValues.workplace,
+    initialValues.post,
+    initialValues.staffAddress,
+    initialValues.workplaceType,
+    initialValues.workplaceLocation,
     businessProfile,
     showStaffAllowanceTab,
     staffAllowance?.taEnabled,
     staffAllowance?.taAmount,
+    staffAllowance?.taMode,
     staffAllowance?.daEnabled,
     staffAllowance?.daPercent,
   ]);
@@ -422,6 +459,10 @@ export const FloatingProfileEditPopup: React.FC<
       phone: phone.trim(),
       ownerName: ownerName.trim(),
       workplace: workplace.trim(),
+      post: post.trim(),
+      staffAddress: staffAddress.trim(),
+      workplaceType: workplaceType.trim(),
+      workplaceLocation: workplaceLocation.trim(),
       rulesPatch: hasBusinessRulesTab
         ? {
             enableEsic,
@@ -440,6 +481,7 @@ export const FloatingProfileEditPopup: React.FC<
         ? {
             taEnabled: enableTa,
             taAmount: enableTa ? Math.max(0, Number(taAmount) || 0) : 0,
+            taMode: enableTa ? taMode : 'monthly',
             daEnabled: enableDa,
             daPercent: enableDa
               ? Math.max(0, Math.min(100, Number(daPercent) || 0))
@@ -587,7 +629,10 @@ export const FloatingProfileEditPopup: React.FC<
                         <button
                           type="button"
                           disabled={cloudBusy}
-                          onClick={() => void cloudBridge.onGoogleLogout()}
+                          onClick={() => {
+                            onClose();
+                            void cloudBridge.onGoogleLogout();
+                          }}
                           className="inline-flex shrink-0 items-center gap-1 font-bold text-rose-600 hover:underline disabled:opacity-50"
                         >
                           <LogOut className="h-3.5 w-3.5" />
@@ -694,25 +739,99 @@ export const FloatingProfileEditPopup: React.FC<
                   </>
                 )}
 
-                {/* Workplace Pill (Personal Staff mode) */}
+                {/* Workplace + Staff Profile Details Pills (Personal Staff mode) */}
                 {showWorkplace && (
-                  <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
-                      <Building2 className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[10px] font-semibold leading-tight text-slate-500">
-                        {workplaceLabel}
+                  <>
+                    <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                        <Tag className="h-4 w-4" />
                       </span>
-                      <input
-                        type="text"
-                        value={workplace}
-                        onChange={(e) => setWorkplace(e.target.value)}
-                        placeholder="e.g. Balaji Store"
-                        className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
-                      />
-                    </span>
-                  </label>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                          Post / काम
+                        </span>
+                        <input
+                          type="text"
+                          value={post}
+                          onChange={(e) => setPost(e.target.value)}
+                          placeholder="जैसे: Salesman, Cashier, Accountant"
+                          className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </span>
+                    </label>
+
+                    <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-600">
+                        <MapPin className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                          Staff Address / पता
+                        </span>
+                        <input
+                          type="text"
+                          value={staffAddress}
+                          onChange={(e) => setStaffAddress(e.target.value)}
+                          placeholder="जैसे: Shastri Nagar, Raipur"
+                          className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </span>
+                    </label>
+
+                    <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                        <Building2 className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                          {workplaceLabel}
+                        </span>
+                        <input
+                          type="text"
+                          value={workplace}
+                          onChange={(e) => setWorkplace(e.target.value)}
+                          placeholder="जैसे: Saree Sansar / Apex Office"
+                          className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </span>
+                    </label>
+
+                    <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fuchsia-50 text-fuchsia-600">
+                        <Store className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                          Shop / Office का प्रकार
+                        </span>
+                        <input
+                          type="text"
+                          value={workplaceType}
+                          onChange={(e) => setWorkplaceType(e.target.value)}
+                          placeholder="जैसे: कपड़े / Garments, CA Office"
+                          className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </span>
+                    </label>
+
+                    <label className="flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                        <MapPin className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                          Shop / Company की Location
+                        </span>
+                        <input
+                          type="text"
+                          value={workplaceLocation}
+                          onChange={(e) => setWorkplaceLocation(e.target.value)}
+                          placeholder="जैसे: Main Market, Raipur"
+                          className="w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </span>
+                    </label>
+                  </>
                 )}
 
                 {/* 4. City / District Pill */}
@@ -786,10 +905,11 @@ export const FloatingProfileEditPopup: React.FC<
                   </label>
                 )}
 
-                {/* 6b. Inline Join Shop with Code (Personal Staff not yet connected) */}
+                {/* 6b. Inline Join Shop / Join Another Shop with Code (Personal & Connected Staff) */}
                 {mode === 'personal' &&
                   cloudBridge &&
-                  !cloudBridge.isConnected &&
+                  (!cloudBridge.isConnected ||
+                    cloudBridge.memberRole === 'staff') &&
                   cloudBridge.onJoinShopByCode && (
                     <div className="w-full space-y-2">
                       {!showJoinInput ? (
@@ -802,10 +922,14 @@ export const FloatingProfileEditPopup: React.FC<
                           className="touch-manipulation flex min-h-[44px] w-full items-center justify-between gap-2 rounded-full border border-white/90 bg-white/92 px-4 text-xs font-bold text-slate-800 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl active:scale-[0.98]"
                         >
                           <span className="inline-flex items-center gap-2">
-                            <Store className="h-4 w-4 text-[#ff2b7a]" />
-                            <span>Have a Shop Code? Join Shop</span>
+                            <Store className="h-4 w-4 text-emerald-600" />
+                            <span>
+                              {cloudBridge.isConnected
+                                ? 'दूसरी Shop से जुड़ें (Join Another Shop)'
+                                : 'Have a Shop Code? Join Shop'}
+                            </span>
                           </span>
-                          <span className="text-[11px] font-bold text-[#ff2b7a]">
+                          <span className="text-[11px] font-bold text-emerald-600">
                             Enter Code →
                           </span>
                         </button>
@@ -907,6 +1031,32 @@ export const FloatingProfileEditPopup: React.FC<
                   </p>
                 )}
 
+                {showStaffAllowanceTab && enableTa && (
+                  <div className="flex w-full items-center rounded-full border border-white/85 bg-white/88 p-1 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
+                    {(
+                      [
+                        ['monthly', 'Monthly Fixed'],
+                        ['per_day', 'Per-Day / Trip (Driver)'],
+                      ] as const
+                    ).map(([mKey, mLabel]) => (
+                      <button
+                        key={mKey}
+                        type="button"
+                        onClick={() => setTaMode(mKey)}
+                        className={`touch-manipulation flex-1 rounded-full py-2 text-[12px] font-bold transition-all ${
+                          taMode === mKey
+                            ? mKey === 'per_day'
+                              ? 'bg-amber-500 text-white shadow-[0_8px_20px_-6px_rgba(245,158,11,0.55)]'
+                              : 'bg-[#ff2b7a] text-white shadow-[0_8px_20px_-6px_rgba(255,43,122,0.55)]'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {mLabel}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {/* TA / DA Amount Pills when enabled */}
                 {(enableTa || enableDa) && (
                   <div
@@ -918,7 +1068,9 @@ export const FloatingProfileEditPopup: React.FC<
                       <label className="flex min-h-[54px] items-center rounded-full border border-white/90 bg-white/94 px-5 py-1.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
                         <span className="min-w-0 flex-1">
                           <span className="block text-[10px] font-semibold text-slate-500">
-                            Monthly TA — Travel Allowance (₹)
+                            {showStaffAllowanceTab && taMode === 'per_day'
+                              ? 'Default Trip TA (₹ / Trip, Optional)'
+                              : 'Monthly TA — Travel Allowance (₹)'}
                           </span>
                           <input
                             type="number"
@@ -926,7 +1078,11 @@ export const FloatingProfileEditPopup: React.FC<
                             min={0}
                             value={taAmount}
                             onChange={(e) => setTaAmount(e.target.value)}
-                            placeholder="Enter amount (e.g. 500)"
+                            placeholder={
+                              showStaffAllowanceTab && taMode === 'per_day'
+                                ? 'e.g. 200 (ya khali chhodein)'
+                                : 'Enter amount (e.g. 500)'
+                            }
                             className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                           />
                         </span>
@@ -952,6 +1108,12 @@ export const FloatingProfileEditPopup: React.FC<
                       </label>
                     )}
                   </div>
+                )}
+
+                {showStaffAllowanceTab && enableTa && taMode === 'per_day' && (
+                  <p className="rounded-2xl border border-amber-200/90 bg-amber-50/90 px-3.5 py-2 text-center text-[11px] font-semibold text-amber-900 backdrop-blur-xl">
+                    Driver को जिस दिन trip हो, calendar date पर tap करके TA / Trip (₹) डालें — salary में अपने आप जुड़ जाएगा।
+                  </p>
                 )}
               </div>
             )}
@@ -983,7 +1145,7 @@ export const FloatingProfileEditPopup: React.FC<
                   <span>Change Photo</span>
                 </button>
               )}
-              {onSwitchBusiness && mode === 'business' && (
+              {onSwitchBusiness && (
                 <button
                   type="button"
                   onClick={() => {
@@ -992,8 +1154,16 @@ export const FloatingProfileEditPopup: React.FC<
                   }}
                   className="touch-manipulation inline-flex h-10 items-center gap-1.5 rounded-full border border-white/90 bg-white/92 px-4 text-[12.5px] font-semibold text-slate-800 shadow-[0_10px_26px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-transform active:scale-95"
                 >
-                  <RefreshCw className="h-3.5 w-3.5 text-fuchsia-600" />
-                  <span>Switch Business</span>
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      mode === 'business'
+                        ? 'text-fuchsia-600'
+                        : 'text-emerald-600'
+                    }`}
+                  />
+                  <span>
+                    {mode === 'business' ? 'Switch Business' : 'Switch Shop'}
+                  </span>
                 </button>
               )}
               <button

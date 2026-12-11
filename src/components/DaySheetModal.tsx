@@ -54,7 +54,9 @@ interface DaySheetModalProps {
     advance: number,
     payment: number,
     advNote?: string,
-    payNote?: string
+    payNote?: string,
+    dailyTa?: number,
+    dailyTaNote?: string
   ) => void;
   onSaveNoteAndMoneyOnly: (
     dateKey: string,
@@ -62,7 +64,9 @@ interface DaySheetModalProps {
     advance: number,
     payment: number,
     advNote?: string,
-    payNote?: string
+    payNote?: string,
+    dailyTa?: number,
+    dailyTaNote?: string
   ) => void;
   onClearMoney: (dateKey: string) => void;
   onClearStatus: (dateKey: string) => void;
@@ -159,7 +163,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   const [advReason, setAdvReason] = useState('');
   const [payFrom, setPayFrom] = useState('');
   const [payReason, setPayReason] = useState('');
-  const [activeMoneyField, setActiveMoneyField] = useState<'adv' | 'pay' | null>(null);
+  const [dailyTa, setDailyTa] = useState('');
+  const [dailyTaNote, setDailyTaNote] = useState('');
+  const [activeMoneyField, setActiveMoneyField] = useState<'adv' | 'pay' | 'ta' | null>(null);
   const [advance, setAdvance] = useState('');
   const [payment, setPayment] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<AttendanceStatus>('');
@@ -210,6 +216,13 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
     setAdvReason(parsedAdv.reason);
     setPayFrom(parsedPay.takenFrom);
     setPayReason(parsedPay.reason);
+
+    const existingDayObj = isStaffMode
+      ? account.selfDays?.[dateKey] || account.days[dateKey]
+      : account.days[dateKey];
+    const existingTa = Math.max(0, Math.round(Number(existingDayObj?.ta) || 0));
+    setDailyTa(existingTa > 0 ? String(existingTa) : '');
+    setDailyTaNote((existingDayObj?.taNote || '').trim());
     setActiveMoneyField(null);
 
     return () => clearPendingTimer();
@@ -247,9 +260,20 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
 
   const advVal = parseAmt(advance);
   const payVal = parseAmt(payment);
+  const taVal = Math.round(parseAmt(dailyTa));
+  const cleanTaNote = dailyTaNote.trim();
   const composedAdvNote = composeMoneyNote(advFrom, advReason);
   const composedPayNote = composeMoneyNote(payFrom, payReason);
   const composedNote = composedAdvNote || composedPayNote;
+  const defaultTripTa =
+    account.taMode === 'per_day' && (account.taAmount || 0) > 0
+      ? Math.round(account.taAmount || 0)
+      : 0;
+  const quickTaAmounts = Array.from(
+    new Set(
+      [defaultTripTa, 100, 200, 300, 500].filter((n) => n > 0)
+    )
+  ).slice(0, 4);
 
   const footerBtnCount =
     1 + (allowMoney ? 1 : 0) + (allowAttendance ? 1 : 0);
@@ -269,6 +293,8 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
     const nextPay = allowMoney ? payVal : 0;
     const nextAdvNote = allowMoney ? composedAdvNote : '';
     const nextPayNote = allowMoney ? composedPayNote : '';
+    const nextTa = allowMoney ? taVal : undefined;
+    const nextTaNote = allowMoney ? cleanTaNote : undefined;
 
     // Brief spring-settle delay so smooth visual feedback completes before saving & closing
     saveTimerRef.current = window.setTimeout(() => {
@@ -280,7 +306,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
         nextAdv,
         nextPay,
         nextAdvNote,
-        nextPayNote
+        nextPayNote,
+        nextTa,
+        nextTaNote
       );
     }, 220);
   };
@@ -346,6 +374,11 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                 {selectedStatus === 'O' && holidayName && (
                   <span className="text-[11px] font-semibold text-slate-500">
                     · {holidayName}
+                  </span>
+                )}
+                {taVal > 0 && (
+                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 font-mono-num text-[10.5px] font-bold text-amber-800">
+                    TA ₹{taVal}
                   </span>
                 )}
               </div>
@@ -590,20 +623,20 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               </LayoutGroup>
             )}
 
-            {/* Floating Frosted Advance & Payment Pill Inputs */}
+            {/* Floating Frosted Advance, Payment & Trip TA Pill Inputs */}
             {allowMoney && (
               <div className="w-full space-y-2">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-1.5">
                   <label
                     onClick={() => setActiveMoneyField('adv')}
-                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-3.5 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
                       activeMoneyField === 'adv'
                         ? 'border-[#ff2b7a] ring-2 ring-[#ff2b7a]/25'
                         : 'border-white/90'
                     }`}
                   >
                     <span
-                      className={`text-[10px] font-semibold leading-tight ${
+                      className={`truncate text-[10px] font-semibold leading-tight ${
                         activeMoneyField === 'adv'
                           ? 'text-[#ff2b7a]'
                           : 'text-slate-500'
@@ -623,20 +656,20 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         setActiveMoneyField('adv');
                       }}
                       placeholder="0"
-                      className="w-full bg-transparent font-mono-num text-[14.5px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                      className="w-full bg-transparent font-mono-num text-[14px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
                     />
                   </label>
 
                   <label
                     onClick={() => setActiveMoneyField('pay')}
-                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-3.5 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
                       activeMoneyField === 'pay'
                         ? 'border-emerald-500 ring-2 ring-emerald-400/25'
                         : 'border-white/90'
                     }`}
                   >
                     <span
-                      className={`text-[10px] font-semibold leading-tight ${
+                      className={`truncate text-[10px] font-semibold leading-tight ${
                         activeMoneyField === 'pay'
                           ? 'text-emerald-600'
                           : 'text-slate-500'
@@ -656,7 +689,42 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         setActiveMoneyField('pay');
                       }}
                       placeholder="0"
-                      className="w-full bg-transparent font-mono-num text-[14.5px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                      className="w-full bg-transparent font-mono-num text-[14px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label
+                    onClick={() => setActiveMoneyField('ta')}
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-3.5 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                      activeMoneyField === 'ta'
+                        ? 'border-amber-500 ring-2 ring-amber-400/25'
+                        : taVal > 0
+                          ? 'border-amber-300/90'
+                          : 'border-white/90'
+                    }`}
+                  >
+                    <span
+                      className={`truncate text-[10px] font-semibold leading-tight ${
+                        activeMoneyField === 'ta' || taVal > 0
+                          ? 'text-amber-600'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      TA / Trip (₹)
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={dailyTa}
+                      onFocus={() => setActiveMoneyField('ta')}
+                      onClick={() => setActiveMoneyField('ta')}
+                      onChange={(e) => {
+                        setDailyTa(e.target.value);
+                        setActiveMoneyField('ta');
+                      }}
+                      placeholder="0"
+                      className="w-full bg-transparent font-mono-num text-[14px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
                     />
                   </label>
                 </div>
@@ -734,6 +802,61 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                       </label>
                     </motion.div>
                   )}
+
+                  {activeMoneyField === 'ta' && (
+                    <motion.div
+                      key="ta-details"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.14 }}
+                      className="space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        {quickTaAmounts.map((amt) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            onClick={() => setDailyTa(String(amt))}
+                            className={`touch-manipulation rounded-full border px-3 py-1 font-mono-num text-[11.5px] font-bold shadow-xs backdrop-blur-2xl transition-all active:scale-95 ${
+                              taVal === amt
+                                ? 'border-amber-500 bg-amber-500 text-white'
+                                : 'border-amber-200/90 bg-white/95 text-amber-800 hover:bg-amber-50'
+                            }`}
+                          >
+                            +₹{amt}
+                            {defaultTripTa > 0 && amt === defaultTripTa
+                              ? ' · Trip'
+                              : ''}
+                          </button>
+                        ))}
+                        {taVal > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDailyTa('');
+                              setDailyTaNote('');
+                            }}
+                            className="touch-manipulation rounded-full border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                          >
+                            Clear TA
+                          </button>
+                        )}
+                      </div>
+                      <label className="flex min-h-[48px] flex-col justify-center rounded-full border border-amber-200/90 bg-white/95 px-4 py-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                        <span className="text-[10px] font-semibold text-amber-700">
+                          Trip / Route Note (Optional)
+                        </span>
+                        <input
+                          type="text"
+                          value={dailyTaNote}
+                          onChange={(e) => setDailyTaNote(e.target.value)}
+                          placeholder="e.g. Raipur trip, Outstation, Delivery bhatta"
+                          className="w-full bg-transparent text-[13px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </label>
+                    </motion.div>
+                  )}
                 </AnimatePresence>
               </div>
             )}
@@ -750,13 +873,17 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     allowMoney ? advVal : 0,
                     allowMoney ? payVal : 0,
                     allowMoney ? composedAdvNote : '',
-                    allowMoney ? composedPayNote : ''
+                    allowMoney ? composedPayNote : '',
+                    allowMoney ? taVal : undefined,
+                    allowMoney ? cleanTaNote : undefined
                   );
                 }}
                 className={`touch-manipulation mt-0.5 flex h-[52px] w-full items-center justify-center gap-2 rounded-full px-5 text-[14.5px] font-bold text-white transition-transform active:scale-[0.98] ${
                   allowMoney && activeMoneyField === 'pay'
                     ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-[0_16px_34px_-10px_rgba(16,185,129,0.52)]'
-                    : 'bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)]'
+                    : allowMoney && activeMoneyField === 'ta'
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 shadow-[0_16px_34px_-10px_rgba(245,158,11,0.52)]'
+                      : 'bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)]'
                 }`}
               >
                 <Check className="h-4.5 w-4.5" />
@@ -766,7 +893,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                       ? 'Save Advance'
                       : activeMoneyField === 'pay'
                         ? 'Save Payment'
-                        : 'Save Advance / Payment'
+                        : activeMoneyField === 'ta'
+                          ? 'Save TA / Trip'
+                          : 'Save Advance / Payment / TA'
                     : 'Save'}
                 </span>
               </button>

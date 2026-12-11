@@ -145,6 +145,9 @@ export function getBusinessWorkspaceKey(
   ) {
     return null;
   }
+  if (profile.cloudShopId && profile.cloudShopId.trim()) {
+    return `shop_${slugifyBusinessPart(profile.cloudShopId)}`;
+  }
   return slugifyBusinessPart(id || 'shopkeeper');
 }
 
@@ -233,17 +236,19 @@ export function loadIsolatedPayrollRoot(
       }
     }
 
-    // Seamless migration: rescue any previously saved staff under older sub-type/name keys
-    const legacy = findLegacyIsolatedRootForType(bizKey);
-    if (legacy) {
-      const migrated: RootState = {
-        ...legacy,
-        userType: 'shopkeeper',
-        defaultSalaryRule: legacy.defaultSalaryRule || defaultSalaryRule,
-        businessProfile: profile,
-      };
-      saveIsolatedPayrollRoot(bizKey, migrated);
-      return migrated;
+    // Seamless migration: rescue legacy staff ONLY for unlinked type-based keys (never leak Shop 1 into a brand-new Shop 2)
+    if (!bizKey.startsWith('shop_')) {
+      const legacy = findLegacyIsolatedRootForType(bizKey);
+      if (legacy) {
+        const migrated: RootState = {
+          ...legacy,
+          userType: 'shopkeeper',
+          defaultSalaryRule: legacy.defaultSalaryRule || defaultSalaryRule,
+          businessProfile: profile,
+        };
+        saveIsolatedPayrollRoot(bizKey, migrated);
+        return migrated;
+      }
     }
   } catch {
     // ignore storage errors

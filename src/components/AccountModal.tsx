@@ -75,6 +75,7 @@ interface AccountModalProps {
       salaryAmount?: number;
       taEnabled?: boolean;
       taAmount?: number;
+      taMode?: 'monthly' | 'per_day';
       daEnabled?: boolean;
       daPercent?: number;
     }
@@ -94,11 +95,11 @@ interface AccountModalProps {
 }
 
 const POST_SUGGESTIONS_BY_DOMAIN: Record<string, string[]> = {
-  factory: ['Machine Operator', 'Helper', 'Supervisor', 'Packer', 'Loader', 'Quality Check'],
-  office: ['Computer Operator', 'Accountant', 'Receptionist', 'Sales Executive', 'Office Boy', 'Manager'],
+  factory: ['Machine Operator', 'Helper', 'Driver', 'Supervisor', 'Packer', 'Loader'],
+  office: ['Computer Operator', 'Accountant', 'Receptionist', 'Sales Executive', 'Driver', 'Manager'],
   company: ['Computer Operator', 'Accountant', 'Sales Executive', 'Manager', 'Technician', 'Driver'],
-  clinic: ['Compounder', 'Nurse', 'Receptionist', 'Lab Technician', 'Helper'],
-  default: ['Salesman', 'Computer Operator', 'Cashier', 'Helper', 'Manager', 'Delivery Boy'],
+  clinic: ['Compounder', 'Nurse', 'Receptionist', 'Lab Technician', 'Driver', 'Helper'],
+  default: ['Salesman', 'Driver', 'Computer Operator', 'Cashier', 'Helper', 'Delivery Boy'],
 };
 
 export const AccountModal: React.FC<AccountModalProps> = ({
@@ -163,6 +164,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   // Per-staff TA / DA controls (blank by default; never auto-filled)
   const [enableTa, setEnableTa] = useState(false);
+  const [taMode, setTaMode] = useState<'monthly' | 'per_day'>('monthly');
   const [taAmount, setTaAmount] = useState('');
   const [enableDa, setEnableDa] = useState(false);
   const [daPercent, setDaPercent] = useState('');
@@ -192,6 +194,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setPhoto(acct.photo || '');
       setEmo(acct.emo || '');
       setEnableTa(Boolean(acct.taEnabled));
+      setTaMode(acct.taMode === 'per_day' ? 'per_day' : 'monthly');
       setTaAmount(
         acct.taEnabled && (acct.taAmount || 0) > 0 ? String(acct.taAmount) : ''
       );
@@ -209,6 +212,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setPhoto('');
       setEmo('');
       setEnableTa(false);
+      setTaMode('monthly');
       setTaAmount('');
       setEnableDa(false);
       setDaPercent('');
@@ -325,6 +329,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               salaryAmount: parsedSalary > 0 ? parsedSalary : undefined,
               taEnabled: enableTa,
               taAmount: parsedTa,
+              taMode: enableTa ? taMode : 'monthly',
               daEnabled: enableDa,
               daPercent: parsedDa,
             }
@@ -837,6 +842,32 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   ))}
                 </div>
 
+                {enableTa && (
+                  <div className="flex w-full items-center rounded-full border border-white/85 bg-white/88 p-1 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
+                    {(
+                      [
+                        ['monthly', 'Monthly Fixed'],
+                        ['per_day', 'Per-Day / Trip (Driver)'],
+                      ] as const
+                    ).map(([mKey, mLabel]) => (
+                      <button
+                        key={mKey}
+                        type="button"
+                        onClick={() => setTaMode(mKey)}
+                        className={`touch-manipulation flex-1 rounded-full py-2 text-[12px] font-bold transition-all ${
+                          taMode === mKey
+                            ? mKey === 'per_day'
+                              ? 'bg-amber-500 text-white shadow-[0_8px_20px_-6px_rgba(245,158,11,0.55)]'
+                              : 'bg-[#ff2b7a] text-white shadow-[0_8px_20px_-6px_rgba(255,43,122,0.55)]'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {mLabel}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {(enableTa || enableDa) && (
                   <div
                     className={`grid w-full gap-2 ${
@@ -847,7 +878,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <label className="flex min-h-[54px] items-center rounded-full border border-white/90 bg-white/94 px-5 py-1.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl focus-within:border-[#ff2b7a] focus-within:ring-2 focus-within:ring-[#ff2b7a]/20">
                         <span className="min-w-0 flex-1">
                           <span className="block text-[10px] font-semibold text-slate-500">
-                            Monthly TA — Travel Allowance (₹)
+                            {taMode === 'per_day'
+                              ? 'Default Trip TA (₹ / Trip, Optional)'
+                              : 'Monthly TA — Travel Allowance (₹)'}
                           </span>
                           <input
                             type="number"
@@ -855,7 +888,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             min={0}
                             value={taAmount}
                             onChange={(e) => setTaAmount(e.target.value)}
-                            placeholder="Enter amount (e.g. 500)"
+                            placeholder={
+                              taMode === 'per_day'
+                                ? 'e.g. 200 (ya khali chhodein)'
+                                : 'Enter amount (e.g. 500)'
+                            }
                             className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
                           />
                         </span>
@@ -881,6 +918,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       </label>
                     )}
                   </div>
+                )}
+
+                {enableTa && taMode === 'per_day' && (
+                  <p className="rounded-2xl border border-amber-200/90 bg-amber-50/90 px-3.5 py-2 text-center text-[11px] font-semibold text-amber-900 backdrop-blur-xl">
+                    Driver को जिस दिन trip हो, calendar date पर tap करके TA / Trip (₹) डालें — महीने के अंत में salary में अपने आप जुड़ जाएगा।
+                  </p>
                 )}
               </div>
             )}
@@ -1155,17 +1198,25 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           </span>
                         );
                       })()}
-                    {!isOwnerAcct && acct.taEnabled && (acct.taAmount || 0) > 0 && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          isCurrent
-                            ? 'bg-white/20 text-white'
-                            : 'bg-rose-50 text-[#ff2b7a]'
-                        }`}
-                      >
-                        TA ₹{acct.taAmount}
-                      </span>
-                    )}
+                    {!isOwnerAcct &&
+                      acct.taEnabled &&
+                      (acct.taMode === 'per_day' || (acct.taAmount || 0) > 0) && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            isCurrent
+                              ? 'bg-white/20 text-white'
+                              : acct.taMode === 'per_day'
+                                ? 'bg-amber-50 text-amber-800'
+                                : 'bg-rose-50 text-[#ff2b7a]'
+                          }`}
+                        >
+                          {acct.taMode === 'per_day'
+                            ? (acct.taAmount || 0) > 0
+                              ? `TA ₹${acct.taAmount}/trip`
+                              : 'Trip TA'
+                            : `TA ₹${acct.taAmount}`}
+                        </span>
+                      )}
                   </div>
                   <div
                     className={`mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-[11px] font-medium ${

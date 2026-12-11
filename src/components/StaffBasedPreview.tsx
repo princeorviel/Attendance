@@ -29,6 +29,7 @@ import {
   Send,
   Share2,
   ShieldCheck,
+  Store,
   Sun,
   Trash2,
   Type,
@@ -71,6 +72,7 @@ import {
   getShopStaffAccounts,
 } from './ShopkeeperAllStaffView';
 import { resolveActiveDomain } from '../utils/businessDomain';
+import { calculateStaffStatutoryPayroll } from '../utils/businessCompliance';
 import { generateSalarySlipPdfBlob } from '../utils/pdfLedger';
 import {
   BluetoothDeviceLike,
@@ -99,6 +101,7 @@ import {
   getHolidayName,
   getLiveStories,
   getMoneyEntryNote,
+  getMonthDailyTaSummary,
   hasMoneyOnDate,
   makeDateKey,
   parseMoneyNote,
@@ -112,6 +115,9 @@ const STAFF_PREFS_KEY = 'meri_hazri_staff_prefs_v1';
 
 interface StaffPrefs {
   workplace: string;
+  workplaceType: string;
+  workplaceLocation: string;
+  staffAddress: string;
   reminderEnabled: boolean;
   reminderTime: string;
 }
@@ -123,6 +129,14 @@ function loadStaffPrefs(): StaffPrefs {
       const parsed = JSON.parse(raw) as Partial<StaffPrefs>;
       return {
         workplace: typeof parsed.workplace === 'string' ? parsed.workplace : '',
+        workplaceType:
+          typeof parsed.workplaceType === 'string' ? parsed.workplaceType : '',
+        workplaceLocation:
+          typeof parsed.workplaceLocation === 'string'
+            ? parsed.workplaceLocation
+            : '',
+        staffAddress:
+          typeof parsed.staffAddress === 'string' ? parsed.staffAddress : '',
         reminderEnabled:
           typeof parsed.reminderEnabled === 'boolean' ? parsed.reminderEnabled : true,
         reminderTime:
@@ -136,6 +150,9 @@ function loadStaffPrefs(): StaffPrefs {
   }
   return {
     workplace: '',
+    workplaceType: '',
+    workplaceLocation: '',
+    staffAddress: '',
     reminderEnabled: true,
     reminderTime: '20:00',
   };
@@ -176,7 +193,9 @@ interface StaffBasedPreviewProps {
     advance: number,
     payment: number,
     advNote?: string,
-    payNote?: string
+    payNote?: string,
+    dailyTa?: number,
+    dailyTaNote?: string
   ) => void;
   onSaveNoteAndMoneyOnly: (
     dateKey: string,
@@ -184,7 +203,9 @@ interface StaffBasedPreviewProps {
     advance: number,
     payment: number,
     advNote?: string,
-    payNote?: string
+    payNote?: string,
+    dailyTa?: number,
+    dailyTaNote?: string
   ) => void;
   onClearDayMoney: (dateKey: string) => void;
   onClearDayStatus: (dateKey: string) => void;
@@ -196,8 +217,14 @@ interface StaffBasedPreviewProps {
   onUpdateProfile: (patch: {
     name?: string;
     ph?: string;
+    post?: string;
+    staffAddress?: string;
+    workplace?: string;
+    workplaceType?: string;
+    workplaceLocation?: string;
     taEnabled?: boolean;
     taAmount?: number;
+    taMode?: 'monthly' | 'per_day';
     daEnabled?: boolean;
     daPercent?: number;
   }) => void;
@@ -352,6 +379,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const [profileEditSegment, setProfileEditSegment] = useState<
     'details' | 'rules'
   >('details');
+  const [profileEditExpandJoin, setProfileEditExpandJoin] = useState(false);
   const [moreInfoOpen, setMoreInfoOpen] = useState(false);
   const [signOutConfirm, setSignOutConfirm] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -393,6 +421,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     if (!isShopkeeperMulti) {
       return { totalPayroll: 0, presentToday: 0, paidCount: 0, totalStaff: 0 };
     }
+    const ymStr = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
     let totalPayroll = 0;
     let presentToday = 0;
     let paidCount = 0;
@@ -412,7 +441,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         totalPayroll += due;
         if (totalBilled > 0 && due <= 0) paidCount += 1;
       } else {
-        totalPayroll += sCalc.netBalance;
+        const dailyTa = getMonthDailyTaSummary(st, ymStr, upToDate);
+        const stat = calculateStaffStatutoryPayroll(
+          sCalc.salary,
+          sCalc.grossEarned,
+          businessProfile,
+          st,
+          dailyTa.total,
+          dailyTa.daysCount
+        );
+        totalPayroll += sCalc.netBalance + stat.netAdjustment;
       }
       if (st.days?.[todayKey]?.s === 'P') presentToday += 1;
     }
@@ -431,6 +469,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     upToDate,
     todayKey,
     defaultSalaryRule,
+    businessProfile,
   ]);
 
   const handleDrillIntoStaff = (
@@ -977,6 +1016,25 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     );
   }, [slipAccount, account.id, calculation, year, monthIndex, upToDate, todayKey, defaultSalaryRule]);
 
+  const slipYmKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+  const slipDailyTa = useMemo(
+    () => getMonthDailyTaSummary(slipAccount, slipYmKey, upToDate),
+    [slipAccount, slipYmKey, upToDate]
+  );
+  const slipStatutory = useMemo(
+    () =>
+      calculateStaffStatutoryPayroll(
+        slipCalculation.salary,
+        slipCalculation.grossEarned,
+        businessProfile,
+        slipAccount,
+        slipDailyTa.total,
+        slipDailyTa.daysCount
+      ),
+    [slipCalculation, businessProfile, slipAccount, slipDailyTa]
+  );
+  const slipNetPayable = slipCalculation.netBalance + slipStatutory.netAdjustment;
+
   const slipWhatsAppUrl = useMemo(() => {
     const attendanceParts = [
       `${slipCalculation.counts.P} Present`,
@@ -989,7 +1047,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     const lines: string[] = [
       `*SALARY SLIP — ${MONTH_NAMES[monthIndex]} ${year}*`,
       `${slipOrgTitle}`,
-      `Name: ${slipAccount.name}`,
+      `Name: ${slipAccount.name}${slipAccount.post ? ` (${slipAccount.post})` : ''}`,
       `Period: ${formatDisplayDate(monthStart)} – ${formatDisplayDate(upToDate)}`,
       '',
       `Attendance: ${attendanceParts.join(' · ')} (${slipCalculation.payableDays}d payable)`,
@@ -1006,8 +1064,30 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         `Opening Balance: ${openingSign} ${formatRs(Math.abs(slipCalculation.openingBalance))}`
       );
     }
-    if (slipCalculation.salary > 0) {
+    if (slipCalculation.grossEarned > 0) {
       lines.push(`This Month Earned: + ${formatRs(slipCalculation.grossEarned)}`);
+    }
+    if (slipStatutory.taAmount > 0) {
+      const taLabel =
+        slipStatutory.dailyTaAmount > 0 && slipStatutory.fixedTaAmount > 0
+          ? `TA (Monthly + ${slipStatutory.dailyTaDays} Trips)`
+          : slipStatutory.dailyTaAmount > 0
+            ? `Trip TA (${slipStatutory.dailyTaDays} ${slipStatutory.dailyTaDays === 1 ? 'day' : 'days'})`
+            : 'TA (Travel Allowance)';
+      lines.push(`${taLabel}: + ${formatRs(slipStatutory.taAmount)}`);
+      slipDailyTa.entries.forEach((item) => {
+        lines.push(
+          `  • ${formatDisplayDate(item.date)}${item.note ? ` (${item.note})` : ''}: ${formatRs(item.amount)}`
+        );
+      });
+    }
+    if (slipStatutory.daAmount > 0) {
+      lines.push(`DA Allowance: + ${formatRs(slipStatutory.daAmount)}`);
+    }
+    if (slipStatutory.totalStatutoryDeductions > 0) {
+      lines.push(
+        `Statutory Deductions (PF/ESIC/Tax): − ${formatRs(slipStatutory.totalStatutoryDeductions)}`
+      );
     }
     if (slipCalculation.totalAdvance > 0) {
       lines.push(`Advance Taken: − ${formatRs(slipCalculation.totalAdvance)}`);
@@ -1027,7 +1107,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     }
 
     lines.push('');
-    lines.push(`*FINAL NET PAYABLE: ${formatRs(slipCalculation.netBalance)}*`);
+    lines.push(`*FINAL NET PAYABLE: ${formatRs(slipNetPayable)}*`);
     if (slipCalculation.loanTotalAdded > 0) {
       lines.push(`Big Advance Remaining: ${formatRs(slipCalculation.loanRemaining)}`);
     }
@@ -1049,6 +1129,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   }, [
     slipAccount,
     slipCalculation,
+    slipStatutory,
+    slipDailyTa,
+    slipNetPayable,
     monthIndex,
     year,
     slipOrgTitle,
@@ -1292,9 +1375,23 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         className={`pt-safe z-30 shrink-0 border-b bg-white/95 backdrop-blur-md dark:bg-slate-900/95 ${activeDomain.theme.headerBorder}`}
       >
         <div className="mx-auto flex h-13 max-w-lg items-center justify-between gap-3 px-4">
-          <span className="font-display shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-            {activeDomain.brandTitle}
-          </span>
+          {onSwitchBusiness ? (
+            <button
+              type="button"
+              onClick={onSwitchBusiness}
+              title="Switch Business or Staff Shop"
+              className="touch-manipulation inline-flex min-w-0 max-w-[175px] items-center gap-1 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-slate-100 active:scale-[0.98] dark:hover:bg-slate-800"
+            >
+              <span className="font-display truncate text-[16.5px] font-bold tracking-tight text-slate-900 dark:text-white">
+                {activeShopName || activeDomain.brandTitle}
+              </span>
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
+            </button>
+          ) : (
+            <span className="font-display shrink-0 whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+              {activeShopName || activeDomain.brandTitle}
+            </span>
+          )}
 
           <div className="flex shrink-0 items-center gap-1.5">
             <button
@@ -1610,6 +1707,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       : selfStatus || getEffectiveStatus(account, cell.key, cell.dow);
                     const isToday = cell.key === todayKey;
                     const hasMoney = hasMoneyOnDate(account, cell.key);
+                    const dayTa = Math.max(
+                      0,
+                      Math.round(
+                        Number(
+                          account.days[cell.key]?.ta ||
+                            account.selfDays?.[cell.key]?.ta ||
+                            0
+                        )
+                      )
+                    );
                     const holiday = getHolidayName(cell.key);
                     const isMismatched = Boolean(mismatchedDates?.has(cell.key));
 
@@ -1626,7 +1733,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         title={
                           isMismatched
                             ? 'Data mismatch — tap to send review request'
-                            : holiday || undefined
+                            : dayTa > 0
+                              ? `Trip TA ₹${dayTa}${account.days[cell.key]?.taNote ? ` · ${account.days[cell.key]?.taNote}` : ''}`
+                              : holiday || undefined
                         }
                         onClick={() => setSelectedDateKey(cell.key)}
                         className={`touch-manipulation relative flex h-[46px] flex-col items-center justify-center rounded-xl border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[48px] sm:p-1 ${styleClass} ${
@@ -1654,6 +1763,18 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                             ₹
                           </span>
                         )}
+                        {!isMismatched && dayTa > 0 && (
+                          <span
+                            aria-label={`Trip TA ₹${dayTa}`}
+                            className={`absolute top-0.5 left-0.5 rounded px-1 text-[7.5px] font-black leading-tight sm:text-[8px] ${
+                              status && status !== 'O'
+                                ? 'bg-amber-300/95 text-amber-950'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-900/70 dark:text-amber-200'
+                            }`}
+                          >
+                            TA
+                          </span>
+                        )}
                         <span className="font-mono-num text-xs font-semibold leading-none sm:text-sm">
                           {cell.day}
                         </span>
@@ -1678,6 +1799,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <span>OFF Holiday</span>
                   <span aria-hidden="true">·</span>
                   <span>₹ Cash</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-semibold text-amber-600 dark:text-amber-400">
+                    TA Trip
+                  </span>
                 </div>
               </section>
             </div>
@@ -2924,9 +3049,11 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           const profileIdx = showShopAllStaff ? ownerProfileIndex : accountIndex;
           const monthlySal = calculation.salary || calculation.lastKnownSalary || 0;
           const displayBusinessTitle = showShopAllStaff
-            ? businessProfile?.businessDisplayName?.trim() ||
-              activeShopName ||
-              profileAcct.name
+            ? (isCloudConnected && activeShopName.trim()
+                ? activeShopName.trim()
+                : businessProfile?.businessDisplayName?.trim() ||
+                  activeShopName ||
+                  profileAcct.name)
             : profileAcct.name;
           const businessSubLabel =
             businessProfile?.businessSubType ||
@@ -3004,8 +3131,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             const patch: {
               name?: string;
               ph?: string;
+              post?: string;
+              staffAddress?: string;
+              workplace?: string;
+              workplaceType?: string;
+              workplaceLocation?: string;
               taEnabled?: boolean;
               taAmount?: number;
+              taMode?: 'monthly' | 'per_day';
               daEnabled?: boolean;
               daPercent?: number;
             } = {};
@@ -3017,14 +3150,54 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             if (trimmedPhone !== (account.ph || '')) {
               patch.ph = trimmedPhone;
             }
+            if (typeof vals.post === 'string' && vals.post !== (account.post || '')) {
+              patch.post = vals.post;
+            }
+            if (
+              typeof vals.staffAddress === 'string' &&
+              vals.staffAddress !== (account.staffAddress || prefs.staffAddress || '')
+            ) {
+              patch.staffAddress = vals.staffAddress;
+            }
+            if (typeof vals.workplace === 'string') {
+              patch.workplace = vals.workplace;
+            }
+            if (typeof vals.workplaceType === 'string') {
+              patch.workplaceType = vals.workplaceType;
+            }
+            if (typeof vals.workplaceLocation === 'string') {
+              patch.workplaceLocation = vals.workplaceLocation;
+            }
             if (vals.staffAllowancePatch) {
               patch.taEnabled = vals.staffAllowancePatch.taEnabled;
               patch.taAmount = vals.staffAllowancePatch.taAmount;
+              patch.taMode = vals.staffAllowancePatch.taMode;
               patch.daEnabled = vals.staffAllowancePatch.daEnabled;
               patch.daPercent = vals.staffAllowancePatch.daPercent;
             }
-            if (typeof vals.workplace === 'string') {
-              setPrefs((p) => ({ ...p, workplace: vals.workplace || '' }));
+            if (
+              typeof vals.workplace === 'string' ||
+              typeof vals.workplaceType === 'string' ||
+              typeof vals.workplaceLocation === 'string' ||
+              typeof vals.staffAddress === 'string'
+            ) {
+              setPrefs((p) => ({
+                ...p,
+                workplace:
+                  typeof vals.workplace === 'string' ? vals.workplace : p.workplace,
+                workplaceType:
+                  typeof vals.workplaceType === 'string'
+                    ? vals.workplaceType
+                    : p.workplaceType,
+                workplaceLocation:
+                  typeof vals.workplaceLocation === 'string'
+                    ? vals.workplaceLocation
+                    : p.workplaceLocation,
+                staffAddress:
+                  typeof vals.staffAddress === 'string'
+                    ? vals.staffAddress
+                    : p.staffAddress,
+              }));
             }
             if (Object.keys(patch).length > 0) {
               onUpdateProfile(patch);
@@ -3096,6 +3269,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                     type="button"
                     onClick={() => {
                       setProfileEditSegment('details');
+                      setProfileEditExpandJoin(false);
                       setProfileEditOpen(true);
                     }}
                     aria-label={
@@ -3150,19 +3324,100 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </div>
                 )}
 
+                {/* Clean Hairline Staff Identity & Workplace Summary (mirrors Business Profile!) */}
+                {isPersonalStaff && !showShopAllStaff && (() => {
+                  const staffWorkplaceDisplay =
+                    (isCloudConnected && activeShopName.trim()) ||
+                    prefs.workplace.trim() ||
+                    '';
+                  const staffWorkplaceTypeDisplay =
+                    account.workplaceType?.trim() ||
+                    prefs.workplaceType.trim() ||
+                    '';
+                  const staffWorkplaceLocDisplay =
+                    account.workplaceLocation?.trim() ||
+                    prefs.workplaceLocation.trim() ||
+                    '';
+                  const staffAddrDisplay =
+                    account.staffAddress?.trim() ||
+                    prefs.staffAddress.trim() ||
+                    '';
+                  const staffPostDisplay = account.post?.trim() || 'Staff Member';
+                  return (
+                    <div className="mt-4 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Post / काम
+                          </div>
+                          <div className="mt-0.5 truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                            {staffPostDisplay}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Shop / Office Type
+                          </div>
+                          <div className="mt-0.5 truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                            {staffWorkplaceTypeDisplay || 'Tap Edit to add'}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Shop / Company
+                          </div>
+                          <div className="mt-0.5 truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                            {staffWorkplaceDisplay || 'Tap Edit to add'}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Shop / Company Location
+                          </div>
+                          <div className="mt-0.5 truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                            {staffWorkplaceLocDisplay || 'Tap Edit to add'}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Staff Address / पता
+                          </div>
+                          <div className="mt-0.5 truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                            {staffAddrDisplay || 'Tap Edit to add'}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Mobile Number
+                          </div>
+                          <div className="mt-0.5 truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                            {account.ph || 'Tap Edit to add'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Per-Staff TA / DA Quick Strip when owner views an individual staff */}
                 {!showShopAllStaff && !isPersonalStaff && !readOnlyFinance && (
                   <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
                     <div className="min-w-0 truncate text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-                      {account.taEnabled && (account.taAmount || 0) > 0
-                        ? `TA ₹${account.taAmount}/mo${
+                      {account.taEnabled && account.taMode === 'per_day'
+                        ? `Trip TA${(account.taAmount || 0) > 0 ? ` ₹${account.taAmount}/trip` : ' (Per-Day)'}${
                             account.daEnabled && (account.daPercent || 0) > 0
                               ? ` · DA ${account.daPercent}%`
                               : ''
                           }`
-                        : account.daEnabled && (account.daPercent || 0) > 0
-                          ? `DA ${account.daPercent}%`
-                          : 'No TA / DA on this staff'}
+                        : account.taEnabled && (account.taAmount || 0) > 0
+                          ? `TA ₹${account.taAmount}/mo${
+                              account.daEnabled && (account.daPercent || 0) > 0
+                                ? ` · DA ${account.daPercent}%`
+                                : ''
+                            }`
+                          : account.daEnabled && (account.daPercent || 0) > 0
+                            ? `DA ${account.daPercent}%`
+                            : 'No TA / DA on this staff'}
                     </div>
                     <button
                       type="button"
@@ -3346,6 +3601,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       city: businessProfile?.district || '',
                       phone: profileAcct.ph || '',
                       workplace: prefs.workplace || '',
+                      post: account.post || '',
+                      staffAddress:
+                        account.staffAddress || prefs.staffAddress || '',
+                      workplaceType:
+                        account.workplaceType || prefs.workplaceType || '',
+                      workplaceLocation:
+                        account.workplaceLocation ||
+                        prefs.workplaceLocation ||
+                        '',
                     }}
                     businessProfile={showShopAllStaff ? businessProfile : null}
                     showStaffAllowanceTab={
@@ -3356,6 +3620,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         ? {
                             taEnabled: account.taEnabled,
                             taAmount: account.taAmount,
+                            taMode: account.taMode,
                             daEnabled: account.daEnabled,
                             daPercent: account.daPercent,
                           }
@@ -3372,13 +3637,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         : undefined
                     }
                     onSwitchBusiness={
-                      showShopAllStaff ? onSwitchBusiness : undefined
+                      showShopAllStaff || isPersonalStaff
+                        ? onSwitchBusiness
+                        : undefined
                     }
                     cloudBridge={
                       showShopAllStaff || isPersonalStaff
                         ? cloudProfileBridge
                         : null
                     }
+                    initialExpandJoinCode={profileEditExpandJoin}
                     saveButtonLabel="Save Changes"
                   />,
                   document.body
@@ -3395,6 +3663,31 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <span>{activeDomain.addEntityLabel}</span>
                 </button>
               )}
+
+              {/* 1.2b Multi-Shop Switcher & Join Another Shop CTA for ALL Staff (connected or unconnected) */}
+              {isPersonalStaff &&
+                (onSwitchBusiness || cloudProfileBridge?.onJoinShopByCode) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onSwitchBusiness) {
+                        onSwitchBusiness();
+                      } else {
+                        setProfileEditSegment('details');
+                        setProfileEditExpandJoin(true);
+                        setProfileEditOpen(true);
+                      }
+                    }}
+                    className="touch-manipulation inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 px-5 text-[14px] font-bold text-white shadow-[0_14px_30px_-10px_rgba(16,185,129,0.45)] transition-transform active:scale-[0.98]"
+                  >
+                    <Store className="h-4.5 w-4.5" />
+                    <span>
+                      {isCloudConnected
+                        ? 'Switch Shop / दूसरी Shop से जुड़ें'
+                        : 'Shop Code से जुड़ें · Switch / Join Shop'}
+                    </span>
+                  </button>
+                )}
 
               {/* 1.5 Owner / Authorized Manager Live Data Lock & Mismatch Panel */}
               {!isPersonalStaff && ownerDataLockPanel && (
@@ -3712,17 +4005,21 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         ownerPhone={ownerPhone}
         onSendMismatchReview={isStaffCloud ? onSendMismatchReview : undefined}
         onClose={() => setSelectedDateKey(null)}
-        onSaveStatus={(dk, st, nt, adv, pay, advNote, payNote) => {
-          onSaveDayStatus(dk, st, nt, adv, pay, advNote, payNote);
+        onSaveStatus={(dk, st, nt, adv, pay, advNote, payNote, dailyTa, dailyTaNote) => {
+          onSaveDayStatus(dk, st, nt, adv, pay, advNote, payNote, dailyTa, dailyTaNote);
           setSelectedDateKey(null);
           showToast(
-            `${formatDisplayDate(dk)} · ${st ? STATUS_META[st].label : 'Update'} saved`
+            `${formatDisplayDate(dk)} · ${st ? STATUS_META[st].label : 'Update'}${dailyTa && dailyTa > 0 ? ` + TA ₹${dailyTa}` : ''} saved`
           );
         }}
-        onSaveNoteAndMoneyOnly={(dk, nt, adv, pay, advNote, payNote) => {
-          onSaveNoteAndMoneyOnly(dk, nt, adv, pay, advNote, payNote);
+        onSaveNoteAndMoneyOnly={(dk, nt, adv, pay, advNote, payNote, dailyTa, dailyTaNote) => {
+          onSaveNoteAndMoneyOnly(dk, nt, adv, pay, advNote, payNote, dailyTa, dailyTaNote);
           setSelectedDateKey(null);
-          showToast(`${formatDisplayDate(dk)} Advance / Payment saved`);
+          showToast(
+            dailyTa && dailyTa > 0 && adv <= 0 && pay <= 0
+              ? `${formatDisplayDate(dk)} Trip TA ₹${dailyTa} saved`
+              : `${formatDisplayDate(dk)} Money / TA saved`
+          );
         }}
         onClearMoney={(dk) => {
           onClearDayMoney(dk);
@@ -3948,13 +4245,71 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         </div>
                       )}
 
-                      {slipCalculation.salary > 0 && (
+                      {slipCalculation.grossEarned > 0 && (
                         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
                           <span className="font-medium text-slate-700">
                             This Month Earned ({slipCalculation.payableDays}d)
                           </span>
                           <span className="font-mono-num shrink-0 font-bold text-emerald-700 tabular-nums">
                             + {formatRs(slipCalculation.grossEarned)}
+                          </span>
+                        </div>
+                      )}
+
+                      {slipStatutory.taAmount > 0 && (
+                        <div className="px-2.5 py-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-slate-700">
+                              {slipStatutory.dailyTaAmount > 0 &&
+                              slipStatutory.fixedTaAmount > 0
+                                ? `TA (Monthly + ${slipStatutory.dailyTaDays} Trips)`
+                                : slipStatutory.dailyTaAmount > 0
+                                  ? `Trip TA (${slipStatutory.dailyTaDays} ${slipStatutory.dailyTaDays === 1 ? 'day' : 'days'})`
+                                  : 'TA (Travel Allowance)'}
+                            </span>
+                            <span className="font-mono-num shrink-0 font-bold text-emerald-700 tabular-nums">
+                              + {formatRs(slipStatutory.taAmount)}
+                            </span>
+                          </div>
+                          {slipDailyTa.entries.length > 0 && (
+                            <div className="mt-0.5 space-y-0.5 pl-3 text-[10px] text-slate-500">
+                              {slipDailyTa.entries.map((item) => (
+                                <div
+                                  key={item.date}
+                                  className="flex items-center justify-between gap-2"
+                                >
+                                  <span className="truncate">
+                                    ↳ {formatDisplayDate(item.date)}
+                                    {item.note ? ` · ${item.note}` : ''}
+                                  </span>
+                                  <span className="font-mono-num shrink-0 tabular-nums">
+                                    {formatRs(item.amount)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {slipStatutory.daAmount > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">
+                            DA Allowance
+                          </span>
+                          <span className="font-mono-num shrink-0 font-bold text-emerald-700 tabular-nums">
+                            + {formatRs(slipStatutory.daAmount)}
+                          </span>
+                        </div>
+                      )}
+
+                      {slipStatutory.totalStatutoryDeductions > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">
+                            PF / ESIC / Tax
+                          </span>
+                          <span className="font-mono-num shrink-0 font-bold text-rose-700 tabular-nums">
+                            − {formatRs(slipStatutory.totalStatutoryDeductions)}
                           </span>
                         </div>
                       )}
@@ -4016,7 +4371,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       )}
 
                       {!hasOpening &&
-                        slipCalculation.salary <= 0 &&
+                        slipCalculation.grossEarned <= 0 &&
+                        slipStatutory.taAmount <= 0 &&
                         slipCalculation.totalAdvance <= 0 &&
                         slipCalculation.totalLoanEmi <= 0 &&
                         slipCalculation.totalPayment <= 0 && (
@@ -4031,7 +4387,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 {/* Final Net Payable Highlight Box */}
                 <div
                   className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 ${
-                    slipCalculation.netBalance < 0
+                    slipNetPayable < 0
                       ? 'border-rose-300 bg-rose-50'
                       : 'border-indigo-300 bg-indigo-50/90'
                   }`}
@@ -4041,12 +4397,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </span>
                   <span
                     className={`font-mono-num text-lg font-extrabold tabular-nums ${
-                      slipCalculation.netBalance < 0
+                      slipNetPayable < 0
                         ? 'text-rose-700'
                         : 'text-indigo-800'
                     }`}
                   >
-                    {formatRs(slipCalculation.netBalance)}
+                    {formatRs(slipNetPayable)}
                   </span>
                 </div>
 

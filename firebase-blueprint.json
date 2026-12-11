@@ -597,12 +597,95 @@
         }
       },
       "required": ["requestId", "shopId", "ownerUid", "managerUids", "staffId", "staffUid", "staffName", "type", "requestedStatus", "fromDate", "toDate", "status", "createdAt", "updatedAt"]
+    },
+    "PersonalStaffAccount": {
+      "title": "PersonalStaffAccount",
+      "description": "Self-created private Staff/Member workplace account (Shop, Office, Rent, Coaching) stored without a Shop Code; never shared with any owner until explicitly linked via Join Code.",
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workplace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "workplaceType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "workplaceLocation": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "roleType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "post": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "ph": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "staffAddress": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "monthlySalary": {
+          "type": "number"
+        },
+        "days": {
+          "type": "object"
+        },
+        "money": {
+          "type": "array"
+        },
+        "sal": {
+          "type": "object"
+        },
+        "linkedShopId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["accountId", "uid", "workplace", "roleType", "name", "days", "money", "sal", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserPrivate" },
       "description": "Private user metadata isolated per authenticated user."
+    },
+    "/users/{userId}/personalAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PersonalStaffAccount" },
+      "description": "Private self-created no-code Staff/Member workplace accounts strictly isolated to the owning user."
     },
     "/shopInvites/{joinCode}": {
       "schema": { "$ref": "#/entities/ShopInvite" },

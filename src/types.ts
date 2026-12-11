@@ -17,6 +17,10 @@ export interface DayEntry {
   inTime?: string;
   outTime?: string;
   gps?: string;
+  /** Per-day Travel Allowance / Trip TA (₹) given on this specific date (e.g. for Drivers / field trips) */
+  ta?: number;
+  /** Optional trip / route note for this day's TA */
+  taNote?: string;
 }
 
 export type MoneyEntryType =
@@ -101,11 +105,19 @@ export interface Account {
   roleLabel?: ShopRole;
   /** Job title / designation (e.g. Salesman, Computer Operator, Cashier, Helper) */
   post?: string;
+  /** Staff's own address / home location */
+  staffAddress?: string;
+  /** Type of shop / office / company where staff works (e.g. कपड़े / Garments, CA Office) */
+  workplaceType?: string;
+  /** Location / market / city of the shop or company */
+  workplaceLocation?: string;
   shopId?: string;
   phoneVerified?: boolean;
   /** Per-staff Travel Allowance override (applies only to this staff member) */
   taEnabled?: boolean;
   taAmount?: number;
+  /** 'monthly' = fixed monthly TA, 'per_day' = given only on trip days (e.g. Drivers) */
+  taMode?: 'monthly' | 'per_day';
   /** Per-staff Dearness Allowance override (applies only to this staff member) */
   daEnabled?: boolean;
   daPercent?: number;
@@ -149,6 +161,7 @@ export interface BusinessSetupProfile {
   hospitalityVenueType?: string; // e.g. "Restaurant / Cafe", "Hotel / Lodge"
   contractorWorkType?: string; // e.g. "Civil / Building", "Interior / Electrical"
   businessDisplayName?: string;
+  cloudShopId?: string;
   updatedAt: number;
 }
 
@@ -181,12 +194,31 @@ export interface ShopDoc {
   shopCloseTime?: string; // "HH:MM" 24-hour format, default "21:00"
   lockStartDate?: string; // "YYYY-MM-DD" when per-day auto-lock begins
   lockedDates?: Record<string, DayLockInfo>;
+  businessProfile?: BusinessSetupProfile;
 }
 
 export interface UserShopSummary {
   shop: ShopDoc;
   role: ShopRole;
   staffId?: string;
+}
+
+export interface PersonalStaffAccountDoc {
+  accountId: string;
+  uid: string;
+  workplace: string;
+  workplaceType?: string;
+  workplaceLocation?: string;
+  roleType: string;
+  post?: string;
+  name: string;
+  ph?: string;
+  staffAddress?: string;
+  monthlySalary?: number;
+  days: Record<string, DayEntry>;
+  money: MoneyEntry[];
+  sal: Record<string, number>;
+  linkedShopId?: string;
 }
 
 export interface ManagerPermissions {

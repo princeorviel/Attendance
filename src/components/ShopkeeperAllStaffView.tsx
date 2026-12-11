@@ -27,6 +27,7 @@ import {
   formatDisplayDate,
   formatRs,
   getMoneyEntryNote,
+  getMonthDailyTaSummary,
   hasMoneyOnDate,
   makeDateKey,
 } from '../utils/hazri';
@@ -566,22 +567,27 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
     defaultSalaryRule
   );
 
+  const ymKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
   const enrichedRows = useMemo(
     () =>
       rows.map((r) => {
+        const dailyTa = getMonthDailyTaSummary(r.account, ymKey, upToDate);
         const statutory = calculateStaffStatutoryPayroll(
           r.calc.salary,
           r.calc.grossEarned,
           businessProfile,
-          r.account
+          r.account,
+          dailyTa.total,
+          dailyTa.daysCount
         );
         return {
           ...r,
+          dailyTa,
           statutory,
           adjustedNetBalance: r.calc.netBalance + statutory.netAdjustment,
         };
       }),
-    [rows, businessProfile]
+    [rows, businessProfile, ymKey, upToDate]
   );
 
   const totals = useMemo(() => {
@@ -769,6 +775,9 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
                       : calc.salary > 0
                         ? ` · Base ${formatRs(calc.salary)}`
                         : ' · Tap to set salary'}
+                    {statutory.taAmount > 0
+                      ? ` · TA +${formatRs(statutory.taAmount)}`
+                      : ''}
                     {statutory.totalStatutoryDeductions > 0
                       ? ` · Ded ${formatRs(statutory.totalStatutoryDeductions)}`
                       : ''}

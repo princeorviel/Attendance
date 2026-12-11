@@ -57,12 +57,132 @@ import {
 import { getDomainConfigById } from '../utils/businessDomain';
 import { COACHING_EXAM_PRESETS } from '../utils/workspaceStore';
 import {
+  ALL_BUSINESS_CATEGORY_OPTIONS,
   BUSINESS_CATEGORY_GROUPS,
   BusinessCategoryOption,
 } from '../utils/businessCatalog';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
 type OwnerWizardStep = 'type' | 'name' | 'staff' | 'salary' | 'location' | 'summary';
+type StaffWizardStep =
+  | 'role'
+  | 'workplaceType'
+  | 'post'
+  | 'workplaceInfo'
+  | 'salary'
+  | 'personal';
+
+const STAFF_WIZARD_STEPS: StaffWizardStep[] = [
+  'role',
+  'workplaceType',
+  'post',
+  'workplaceInfo',
+  'salary',
+  'personal',
+];
+
+const STAFF_SALARY_PRESETS = [
+  6000, 8000, 10000, 12000, 15000, 18000, 20000, 25000, 30000, 40000,
+];
+
+function getDefaultStaffCategoryKey(roleId: string): string {
+  switch (roleId) {
+    case 'office_employee':
+      return 'office';
+    case 'worker_labour':
+      return 'factory';
+    case 'student':
+      return 'coaching';
+    case 'tenant':
+      return 'landlord';
+    case 'driver_delivery':
+      return 'company';
+    case 'technician':
+      return 'shopkeeper';
+    default:
+      return 'shopkeeper';
+  }
+}
+
+function getStaffPostOptions(roleId: string, categoryKey: string): string[] {
+  if (roleId === 'tenant' || categoryKey === 'landlord') {
+    return ['Room Tenant', 'Flat Tenant', 'PG / Hostel Member', 'Shop Tenant', 'Family Tenant'];
+  }
+  if (roleId === 'student' || categoryKey === 'coaching' || categoryKey === 'tuition') {
+    return ['Regular Student', 'Morning Batch', 'Evening Batch', 'Board Student', 'Competitive Exam'];
+  }
+  if (roleId === 'driver_delivery') {
+    return [
+      'Car / Taxi Driver',
+      'Delivery Van / Auto',
+      'Truck / Heavy Driver',
+      'Bike Delivery Rider',
+      'Personal Driver',
+      'Field Driver',
+    ];
+  }
+  if (roleId === 'technician') {
+    return [
+      'Electrician',
+      'AC / Fridge Mechanic',
+      'Mobile / Laptop Tech',
+      'Plumber',
+      'Auto Mechanic',
+      'CCTV / Computer Tech',
+      'Helper Technician',
+    ];
+  }
+  if (roleId === 'worker_labour' || categoryKey === 'factory' || categoryKey === 'contractor') {
+    return [
+      'Helper / Labour',
+      'Machine Operator',
+      'Mistri / Mason',
+      'Supervisor',
+      'Welder / Fitter',
+      'Electrician / Plumber',
+      'Packing / Loader',
+      'Painter / POP',
+    ];
+  }
+  if (roleId === 'office_employee' || categoryKey === 'office' || categoryKey === 'company') {
+    return [
+      'Office Staff',
+      'Accountant',
+      'Computer Operator',
+      'Sales Executive',
+      'Telecaller',
+      'Manager / Supervisor',
+      'Receptionist',
+      'Field Executive',
+      'HR / Admin',
+      'IT / Software',
+    ];
+  }
+  if (categoryKey === 'hotel_lodge' || categoryKey === 'restaurant_cafe') {
+    return [
+      'Waiter / Steward',
+      'Cook / Chef',
+      'Helper / Kitchen',
+      'Receptionist',
+      'Housekeeping',
+      'Cashier / Billing',
+      'Manager',
+      'Delivery Boy',
+    ];
+  }
+  return [
+    'Salesman / Counter',
+    'Cashier / Billing',
+    'Helper / Assistant',
+    'Store Manager',
+    'Delivery Boy',
+    'Accountant',
+    'Packing / Stock',
+    'Tailor / Master',
+    'Receptionist',
+    'Security Guard',
+  ];
+}
 
 interface RoleOption {
   id: string;
@@ -126,6 +246,17 @@ const STAFF_ROLE_OPTIONS: RoleOption[] = [
   { id: 'other_staff', label: 'Other', fullLabel: 'Other', defaultPlaceSuffix: 'Member', icon: Users },
 ];
 
+export interface StaffRegistrationProfile {
+  name: string;
+  phone: string;
+  staffAddress: string;
+  post: string;
+  workplaceName: string;
+  workplaceType: string;
+  workplaceLocation: string;
+  monthlySalary: number;
+}
+
 export interface OnboardingGooglePayload {
   user: User;
   category: UserAccountType | 'auto';
@@ -135,6 +266,8 @@ export interface OnboardingGooglePayload {
   phone: string;
   joinCode: string;
   businessProfile?: BusinessSetupProfile;
+  staffProfile?: StaffRegistrationProfile;
+  createNewBusiness?: boolean;
 }
 
 interface WelcomeSetupModalProps {
@@ -153,6 +286,11 @@ interface WelcomeSetupModalProps {
   }) => void;
   onBeforeGoogleAuth?: () => void;
   onGoogleAuthCancelled?: () => void;
+  onAuthGateResolve?: (
+    user: User,
+    category: UserAccountType,
+    phone: string
+  ) => Promise<'registered' | 'new'>;
   onGoogleAuthComplete: (payload: OnboardingGooglePayload) => Promise<void>;
 }
 
@@ -328,16 +466,20 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   onComplete,
   onBeforeGoogleAuth,
   onGoogleAuthCancelled,
+  onAuthGateResolve,
   onGoogleAuthComplete,
 }) => {
   const [selectedCategory, setSelectedCategory] =
     useState<UserAccountType | null>(null);
+  const [quickLoginFromTypePicker, setQuickLoginFromTypePicker] =
+    useState(false);
   const [selectedRole, setSelectedRole] = useState<RoleOption>(
     OWNER_ROLE_OPTIONS[0]
   );
 
   // Fast Owner / Business Multi-Step Wizard State
   const [ownerStep, setOwnerStep] = useState<OwnerWizardStep>('type');
+  const [staffStep, setStaffStep] = useState<StaffWizardStep>('role');
   const [maxStaffCount, setMaxStaffCount] = useState<number>(9);
   const [customStaffInput, setCustomStaffInput] = useState<string>('');
   const [maxStaffSalary, setMaxStaffSalary] = useState<number>(20000);
@@ -364,13 +506,25 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   const [hospitalityVenueType, setHospitalityVenueType] = useState<string>('Restaurant / Cafe');
   const [contractorWorkType, setContractorWorkType] = useState<string>('Civil / Building Work');
 
-  // Optional Mobile / Password form
+  // Optional Mobile / Password form + Staff Business-class Multi-Step Profile fields (no Join Code during registration)
   const [showPasswordView, setShowPasswordView] = useState(false);
   const [mode, setMode] = useState<AuthMode>('login');
   const [fullName, setFullName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [staffCategoryKey, setStaffCategoryKey] = useState('shopkeeper');
+  const [staffWorkplaceType, setStaffWorkplaceType] = useState('');
+  const [staffCustomTypeInput, setStaffCustomTypeInput] = useState('');
+  const [staffPost, setStaffPost] = useState('');
+  const [staffCustomPostInput, setStaffCustomPostInput] = useState('');
+  const [staffWorkplaceName, setStaffWorkplaceName] = useState('');
+  const [staffWorkplaceLocation, setStaffWorkplaceLocation] = useState('');
+  const [staffSalary, setStaffSalary] = useState<number>(0);
+  const [staffCustomSalaryInput, setStaffCustomSalaryInput] = useState('');
+  const [staffNameInput, setStaffNameInput] = useState('');
+  const [staffPhoneInput, setStaffPhoneInput] = useState('');
+  const [staffAddressInput, setStaffAddressInput] = useState('');
 
   const [busyAction, setBusyAction] = useState<'google' | 'form' | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -379,7 +533,9 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setSelectedCategory(startAtBusinessType ? 'shopkeeper' : null);
+      setQuickLoginFromTypePicker(false);
       setOwnerStep('type');
+      setStaffStep('role');
       setPickedCategory(null);
       setSelectedSubType('');
       setCustomSubTypeInput('');
@@ -391,6 +547,18 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
       setDistrict('');
       setCustomDistrictInput('');
       setCustomBatchInput('');
+      setStaffCategoryKey('shopkeeper');
+      setStaffWorkplaceType('');
+      setStaffCustomTypeInput('');
+      setStaffPost('');
+      setStaffCustomPostInput('');
+      setStaffWorkplaceName('');
+      setStaffWorkplaceLocation('');
+      setStaffSalary(0);
+      setStaffCustomSalaryInput('');
+      setStaffNameInput(auth.currentUser?.displayName || '');
+      setStaffPhoneInput('');
+      setStaffAddressInput('');
       setShowPasswordView(false);
       setErrorMsg('');
       setInfoMsg('');
@@ -555,7 +723,10 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
       setPickedCategory(null);
       setSelectedSubType('');
       setBusinessNameInput('');
+    } else {
+      setStaffStep('role');
     }
+    setQuickLoginFromTypePicker(false);
     setShowPasswordView(false);
     setErrorMsg('');
     setInfoMsg('');
@@ -617,6 +788,63 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
     });
   };
 
+  const handleQuickRegisterLogin = async (
+    targetCategory: UserAccountType
+  ) => {
+    setErrorMsg('');
+    setInfoMsg('');
+    setBusyAction('google');
+    try {
+      onBeforeGoogleAuth?.();
+      const authUser =
+        auth.currentUser ?? (await signInWithPopup(auth, googleProvider)).user;
+      if (onAuthGateResolve) {
+        const res = await onAuthGateResolve(authUser, targetCategory, '');
+        if (res === 'new') {
+          setInfoMsg(
+            targetCategory === 'shopkeeper'
+              ? 'कोई पुराना Business नहीं मिला — अब ऊपर से नया Business चुनें।'
+              : 'कोई पुराना Staff Account नहीं मिला — अब ऊपर से अपना Role चुनें।'
+          );
+        }
+      }
+    } catch (err) {
+      onGoogleAuthCancelled?.();
+      setErrorMsg(mapFirebaseAuthError(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const buildStaffRegistrationProfile = (): StaffRegistrationProfile => ({
+    name: staffNameInput.trim(),
+    phone: normalizeMobileNumber(staffPhoneInput) || staffPhoneInput.trim(),
+    staffAddress: staffAddressInput.trim(),
+    post: staffPost.trim() || selectedRole.fullLabel,
+    workplaceName: staffWorkplaceName.trim(),
+    workplaceType: staffWorkplaceType.trim(),
+    workplaceLocation: staffWorkplaceLocation.trim(),
+    monthlySalary: Math.max(0, Math.round(Number(staffSalary) || 0)),
+  });
+
+  const handleStaffBack = () => {
+    setErrorMsg('');
+    setInfoMsg('');
+    if (staffStep === 'personal') {
+      setStaffStep('salary');
+    } else if (staffStep === 'salary') {
+      setStaffStep('workplaceInfo');
+    } else if (staffStep === 'workplaceInfo') {
+      setStaffStep('post');
+    } else if (staffStep === 'post') {
+      setStaffStep('workplaceType');
+    } else if (staffStep === 'workplaceType') {
+      setStaffStep('role');
+    } else {
+      setSelectedCategory(null);
+    }
+  };
+
   const handleGoogleContinue = async (
     overrideCategory?: UserAccountType | 'auto'
   ) => {
@@ -627,23 +855,34 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
 
     try {
       onBeforeGoogleAuth?.();
-      const cred = await signInWithPopup(auth, googleProvider);
+      const authUser =
+        auth.currentUser ?? (await signInWithPopup(auth, googleProvider)).user;
+
       const businessProfile =
         targetCategory === 'shopkeeper' ? buildActiveBusinessProfile() : undefined;
+      const staffProfile =
+        targetCategory === 'staff' ? buildStaffRegistrationProfile() : undefined;
       await onGoogleAuthComplete({
-        user: cred.user,
+        user: authUser,
         category: targetCategory,
         roleSubType:
           targetCategory === 'auto'
             ? ''
-            : selectedSubType || selectedRole.fullLabel,
+            : targetCategory === 'staff'
+              ? selectedRole.fullLabel
+              : selectedSubType || selectedRole.fullLabel,
         defaultPlaceSuffix:
           targetCategory === 'auto' ? 'Shop' : selectedRole.defaultPlaceSuffix,
         businessName:
-          targetCategory === 'shopkeeper' ? businessNameInput.trim() : '',
-        phone: '',
+          targetCategory === 'shopkeeper'
+            ? businessNameInput.trim()
+            : staffWorkplaceName.trim(),
+        phone: targetCategory === 'staff' ? staffProfile?.phone || '' : '',
         joinCode: '',
         businessProfile,
+        staffProfile,
+        createNewBusiness:
+          targetCategory === 'shopkeeper' || targetCategory === 'staff',
       });
     } catch (err) {
       onGoogleAuthCancelled?.();
@@ -692,56 +931,111 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
     }
 
     const activeCat: UserAccountType = selectedCategory ?? 'staff';
+    const effectivePhone = resolved.phone || '';
+
     const businessProfile =
-      activeCat === 'shopkeeper' ? buildActiveBusinessProfile() : undefined;
+      !quickLoginFromTypePicker && activeCat === 'shopkeeper'
+        ? buildActiveBusinessProfile()
+        : undefined;
     setBusyAction('form');
     try {
+      onBeforeGoogleAuth?.();
+      let authedUser: User;
       if (mode === 'login') {
         const cred = await signInWithEmailAndPassword(
           auth,
           resolved.authEmail,
           password
         );
-        const displayName =
-          cred.user.displayName ||
-          (resolved.isMobile ? '' : resolved.authEmail.split('@')[0]);
-        onComplete({
-          userType: activeCat,
-          roleSubType: selectedSubType || selectedRole.fullLabel,
-          name: displayName,
-          salary: 0,
-          workplace:
-            activeCat === 'shopkeeper' ? businessNameInput.trim() : '',
-          phone: resolved.phone,
-          defaultSalaryRule: DEFAULT_26_SALARY_RULE,
-          businessProfile,
-        });
+        authedUser = cred.user;
       } else {
-        const cred = await createUserWithEmailAndPassword(
-          auth,
-          resolved.authEmail,
-          password
-        );
         const trimmedName = fullName.trim();
-        await updateProfile(cred.user, { displayName: trimmedName }).catch(
-          () => {}
-        );
-        if (!resolved.isMobile) {
-          void sendEmailVerification(cred.user).catch(() => {});
+        if (
+          auth.currentUser &&
+          auth.currentUser.email?.toLowerCase() === resolved.authEmail
+        ) {
+          authedUser = auth.currentUser;
+        } else {
+          const cred = await createUserWithEmailAndPassword(
+            auth,
+            resolved.authEmail,
+            password
+          );
+          authedUser = cred.user;
+          await updateProfile(authedUser, { displayName: trimmedName }).catch(
+            () => {}
+          );
+          if (!resolved.isMobile) {
+            void sendEmailVerification(authedUser).catch(() => {});
+          }
         }
-        onComplete({
-          userType: activeCat,
-          roleSubType: selectedSubType || selectedRole.fullLabel,
-          name: trimmedName,
-          salary: 0,
-          workplace:
-            activeCat === 'shopkeeper' ? businessNameInput.trim() : '',
-          phone: resolved.phone,
-          defaultSalaryRule: DEFAULT_26_SALARY_RULE,
-          businessProfile,
-        });
       }
+
+      // Quick Login from Business Type or Staff Role picker -> ALWAYS open Workspace Switcher list if any account exists
+      if (quickLoginFromTypePicker && onAuthGateResolve) {
+        const gateRes = await onAuthGateResolve(
+          authedUser,
+          activeCat,
+          effectivePhone
+        );
+        if (gateRes === 'new') {
+          setShowPasswordView(false);
+          setQuickLoginFromTypePicker(false);
+          if (activeCat === 'shopkeeper') {
+            setInfoMsg(
+              mode === 'signup'
+                ? 'Account बन गया! अब ऊपर से अपना Business type चुनें।'
+                : 'कोई पुराना Business नहीं मिला — अब ऊपर से नया Business चुनें।'
+            );
+          } else {
+            setInfoMsg(
+              mode === 'signup'
+                ? 'Account बन गया! अब ऊपर से अपना Role चुनें।'
+                : 'कोई पुराना Staff Account नहीं मिला — अब ऊपर से नया Register करें।'
+            );
+          }
+        }
+        return;
+      }
+
+      const staffProfile =
+        activeCat === 'staff'
+          ? {
+              ...buildStaffRegistrationProfile(),
+              name:
+                staffNameInput.trim() ||
+                fullName.trim() ||
+                authedUser.displayName ||
+                '',
+              phone:
+                normalizeMobileNumber(staffPhoneInput) ||
+                effectivePhone ||
+                staffPhoneInput.trim(),
+            }
+          : undefined;
+
+      await onGoogleAuthComplete({
+        user: authedUser,
+        category: activeCat,
+        roleSubType:
+          activeCat === 'staff'
+            ? selectedRole.fullLabel
+            : selectedSubType || selectedRole.fullLabel,
+        defaultPlaceSuffix: selectedRole.defaultPlaceSuffix,
+        businessName:
+          activeCat === 'shopkeeper'
+            ? businessNameInput.trim()
+            : staffWorkplaceName.trim(),
+        phone: staffProfile?.phone || effectivePhone,
+        joinCode: '',
+        businessProfile:
+          activeCat === 'shopkeeper' ? businessProfile : undefined,
+        staffProfile,
+        createNewBusiness:
+          activeCat === 'shopkeeper' || activeCat === 'staff',
+      });
     } catch (err) {
+      onGoogleAuthCancelled?.();
       setErrorMsg(mapFirebaseAuthError(err));
     } finally {
       setBusyAction(null);
@@ -774,6 +1068,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 disabled={isBusy}
                 onClick={() => {
                   setShowPasswordView(false);
+                  setQuickLoginFromTypePicker(false);
                   setErrorMsg('');
                   setInfoMsg('');
                 }}
@@ -785,16 +1080,57 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               <div className="min-w-0">
                 <div className="font-display text-base font-bold">
                   {mode === 'signup'
-                    ? 'Sign up'
+                    ? 'New Register'
                     : mode === 'forgot'
                       ? 'Reset Password'
-                      : 'Log in'}
+                      : 'Login'}
                 </div>
                 <div className="text-[11.5px] font-medium text-slate-600">
-                  {selectedCategory ? selectedRole.fullLabel : 'Mobile or Email'}
+                  {isOwner ? 'Owner / Business' : 'Staff / Member'} · Mobile or Email
                 </div>
               </div>
             </div>
+
+            {mode !== 'forgot' && (
+              <div className="grid grid-cols-2 gap-1 rounded-full border border-white/85 bg-slate-100/80 p-1">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setMode('login');
+                    setErrorMsg('');
+                    setInfoMsg('');
+                  }}
+                  className={`touch-manipulation h-8 rounded-full text-xs font-extrabold transition-all ${
+                    mode === 'login'
+                      ? isOwner
+                        ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-xs'
+                        : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Login
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setMode('signup');
+                    setErrorMsg('');
+                    setInfoMsg('');
+                  }}
+                  className={`touch-manipulation h-8 rounded-full text-xs font-extrabold transition-all ${
+                    mode === 'signup'
+                      ? isOwner
+                        ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-xs'
+                        : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  New Register
+                </button>
+              </div>
+            )}
 
             {mode === 'signup' && (
               <input
@@ -874,41 +1210,27 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               )}
               <span>
                 {mode === 'login'
-                  ? 'Log in'
+                  ? 'Login करें'
                   : mode === 'signup'
-                    ? 'Sign up'
+                    ? 'नया Account बनाएँ'
                     : 'Send Reset Link'}
               </span>
             </button>
 
             <div className="flex items-center justify-center gap-2 pt-0.5 text-xs text-slate-600">
               {mode === 'login' ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('signup');
-                      setErrorMsg('');
-                      setInfoMsg('');
-                    }}
-                    className="font-semibold text-slate-900 hover:underline"
-                  >
-                    Sign up
-                  </button>
-                  <span aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('forgot');
-                      setErrorMsg('');
-                      setInfoMsg('');
-                    }}
-                    className="hover:underline"
-                  >
-                    Forgot password?
-                  </button>
-                </>
-              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setErrorMsg('');
+                    setInfoMsg('');
+                  }}
+                  className="font-semibold hover:underline"
+                >
+                  Forgot password?
+                </button>
+              ) : mode === 'forgot' ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -918,8 +1240,12 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                   }}
                   className="font-semibold text-slate-900 hover:underline"
                 >
-                  Back to Log in
+                  Back to Login
                 </button>
+              ) : (
+                <span className="text-[11px] text-slate-500">
+                  पहले से Account है? ऊपर Login tab चुनें
+                </span>
               )}
             </div>
           </form>
@@ -928,12 +1254,12 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
         <div className="flex w-full max-w-[374px] flex-col items-center gap-3">
           {selectedCategory === null ? (
             <>
-              {/* STAGE 1: ONLY Owner / Business & Staff / Member Floating Glass Pills */}
+              {/* STAGE 1: CLEAN 2-PILL ENTRY (Owner / Business & Staff / Member ONLY) */}
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleSelectCategory('shopkeeper')}
-                className="touch-manipulation group flex h-[74px] w-full items-center gap-3.5 rounded-full border border-white/85 bg-white/75 px-3 pr-5 text-left text-slate-900 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] backdrop-blur-2xl transition-all hover:bg-white/95 active:scale-[0.97] disabled:opacity-60"
+                className="touch-manipulation group flex h-[76px] w-full items-center gap-3.5 rounded-full border border-white/85 bg-white/78 px-3 pr-5 text-left text-slate-900 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] backdrop-blur-2xl transition-all hover:bg-white/95 active:scale-[0.97] disabled:opacity-60"
               >
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-pink-500 to-rose-500 text-white shadow-md shadow-pink-500/30">
                   <Store className="h-5.5 w-5.5" />
@@ -953,7 +1279,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleSelectCategory('staff')}
-                className="touch-manipulation group flex h-[74px] w-full items-center gap-3.5 rounded-full border border-white/85 bg-white/75 px-3 pr-5 text-left text-slate-900 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] backdrop-blur-2xl transition-all hover:bg-white/95 active:scale-[0.97] disabled:opacity-60"
+                className="touch-manipulation group flex h-[76px] w-full items-center gap-3.5 rounded-full border border-white/85 bg-white/78 px-3 pr-5 text-left text-slate-900 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] backdrop-blur-2xl transition-all hover:bg-white/95 active:scale-[0.97] disabled:opacity-60"
               >
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/30">
                   <UserCheck className="h-5.5 w-5.5" />
@@ -970,7 +1296,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
               </button>
 
               {errorMsg && (
-                <p className="text-center text-xs font-semibold text-rose-600">
+                <p className="rounded-full border border-rose-200 bg-rose-50/95 px-4 py-1.5 text-center text-xs font-semibold text-rose-600 shadow-xs">
                   {errorMsg}
                 </p>
               )}
@@ -1038,7 +1364,9 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                   {!pickedCategory ? (
                     <>
                       <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
-                        किस type का Business है?
+                        {startAtBusinessType
+                          ? 'नया Business जोड़ें — टाइप चुनें'
+                          : 'नया Business Register करें — टाइप चुनें'}
                       </div>
 
                       <div className="flex w-full flex-col items-center gap-2.5 py-0.5">
@@ -1049,25 +1377,14 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                           >
                             {group.items.map((item) => {
                               const Icon = CATEGORY_ICON_MAP[item.key] || LayoutGrid;
-                              const isHighlighted =
-                                selectedRole.id === item.businessTypeId &&
-                                selectedRole.label === item.label;
                               return (
                                 <button
                                   key={item.key}
                                   type="button"
                                   onClick={() => handleChooseCategoryOption(item)}
-                                  className={`touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[13.5px] font-bold transition-all active:scale-[0.95] ${
-                                    isHighlighted
-                                      ? 'border-pink-400 bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-[0_10px_24px_-6px_rgba(236,72,153,0.55)]'
-                                      : 'border-white/90 bg-white/92 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl hover:bg-white'
-                                  }`}
+                                  className="touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border border-white/90 bg-white/92 px-4 text-[13.5px] font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-all hover:border-pink-300 hover:bg-white active:scale-[0.95]"
                                 >
-                                  <Icon
-                                    className={`h-4 w-4 shrink-0 ${
-                                      isHighlighted ? 'text-white' : 'text-slate-700'
-                                    }`}
-                                  />
+                                  <Icon className="h-4 w-4 shrink-0 text-slate-700" />
                                   <span>{item.label}</span>
                                 </button>
                               );
@@ -1087,6 +1404,68 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                           </div>
                         ))}
                       </div>
+
+                      {/* Returning Owner Login directly below Other -> opens existing Shops/Companies/Properties list */}
+                      {!startAtBusinessType && !auth.currentUser && (
+                        <div className="mt-1 flex w-full flex-col items-center gap-2">
+                          <div className="flex w-full items-center gap-2.5 px-4">
+                            <div className="h-px flex-1 bg-slate-900/15" />
+                            <span className="text-[11px] font-bold text-slate-700">
+                              पहले से Account है?
+                            </span>
+                            <div className="h-px flex-1 bg-slate-900/15" />
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              void handleQuickRegisterLogin('shopkeeper')
+                            }
+                            className="touch-manipulation flex h-12 w-full items-center justify-center gap-2.5 rounded-full border border-white/90 bg-white/92 px-6 text-[13.5px] font-extrabold tracking-wide text-slate-900 shadow-[0_14px_34px_-10px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-all hover:bg-white active:scale-[0.97] disabled:opacity-60"
+                          >
+                            <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-full bg-white shadow-2xs ring-1 ring-slate-200/80">
+                              {busyAction === 'google' ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-700" />
+                              ) : (
+                                <GoogleGIcon />
+                              )}
+                            </span>
+                            <span className="font-display">
+                              {busyAction === 'google'
+                                ? 'Checking account…'
+                                : 'Login करें · मेरे Businesses देखें'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setQuickLoginFromTypePicker(true);
+                              setMode('login');
+                              setShowPasswordView(true);
+                              setErrorMsg('');
+                              setInfoMsg('');
+                            }}
+                            className="touch-manipulation rounded-full border border-white/85 bg-white/85 px-4 py-1.5 text-[11.5px] font-bold text-slate-700 shadow-xs backdrop-blur-md transition-colors hover:bg-white disabled:opacity-60"
+                          >
+                            Mobile Number / Password
+                          </button>
+                        </div>
+                      )}
+
+                      {!startAtBusinessType && auth.currentUser && infoMsg && (
+                        <p className="rounded-full border border-emerald-200 bg-emerald-50/95 px-4 py-1.5 text-center text-xs font-semibold text-emerald-700 shadow-xs">
+                          {infoMsg}
+                        </p>
+                      )}
+
+                      {errorMsg && (
+                        <p className="rounded-full border border-rose-200 bg-rose-50/95 px-4 py-1.5 text-center text-xs font-semibold text-rose-600 shadow-xs">
+                          {errorMsg}
+                        </p>
+                      )}
                     </>
                   ) : (
                     <>
@@ -1750,67 +2129,72 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                     </p>
                   )}
 
-                  {/* Primary Launch CTA: Register / Login with Google */}
+                  {/* Primary Launch CTA: 1-Tap Create & Open when already signed in, else Google Sign-In */}
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleGoogleContinue('shopkeeper')}
                     className="touch-manipulation flex h-12 w-full items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-600 px-6 text-sm font-extrabold tracking-wide text-white shadow-xl shadow-pink-500/35 transition-transform active:scale-[0.98] disabled:opacity-60"
                   >
-                    <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-white shadow-2xs">
-                      {busyAction === 'google' ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-700" />
-                      ) : (
+                    {busyAction === 'google' ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-white" />
+                    ) : !auth.currentUser ? (
+                      <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-white shadow-2xs">
                         <GoogleGIcon />
-                      )}
-                    </span>
+                      </span>
+                    ) : (
+                      <Check className="h-4.5 w-4.5 text-white" />
+                    )}
                     <span className="font-display truncate">
                       {busyAction === 'google'
-                        ? 'Setting up…'
-                        : activeDomain.wizard.launchCta}
+                        ? 'Creating Business…'
+                        : auth.currentUser
+                          ? `Create & Open ${businessNameInput.trim() || activeDomain.brandTitle}`
+                          : activeDomain.wizard.launchCta}
                     </span>
                   </button>
 
-                  {/* Secondary Actions: Mobile/Password + Instant Quick Start */}
-                  <div className="flex w-full items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => {
-                        setShowPasswordView(true);
-                        setErrorMsg('');
-                        setInfoMsg('');
-                      }}
-                      className="touch-manipulation flex-1 rounded-full border border-white/85 bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs backdrop-blur-md transition-colors hover:bg-white"
-                    >
-                      Mobile / Password
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={handleQuickStartBusiness}
-                      className="touch-manipulation inline-flex flex-1 items-center justify-center gap-1 rounded-full border border-slate-900/15 bg-slate-900/90 px-3.5 py-2 text-xs font-bold text-white shadow-xs backdrop-blur-md transition-colors hover:bg-slate-900"
-                    >
-                      <span>{activeDomain.wizard.openPageCta}</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+                  {/* Secondary Actions only if not yet authenticated */}
+                  {!auth.currentUser && (
+                    <div className="flex w-full items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setQuickLoginFromTypePicker(false);
+                          setMode('signup');
+                          setShowPasswordView(true);
+                          setErrorMsg('');
+                          setInfoMsg('');
+                        }}
+                        className="touch-manipulation flex-1 rounded-full border border-white/85 bg-white/80 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-xs backdrop-blur-md transition-colors hover:bg-white"
+                      >
+                        Mobile / Password
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={handleQuickStartBusiness}
+                        className="touch-manipulation inline-flex flex-1 items-center justify-center gap-1 rounded-full border border-slate-900/15 bg-slate-900/90 px-3.5 py-2 text-xs font-bold text-white shadow-xs backdrop-blur-md transition-colors hover:bg-slate-900"
+                      >
+                        <span>{activeDomain.wizard.openPageCta}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </>
           ) : (
             <>
               {/* ====================================================== */}
-              {/* STAFF / MEMBER FLOW (PRESERVED CLEANLY)                */}
+              {/* STAFF / MEMBER BUSINESS-CLASS MULTI-STEP PILL WIZARD   */}
               {/* ====================================================== */}
               <div className="flex w-full items-center gap-2">
                 <button
                   type="button"
                   disabled={isBusy}
-                  onClick={() => {
-                    setSelectedCategory(null);
-                    setErrorMsg('');
-                  }}
+                  onClick={handleStaffBack}
                   aria-label="Back"
                   className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/85 bg-white/80 text-slate-900 shadow-lg backdrop-blur-xl transition-colors hover:bg-white"
                 >
@@ -1823,7 +2207,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                     onClick={() => handleSelectCategory('shopkeeper')}
                     className="touch-manipulation h-9 rounded-full text-xs font-bold text-slate-700 transition-all hover:bg-white/60"
                   >
-                    Owner
+                    Owner / Business
                   </button>
                   <button
                     type="button"
@@ -1836,70 +2220,586 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap justify-center gap-2 py-1">
-                {STAFF_ROLE_OPTIONS.map((option) => {
-                  const Icon = option.icon;
-                  const active = selectedRole.id === option.id;
-                  return (
+              {/* Compact 6-Step Emerald Progress Dots (mirrors Owner Business Wizard) */}
+              {(() => {
+                const staffStepIndex = STAFF_WIZARD_STEPS.indexOf(staffStep);
+                return (
+                  <div className="flex w-full items-center justify-center gap-1.5 px-2">
+                    {STAFF_WIZARD_STEPS.map((stepKey, idx) => (
+                      <button
+                        key={stepKey}
+                        type="button"
+                        disabled={idx > staffStepIndex || isBusy}
+                        onClick={() => {
+                          if (idx < staffStepIndex) setStaffStep(stepKey);
+                        }}
+                        aria-label={`Staff Step ${idx + 1}`}
+                        className={`h-1.5 rounded-full transition-all ${
+                          idx === staffStepIndex
+                            ? 'w-7 bg-gradient-to-r from-emerald-500 to-teal-500 shadow-sm'
+                            : idx < staffStepIndex
+                              ? 'w-4 bg-emerald-400/80 hover:bg-emerald-500'
+                              : 'w-2.5 bg-white/70'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                );
+              })()}
+
+              {/* STEP 1: STAFF ROLE PICKER + BOTTOM LOGIN */}
+              {staffStep === 'role' && (
+                <div className="flex w-full flex-col items-center gap-3">
+                  <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                    नया Staff / Member Register करें — Role चुनें
+                  </div>
+
+                  {/* Clean Floating Role Pills (NO default pre-highlight) */}
+                  <div className="flex w-full flex-wrap items-center justify-center gap-2 py-0.5">
+                    {STAFF_ROLE_OPTIONS.map((option) => {
+                      const Icon = option.icon;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setSelectedRole(option);
+                            setStaffCategoryKey(getDefaultStaffCategoryKey(option.id));
+                            setStaffWorkplaceType('');
+                            setStaffCustomTypeInput('');
+                            setStaffPost('');
+                            setStaffCustomPostInput('');
+                            setStaffWorkplaceName('');
+                            setStaffWorkplaceLocation('');
+                            setStaffSalary(0);
+                            setStaffCustomSalaryInput('');
+                            setErrorMsg('');
+                            setInfoMsg('');
+                            setStaffStep('workplaceType');
+                          }}
+                          className="touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border border-white/90 bg-white/92 px-4 text-[13.5px] font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-all hover:border-emerald-300 hover:bg-white active:scale-[0.95] disabled:opacity-60"
+                        >
+                          <Icon className="h-4 w-4 shrink-0 text-slate-700" />
+                          <span>{option.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Returning Staff Login -> ALWAYS opens floating list of ALL Accounts first */}
+                  <div className="mt-1 flex w-full flex-col items-center gap-2">
+                    <div className="flex w-full items-center gap-2.5 px-4">
+                      <div className="h-px flex-1 bg-slate-900/15" />
+                      <span className="text-[11px] font-bold text-slate-700">
+                        पहले से Account है?
+                      </span>
+                      <div className="h-px flex-1 bg-slate-900/15" />
+                    </div>
+
                     <button
-                      key={option.id}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleQuickRegisterLogin('staff')}
+                      className="touch-manipulation flex h-12 w-full items-center justify-center gap-2.5 rounded-full border border-white/90 bg-white/92 px-6 text-[13.5px] font-extrabold tracking-wide text-slate-900 shadow-[0_14px_34px_-10px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-all hover:bg-white active:scale-[0.97] disabled:opacity-60"
+                    >
+                      <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-full bg-white shadow-2xs ring-1 ring-slate-200/80">
+                        {busyAction === 'google' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-700" />
+                        ) : (
+                          <GoogleGIcon />
+                        )}
+                      </span>
+                      <span className="font-display">
+                        {busyAction === 'google'
+                          ? 'Checking accounts…'
+                          : auth.currentUser
+                            ? 'मेरे Accounts की List देखें'
+                            : 'Login करें · मेरे Accounts देखें'}
+                      </span>
+                    </button>
+
+                    {!auth.currentUser && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setQuickLoginFromTypePicker(true);
+                          setMode('login');
+                          setShowPasswordView(true);
+                          setErrorMsg('');
+                          setInfoMsg('');
+                        }}
+                        className="touch-manipulation rounded-full border border-white/85 bg-white/85 px-4 py-1.5 text-[11.5px] font-bold text-slate-700 shadow-xs backdrop-blur-md transition-colors hover:bg-white disabled:opacity-60"
+                      >
+                        Mobile Number / Password
+                      </button>
+                    )}
+                  </div>
+
+                  {infoMsg && (
+                    <p className="rounded-full border border-emerald-200 bg-emerald-50/95 px-4 py-1.5 text-center text-xs font-semibold text-emerald-700 shadow-xs">
+                      {infoMsg}
+                    </p>
+                  )}
+
+                  {errorMsg && (
+                    <p className="rounded-full border border-rose-200 bg-rose-50/95 px-4 py-1.5 text-center text-xs font-semibold text-rose-600 shadow-xs">
+                      {errorMsg}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* STEP 2: किस चीज़ की Shop / Office / Company है? (EXACT Business-class Floating Pill Cloud!) */}
+              {staffStep === 'workplaceType' && (() => {
+                const activeCat =
+                  ALL_BUSINESS_CATEGORY_OPTIONS.find(
+                    (c) => c.key === staffCategoryKey
+                  ) || ALL_BUSINESS_CATEGORY_OPTIONS[0];
+                return (
+                  <div className="flex w-full flex-col items-center gap-2.5">
+                    <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                      {activeCat.subtypeQuestion}
+                    </div>
+
+                    {/* Quick Workplace Category Switcher Pills (Shop · Office · Company · Factory · Hotel · Coaching · Rent) */}
+                    <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
+                      {ALL_BUSINESS_CATEGORY_OPTIONS.map((cat) => {
+                        const isPickedCat = cat.key === activeCat.key;
+                        return (
+                          <button
+                            key={cat.key}
+                            type="button"
+                            onClick={() => {
+                              setStaffCategoryKey(cat.key);
+                              setStaffWorkplaceType('');
+                            }}
+                            className={`touch-manipulation h-8 rounded-full px-3 text-[11.5px] font-bold transition-all active:scale-95 ${
+                              isPickedCat
+                                ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm'
+                                : 'border border-white/85 bg-white/82 text-slate-700 backdrop-blur-md hover:bg-white'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Floating Sub-type Pill Cloud (Garments, Kirana, Bartan, Medical, CA Office, IT Co., etc.) */}
+                    <div className="flex max-h-[260px] w-full flex-wrap items-center justify-center gap-2 overflow-y-auto py-1">
+                      {activeCat.subtypes.map((sub) => {
+                        const isPicked = staffWorkplaceType === sub.label;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              setStaffWorkplaceType(sub.label);
+                              setStaffCustomTypeInput('');
+                              setStaffStep('post');
+                            }}
+                            className={`touch-manipulation inline-flex h-11 items-center gap-1.5 rounded-full border px-4 text-[13px] font-bold transition-all active:scale-[0.95] ${
+                              isPicked
+                                ? 'border-emerald-400 bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-[0_10px_24px_-6px_rgba(16,185,129,0.5)]'
+                                : 'border-white/90 bg-white/92 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl hover:border-emerald-300 hover:bg-white'
+                            }`}
+                          >
+                            <span>{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Custom Workplace Type Pill Input */}
+                    <div className="flex h-11 w-full items-center gap-1.5 rounded-full border border-white/90 bg-white/90 p-1 pl-3.5 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                      <Sparkles className="h-4 w-4 shrink-0 text-emerald-500" />
+                      <input
+                        type="text"
+                        value={staffCustomTypeInput}
+                        onChange={(e) => setStaffCustomTypeInput(e.target.value)}
+                        placeholder={activeCat.subtypePlaceholder}
+                        className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={!staffCustomTypeInput.trim()}
+                        onClick={() => {
+                          setStaffWorkplaceType(staffCustomTypeInput.trim());
+                          setStaffStep('post');
+                        }}
+                        className="touch-manipulation inline-flex h-9 items-center gap-1 rounded-full bg-slate-900 px-3.5 text-xs font-bold text-white disabled:opacity-35"
+                      >
+                        <span>Next</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* STEP 3: कौन सी Post / काम है? (Floating Post Pills + Custom Input) */}
+              {staffStep === 'post' && (() => {
+                const postOptions = getStaffPostOptions(
+                  selectedRole.id,
+                  staffCategoryKey
+                );
+                return (
+                  <div className="flex w-full flex-col items-center gap-3">
+                    <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                      {selectedRole.id === 'tenant'
+                        ? 'आप किस तरह के Tenant हैं?'
+                        : selectedRole.id === 'student'
+                          ? 'आप किस Batch / Class में हैं?'
+                          : 'आपकी कौन सी Post / काम है?'}
+                    </div>
+
+                    <div className="flex max-h-[260px] w-full flex-wrap items-center justify-center gap-2 overflow-y-auto py-1">
+                      {postOptions.map((postLabel) => {
+                        const isPicked = staffPost === postLabel;
+                        return (
+                          <button
+                            key={postLabel}
+                            type="button"
+                            onClick={() => {
+                              setStaffPost(postLabel);
+                              setStaffCustomPostInput('');
+                              setStaffStep('workplaceInfo');
+                            }}
+                            className={`touch-manipulation inline-flex h-11 items-center rounded-full border px-4 text-[13px] font-bold transition-all active:scale-[0.95] ${
+                              isPicked
+                                ? 'border-emerald-400 bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-[0_10px_24px_-6px_rgba(16,185,129,0.5)]'
+                                : 'border-white/90 bg-white/92 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl hover:border-emerald-300 hover:bg-white'
+                            }`}
+                          >
+                            <span>{postLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex h-11 w-full items-center gap-1.5 rounded-full border border-white/90 bg-white/90 p-1 pl-3.5 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                      <Sparkles className="h-4 w-4 shrink-0 text-emerald-500" />
+                      <input
+                        type="text"
+                        value={staffCustomPostInput}
+                        onChange={(e) => setStaffCustomPostInput(e.target.value)}
+                        placeholder="या अपनी Post लिखें (जैसे: Billing, Guard, Tailor)..."
+                        className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={!staffCustomPostInput.trim()}
+                        onClick={() => {
+                          setStaffPost(staffCustomPostInput.trim());
+                          setStaffStep('workplaceInfo');
+                        }}
+                        className="touch-manipulation inline-flex h-9 items-center gap-1 rounded-full bg-slate-900 px-3.5 text-xs font-bold text-white disabled:opacity-35"
+                      >
+                        <span>Next</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* STEP 4: Shop / Office / Company का नाम और Location कहाँ है? */}
+              {staffStep === 'workplaceInfo' && (
+                <div className="flex w-full flex-col items-center gap-3">
+                  <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                    {selectedRole.id === 'tenant'
+                      ? 'Property का नाम और Location कहाँ है?'
+                      : selectedRole.id === 'student'
+                        ? 'Coaching का नाम और Location कहाँ है?'
+                        : 'Shop / Office / Company का नाम व Location'}
+                  </div>
+
+                  <div className="w-full space-y-2.5 rounded-[26px] border border-white/85 bg-white/86 p-4 shadow-[0_18px_40px_-14px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                    <div className="space-y-1">
+                      <label className="block px-1 text-[11px] font-bold text-slate-700">
+                        {selectedRole.id === 'tenant'
+                          ? 'Property / Room / Building का नाम'
+                          : selectedRole.id === 'student'
+                            ? 'Coaching / Tuition का नाम'
+                            : 'Shop / Office / Company का नाम'}
+                      </label>
+                      <input
+                        type="text"
+                        value={staffWorkplaceName}
+                        onChange={(e) => {
+                          setStaffWorkplaceName(e.target.value);
+                          if (errorMsg) setErrorMsg('');
+                        }}
+                        placeholder={
+                          selectedRole.id === 'tenant'
+                            ? 'जैसे: Shanti Niwas Room 2'
+                            : selectedRole.id === 'student'
+                              ? 'जैसे: Sankalp Coaching'
+                              : 'जैसे: Saree Sansar · Shop 2 · Apex Office'
+                        }
+                        className="h-11 w-full rounded-full border border-white/90 bg-white px-4 text-[13.5px] font-semibold text-slate-900 shadow-2xs placeholder:font-medium placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="flex items-center gap-1 px-1 text-[11px] font-bold text-slate-700">
+                        <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>
+                          {selectedRole.id === 'tenant'
+                            ? 'Property की Location कहाँ है?'
+                            : 'Shop / Company की Location कहाँ है?'}
+                        </span>
+                      </label>
+                      <input
+                        type="text"
+                        value={staffWorkplaceLocation}
+                        onChange={(e) => {
+                          setStaffWorkplaceLocation(e.target.value);
+                          if (errorMsg) setErrorMsg('');
+                        }}
+                        placeholder="जैसे: Main Market, Raipur / Sector 18, Noida"
+                        className="h-11 w-full rounded-full border border-white/90 bg-white px-4 text-[13.5px] font-semibold text-slate-900 shadow-2xs placeholder:font-medium placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {errorMsg && (
+                    <p className="rounded-full border border-rose-200 bg-rose-50/95 px-4 py-1.5 text-center text-xs font-semibold text-rose-600 shadow-xs">
+                      {errorMsg}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!staffWorkplaceName.trim()) {
+                        setErrorMsg('Shop / Office / जगह का नाम लिखें।');
+                        return;
+                      }
+                      setErrorMsg('');
+                      setStaffStep('salary');
+                    }}
+                    className="touch-manipulation flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 px-6 text-sm font-extrabold text-white shadow-xl shadow-emerald-500/35 transition-transform active:scale-[0.98]"
+                  >
+                    <span>Next · Salary डालें</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
+              {/* STEP 5: महीने की Salary कितनी है? (Floating Salary Pills!) */}
+              {staffStep === 'salary' && (
+                <div className="flex w-full flex-col items-center gap-3">
+                  <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                    {selectedRole.id === 'tenant'
+                      ? 'महीने का Rent कितना है?'
+                      : selectedRole.id === 'student'
+                        ? 'महीने की Fees कितनी है?'
+                        : 'आपकी महीने की Salary कितनी है?'}
+                  </div>
+
+                  <div className="flex w-full flex-wrap items-center justify-center gap-2 py-0.5">
+                    {STAFF_SALARY_PRESETS.map((amt) => {
+                      const isPicked = staffSalary === amt;
+                      return (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => {
+                            setStaffSalary(amt);
+                            setStaffCustomSalaryInput('');
+                            setStaffStep('personal');
+                          }}
+                          className={`touch-manipulation inline-flex h-11 items-center gap-1 rounded-full border px-4 text-[13.5px] font-extrabold transition-all active:scale-[0.95] ${
+                            isPicked
+                              ? 'border-emerald-400 bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-[0_10px_24px_-6px_rgba(16,185,129,0.5)]'
+                              : 'border-white/90 bg-white/92 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl hover:border-emerald-300 hover:bg-white'
+                          }`}
+                        >
+                          <span>₹{amt.toLocaleString('en-IN')}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex h-11 w-full items-center gap-1.5 rounded-full border border-white/90 bg-white/90 p-1 pl-3.5 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                    <IndianRupee className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={staffCustomSalaryInput}
+                      onChange={(e) => setStaffCustomSalaryInput(e.target.value)}
+                      placeholder="या अपनी Salary लिखें (जैसे: 13500)..."
+                      className="min-w-0 flex-1 bg-transparent text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!staffCustomSalaryInput.trim() || Number(staffCustomSalaryInput) <= 0}
+                      onClick={() => {
+                        setStaffSalary(Math.max(0, Math.round(Number(staffCustomSalaryInput) || 0)));
+                        setStaffStep('personal');
+                      }}
+                      className="touch-manipulation inline-flex h-9 items-center gap-1 rounded-full bg-slate-900 px-3.5 text-xs font-bold text-white disabled:opacity-35"
+                    >
+                      <span>Next</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setStaffStep('personal')}
+                    className="touch-manipulation rounded-full border border-white/85 bg-white/85 px-4 py-1.5 text-[11.5px] font-bold text-slate-600 shadow-xs backdrop-blur-md transition-colors hover:bg-white"
+                  >
+                    बाद में डालें (Skip)
+                  </button>
+                </div>
+              )}
+
+              {/* STEP 6: STAFF NAME, MOBILE NUMBER, ADDRESS / LOCATION + REGISTER */}
+              {staffStep === 'personal' && (
+                <div className="flex w-full flex-col items-center gap-3">
+                  <div className="rounded-full border border-white/90 bg-white/90 px-4 py-1.5 text-center text-xs font-bold text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,0.18)] backdrop-blur-xl">
+                    आपकी Profile Details · Register करें
+                  </div>
+
+                  <div className="w-full space-y-2.5 rounded-[26px] border border-white/85 bg-white/86 p-4 shadow-[0_18px_40px_-14px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                    {/* Compact Summary Pill of Selected Shop / Post / Salary */}
+                    <div className="rounded-2xl bg-emerald-50/90 px-3 py-2 text-[11px] text-emerald-950">
+                      <div className="flex items-center justify-between gap-2 font-extrabold">
+                        <span className="truncate">
+                          {staffWorkplaceName.trim() || `My ${selectedRole.label}`}
+                        </span>
+                        {staffSalary > 0 && (
+                          <span className="shrink-0 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                            ₹{staffSalary.toLocaleString('en-IN')}/mo
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 truncate text-[10.5px] font-semibold text-emerald-800">
+                        {[
+                          staffPost || selectedRole.label,
+                          staffWorkplaceType,
+                          staffWorkplaceLocation,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block px-1 text-[11px] font-bold text-slate-700">
+                        आपका नाम (Staff Name)
+                      </label>
+                      <input
+                        type="text"
+                        value={staffNameInput}
+                        onChange={(e) => {
+                          setStaffNameInput(e.target.value);
+                          if (errorMsg) setErrorMsg('');
+                        }}
+                        placeholder="जैसे: Rahul Verma"
+                        className="h-11 w-full rounded-full border border-white/90 bg-white px-4 text-[13.5px] font-semibold text-slate-900 shadow-2xs placeholder:font-medium placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block px-1 text-[11px] font-bold text-slate-700">
+                        आपका Mobile Number
+                      </label>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={staffPhoneInput}
+                        onChange={(e) => {
+                          setStaffPhoneInput(
+                            e.target.value.replace(/\D/g, '').slice(0, 10)
+                          );
+                          if (errorMsg) setErrorMsg('');
+                        }}
+                        placeholder="10-Digit Mobile Number"
+                        className="h-11 w-full rounded-full border border-white/90 bg-white px-4 text-[13.5px] font-semibold text-slate-900 shadow-2xs placeholder:font-medium placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block px-1 text-[11px] font-bold text-slate-700">
+                        आपका पता / Location (Staff Address)
+                      </label>
+                      <input
+                        type="text"
+                        value={staffAddressInput}
+                        onChange={(e) => {
+                          setStaffAddressInput(e.target.value);
+                          if (errorMsg) setErrorMsg('');
+                        }}
+                        placeholder="जैसे: Shastri Nagar, Raipur"
+                        className="h-11 w-full rounded-full border border-white/90 bg-white px-4 text-[13.5px] font-semibold text-slate-900 shadow-2xs placeholder:font-medium placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <p className="px-1 text-[10.5px] leading-snug text-slate-500">
+                      ये सभी details आपकी Profile पर जुड़ जाएँगी और Private रहेंगी। अंदर Code डालने पर Shop के साथ Sync हो जाएगा।
+                    </p>
+                  </div>
+
+                  {errorMsg && (
+                    <p className="rounded-full border border-rose-200 bg-rose-50/95 px-4 py-1.5 text-center text-xs font-semibold text-rose-600 shadow-xs">
+                      {errorMsg}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleGoogleContinue('staff')}
+                    className="touch-manipulation flex h-12 w-full items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 px-6 text-sm font-extrabold tracking-wide text-white shadow-xl shadow-emerald-500/35 transition-transform active:scale-[0.98] disabled:opacity-60"
+                  >
+                    {busyAction === 'google' ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-white" />
+                    ) : !auth.currentUser ? (
+                      <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-white shadow-2xs">
+                        <GoogleGIcon />
+                      </span>
+                    ) : (
+                      <Check className="h-4.5 w-4.5 text-white" />
+                    )}
+                    <span className="font-display truncate">
+                      {busyAction === 'google'
+                        ? 'Registering…'
+                        : auth.currentUser
+                          ? `नया Account Register करें`
+                          : `Google से Register करें`}
+                    </span>
+                  </button>
+
+                  {!auth.currentUser && (
+                    <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => {
-                        setSelectedRole(option);
+                        if (staffNameInput.trim() && !fullName.trim()) {
+                          setFullName(staffNameInput.trim());
+                        }
+                        if (staffPhoneInput.trim() && !identifier.trim()) {
+                          setIdentifier(staffPhoneInput.trim());
+                        }
+                        setQuickLoginFromTypePicker(false);
+                        setMode('signup');
+                        setShowPasswordView(true);
                         setErrorMsg('');
+                        setInfoMsg('');
                       }}
-                      className={`touch-manipulation inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[13px] font-bold shadow-md backdrop-blur-xl transition-all active:scale-[0.95] disabled:opacity-60 ${
-                        active
-                          ? 'border-emerald-400 bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-emerald-500/35'
-                          : 'border-white/85 bg-white/82 text-slate-800 hover:bg-white'
-                      }`}
+                      className="touch-manipulation rounded-full border border-white/85 bg-white/85 px-4 py-1.5 text-[11.5px] font-bold text-slate-700 shadow-xs backdrop-blur-md transition-colors hover:bg-white disabled:opacity-60"
                     >
-                      <Icon className="h-4 w-4" />
-                      <span>{option.label}</span>
+                      Mobile Number / Password से Register करें
                     </button>
-                  );
-                })}
-              </div>
-
-              {errorMsg && (
-                <p className="text-center text-xs font-semibold text-rose-600">
-                  {errorMsg}
-                </p>
-              )}
-
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleGoogleContinue('staff')}
-                className="touch-manipulation flex h-12 w-full items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 px-6 text-sm font-extrabold tracking-wide text-white shadow-xl shadow-emerald-500/35 transition-transform active:scale-[0.98] disabled:opacity-60"
-              >
-                <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-white shadow-2xs">
-                  {busyAction === 'google' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-700" />
-                  ) : (
-                    <GoogleGIcon />
                   )}
-                </span>
-                <span className="font-display truncate">
-                  {busyAction === 'google'
-                    ? 'Opening…'
-                    : `Register / Login · ${selectedRole.label}`}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => {
-                  setShowPasswordView(true);
-                  setErrorMsg('');
-                  setInfoMsg('');
-                }}
-                className="touch-manipulation rounded-full border border-white/80 bg-white/75 px-4 py-1.5 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-md transition-colors hover:bg-white"
-              >
-                Use Mobile / Password
-              </button>
+                </div>
+              )}
             </>
           )}
         </div>

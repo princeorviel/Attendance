@@ -173,12 +173,23 @@ export function normalizeAccount(acct: Partial<Account>, fallbackId = 'a1'): Acc
     pin: acct.pin || '',
     e2ee: acct.e2ee?.enabled ? acct.e2ee : undefined,
     days: acct.days || {},
+    ...(acct.selfDays ? { selfDays: acct.selfDays } : {}),
     money: Array.isArray(acct.money) ? acct.money : [],
+    ...(Array.isArray(acct.selfMoney) ? { selfMoney: acct.selfMoney } : {}),
     sal: acct.sal || {},
+    ...(acct.selfSal ? { selfSal: acct.selfSal } : {}),
     stories: Array.isArray(acct.stories) ? acct.stories : [],
+    linkedUid: acct.linkedUid,
+    linkedEmail: acct.linkedEmail,
     roleLabel: acct.roleLabel,
+    post: acct.post,
     shopId: acct.shopId,
     phoneVerified: acct.phoneVerified,
+    ...(acct.taEnabled !== undefined ? { taEnabled: Boolean(acct.taEnabled) } : {}),
+    ...(acct.taAmount !== undefined ? { taAmount: Number(acct.taAmount) || 0 } : {}),
+    ...(acct.taMode === 'monthly' || acct.taMode === 'per_day' ? { taMode: acct.taMode } : {}),
+    ...(acct.daEnabled !== undefined ? { daEnabled: Boolean(acct.daEnabled) } : {}),
+    ...(acct.daPercent !== undefined ? { daPercent: Number(acct.daPercent) || 0 } : {}),
   };
   return base.e2ee?.enabled ? stripPrivateFields(base) : base;
 }
@@ -1818,4 +1829,48 @@ export function resizePunchSelfie(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+export interface MonthDailyTaSummary {
+  total: number;
+  daysCount: number;
+  entries: Array<{ date: string; amount: number; note: string }>;
+}
+
+/**
+ * Sums all per-day Trip TA entries recorded on `account.days` (or `selfDays` if provided)
+ * within a given `YYYY-MM` month, optionally capped at `upToDate` (`YYYY-MM-DD`).
+ */
+export function getMonthDailyTaSummary(
+  account: Pick<Account, 'days' | 'selfDays'>,
+  ymKey: string,
+  upToDate?: string,
+  useSelfDays = false
+): MonthDailyTaSummary {
+  const source = useSelfDays ? account.selfDays || {} : account.days || {};
+  const prefix = `${ymKey}-`;
+  const entries: Array<{ date: string; amount: number; note: string }> = [];
+  let total = 0;
+
+  for (const [dateKey, entry] of Object.entries(source)) {
+    if (!dateKey.startsWith(prefix)) continue;
+    if (upToDate && dateKey > upToDate) continue;
+    const amt = Math.max(0, Math.round(Number(entry?.ta) || 0));
+    if (amt > 0) {
+      total += amt;
+      entries.push({
+        date: dateKey,
+        amount: amt,
+        note: (entry?.taNote || '').trim(),
+      });
+    }
+  }
+
+  entries.sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    total,
+    daysCount: entries.length,
+    entries,
+  };
+}
+
 

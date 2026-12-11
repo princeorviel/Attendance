@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocFromCache,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -22,10 +23,12 @@ import {
 } from '../firebase';
 import {
   Account,
+  BusinessSetupProfile,
   DayEntry,
   DayLockInfo,
   ManagerPermissions,
   MoneyEntry,
+  PersonalStaffAccountDoc,
   SalaryRule,
   ShopDoc,
   ShopMemberDoc,
@@ -103,6 +106,7 @@ export async function ensureUserDoc(user: User): Promise<{
   shopIds: string[];
   userType?: UserAccountType;
   phone?: string;
+  businessProfile?: BusinessSetupProfile | null;
 }> {
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
@@ -139,6 +143,13 @@ export async function ensureUserDoc(user: User): Promise<{
     const rawType = data.userType;
     const userType: UserAccountType | undefined =
       rawType === 'shopkeeper' || rawType === 'staff' ? rawType : undefined;
+    const rawBiz = data.businessProfile;
+    const businessProfile: BusinessSetupProfile | null =
+      rawBiz &&
+      typeof rawBiz === 'object' &&
+      typeof (rawBiz as BusinessSetupProfile).businessTypeId === 'string'
+        ? (rawBiz as BusinessSetupProfile)
+        : null;
     return {
       activeShopId: String(data.activeShopId || ''),
       shopIds: Array.isArray(data.shopIds)
@@ -146,6 +157,7 @@ export async function ensureUserDoc(user: User): Promise<{
         : [],
       userType,
       phone: typeof data.phone === 'string' ? data.phone : '',
+      businessProfile,
     };
   }
 
@@ -160,12 +172,47 @@ export async function ensureUserDoc(user: User): Promise<{
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return { activeShopId: '', shopIds: [] };
+    return { activeShopId: '', shopIds: [], businessProfile: null };
   } catch (err) {
     if (isOfflineFirestoreError(err)) {
-      return { activeShopId: '', shopIds: [] };
+      return { activeShopId: '', shopIds: [], businessProfile: null };
     }
     handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function saveUserBusinessProfile(
+  user: User,
+  profile: BusinessSetupProfile
+): Promise<void> {
+  const ref = doc(db, 'users', user.uid);
+  const cleanProfile = JSON.parse(JSON.stringify(profile)) as BusinessSetupProfile;
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid: user.uid,
+        email: clampStr(user.email || 'user@example.com', 200),
+        displayName: clampStr(user.displayName || user.email || 'User', 100) || 'User',
+        photoUrl: clampStr(user.photoURL || '', 1000),
+        activeShopId: '',
+        shopIds: [],
+        userType: 'shopkeeper',
+        businessProfile: cleanProfile,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    await updateDoc(ref, {
+      businessProfile: cleanProfile,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return;
+    }
+    console.warn('Could not sync businessProfile to cloud user doc:', err);
   }
 }
 
@@ -225,8 +272,8 @@ export async function loadUserShops(
 ): Promise<UserShopSummary[]> {
   const byId = new Map<string, UserShopSummary>();
 
-  try {
-    const [ownedSnap, managedSnap] = await Promise.all([
+  const fetchOwnedAndManaged = () =>
+    Promise.all([
       getDocs(
         query(collection(db, 'shops'), where('ownerUid', '==', user.uid))
       ),
@@ -237,6 +284,23 @@ export async function loadUserShops(
         )
       ),
     ]);
+
+  try {
+    let ownedSnap;
+    let managedSnap;
+    try {
+      [ownedSnap, managedSnap] = await fetchOwnedAndManaged();
+    } catch (firstErr) {
+      if (
+        isOfflineFirestoreError(firstErr) &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 550));
+        [ownedSnap, managedSnap] = await fetchOwnedAndManaged();
+      } else {
+        throw firstErr;
+      }
+    }
 
     const addFromShopDoc = (sd: Record<string, unknown>, role: ShopRole) => {
       const shopId = String(sd.shopId || '');
@@ -262,6 +326,10 @@ export async function loadUserShops(
             sd.lockedDates && typeof sd.lockedDates === 'object'
               ? (sd.lockedDates as Record<string, DayLockInfo>)
               : {},
+          businessProfile:
+            sd.businessProfile && typeof sd.businessProfile === 'object'
+              ? (sd.businessProfile as BusinessSetupProfile)
+              : undefined,
         },
         role,
       });
@@ -341,19 +409,47 @@ export async function loadActiveShopContext(
   member: ShopMemberDoc;
 } | null> {
   if (!shopId) return null;
+  const memberRef = doc(db, 'shops', shopId, 'members', user.uid);
+  const shopRef = doc(db, 'shops', shopId);
+
+  const readPair = async (fromCache = false) => {
+    const reader = fromCache ? getDocFromCache : getDoc;
+    const memberSnap = await reader(memberRef);
+    if (!memberSnap.exists()) return null;
+    const shopSnap = await reader(shopRef);
+    if (!shopSnap.exists()) return null;
+    return { memberSnap, shopSnap };
+  };
+
   try {
-    const memberRef = doc(db, 'shops', shopId, 'members', user.uid);
-    const memberSnap = await getDoc(memberRef);
-    if (!memberSnap.exists()) {
-      return null;
+    let pair;
+    try {
+      pair = await readPair(false);
+    } catch (firstErr) {
+      if (isOfflineFirestoreError(firstErr)) {
+        try {
+          pair = await readPair(true);
+        } catch {
+          if (typeof navigator === 'undefined' || navigator.onLine) {
+            await new Promise((resolve) => setTimeout(resolve, 550));
+            try {
+              pair = await readPair(false);
+            } catch (retryErr) {
+              if (isOfflineFirestoreError(retryErr)) return null;
+              throw retryErr;
+            }
+          } else {
+            return null;
+          }
+        }
+      } else {
+        throw firstErr;
+      }
     }
-    const shopRef = doc(db, 'shops', shopId);
-    const shopSnap = await getDoc(shopRef);
-    if (!shopSnap.exists()) {
-      return null;
-    }
-    const sd = shopSnap.data();
-    const md = memberSnap.data();
+
+    if (!pair) return null;
+    const sd = pair.shopSnap.data();
+    const md = pair.memberSnap.data();
     return {
       shop: {
         shopId: String(sd.shopId),
@@ -373,6 +469,10 @@ export async function loadActiveShopContext(
           sd.lockedDates && typeof sd.lockedDates === 'object'
             ? (sd.lockedDates as Record<string, DayLockInfo>)
             : {},
+        businessProfile:
+          sd.businessProfile && typeof sd.businessProfile === 'object'
+            ? (sd.businessProfile as BusinessSetupProfile)
+            : undefined,
       },
       member: {
         uid: String(md.uid),
@@ -396,12 +496,30 @@ export async function loadActiveShopContext(
   }
 }
 
+export async function updateShopBusinessProfile(
+  shopId: string,
+  profile: BusinessSetupProfile
+): Promise<void> {
+  if (!shopId) return;
+  try {
+    const cleanProfile = JSON.parse(
+      JSON.stringify({ ...profile, cloudShopId: shopId, updatedAt: Date.now() })
+    ) as BusinessSetupProfile;
+    await updateDoc(doc(db, 'shops', shopId), {
+      businessProfile: cleanProfile,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal sync error (offline or transient)
+  }
+}
+
 export async function createShopWorkspace(
   user: User,
   shopName: string,
   localAccounts: Account[],
   ownerPhone = '',
-  options?: { allowEmptyPhone?: boolean }
+  options?: { allowEmptyPhone?: boolean; businessProfile?: BusinessSetupProfile }
 ): Promise<{ shop: ShopDoc; member: ShopMemberDoc }> {
   const cleanOwnerPhone = normalizeMobileNumber(
     ownerPhone || localAccounts[0]?.ph || ''
@@ -416,6 +534,19 @@ export async function createShopWorkspace(
   const joinCode = `SHOP-${makeRandomCode(8)}`;
   const ownerEmail = clampStr(user.email || 'user@example.com', 200);
   const ownerName = clampStr(user.displayName || 'Shop Owner', 100) || 'Shop Owner';
+  const cleanShopBizProfile = options?.businessProfile
+    ? (JSON.parse(
+        JSON.stringify({
+          ...options.businessProfile,
+          businessDisplayName:
+            clampStr(shopName, 100) ||
+            options.businessProfile.businessDisplayName ||
+            'My Shop',
+          cloudShopId: shopId,
+          updatedAt: Date.now(),
+        })
+      ) as BusinessSetupProfile)
+    : undefined;
 
   try {
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -431,6 +562,7 @@ export async function createShopWorkspace(
       shopCloseTime: DEFAULT_SHOP_CLOSE_TIME,
       lockStartDate: todayIso,
       lockedDates: {},
+      ...(cleanShopBizProfile ? { businessProfile: cleanShopBizProfile } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -517,6 +649,9 @@ export async function createShopWorkspace(
                 Math.min(1000000, Math.round(Number(acct.taAmount) || 0))
               ),
             }
+          : {}),
+        ...(acct.taMode === 'monthly' || acct.taMode === 'per_day'
+          ? { taMode: acct.taMode }
           : {}),
         ...(acct.daEnabled !== undefined
           ? { daEnabled: Boolean(acct.daEnabled) }
@@ -687,8 +822,8 @@ export async function joinShopByCode(
       }
     }
 
-    // 2. Fallback: find an unlinked pre-created staffPrivate slot matching this user's Gmail
-    if (!assignedStaffId && user.email) {
+    // 2. Fallback: find an unlinked pre-created staffPrivate slot matching this user's verified email
+    if (!assignedStaffId && user.email && user.emailVerified) {
       const claimQ = query(
         collection(db, 'shops', shopId, 'staffPrivate'),
         where('linkedUid', '==', ''),
@@ -936,8 +1071,11 @@ export async function addShopStaff(
     emo: string;
     initialSalaryRule?: SalaryRule;
     initialSalMap?: Record<string, number>;
+    initialDays?: Record<string, DayEntry>;
+    initialMoney?: MoneyEntry[];
     taEnabled?: boolean;
     taAmount?: number;
+    taMode?: 'monthly' | 'per_day';
     daEnabled?: boolean;
     daPercent?: number;
   }
@@ -957,6 +1095,10 @@ export async function addShopStaff(
     : payload.initialSalaryRule
       ? applySalaryRuleToSalMap({}, payload.initialSalaryRule)
       : {};
+  const resolvedDays = payload.initialDays || {};
+  const resolvedMoney = Array.isArray(payload.initialMoney)
+    ? payload.initialMoney.slice(-1500)
+    : [];
   try {
     await setDoc(doc(db, 'shops', shop.shopId, 'directory', staffId), {
       staffId,
@@ -986,9 +1128,9 @@ export async function addShopStaff(
       ...(cleanPost ? { post: cleanPost } : {}),
       ph: cleanStaffPhone,
       em: cleanEmail,
-      days: {},
+      days: resolvedDays,
       selfDays: {},
-      money: [],
+      money: resolvedMoney,
       selfMoney: [],
       sal: resolvedSal,
       selfSal: resolvedSal,
@@ -997,6 +1139,9 @@ export async function addShopStaff(
         : {}),
       ...(payload.taAmount !== undefined
         ? { taAmount: Math.max(0, Math.min(1000000, Math.round(Number(payload.taAmount) || 0))) }
+        : {}),
+      ...(payload.taMode === 'monthly' || payload.taMode === 'per_day'
+        ? { taMode: payload.taMode }
         : {}),
       ...(payload.daEnabled !== undefined
         ? { daEnabled: Boolean(payload.daEnabled) }
@@ -1082,6 +1227,7 @@ export async function saveOwnerStaffPatch(
     selfSal: Record<string, number>;
     taEnabled: boolean;
     taAmount: number;
+    taMode: 'monthly' | 'per_day';
     daEnabled: boolean;
     daPercent: number;
   }>,
@@ -1113,6 +1259,11 @@ export async function saveOwnerStaffPatch(
         cleaned.taEnabled = Boolean(privatePatch.taEnabled);
       if (privatePatch.taAmount !== undefined)
         cleaned.taAmount = Math.max(0, Number(privatePatch.taAmount) || 0);
+      if (
+        privatePatch.taMode === 'monthly' ||
+        privatePatch.taMode === 'per_day'
+      )
+        cleaned.taMode = privatePatch.taMode;
       if (privatePatch.daEnabled !== undefined)
         cleaned.daEnabled = Boolean(privatePatch.daEnabled);
       if (privatePatch.daPercent !== undefined)
@@ -1825,6 +1976,9 @@ export function subscribeShopWorkspace(
         roleLabel: dir?.roleLabel || 'staff',
         ...(typeof p.taEnabled === 'boolean' ? { taEnabled: p.taEnabled } : {}),
         ...(typeof p.taAmount === 'number' ? { taAmount: p.taAmount } : {}),
+        ...(p.taMode === 'monthly' || p.taMode === 'per_day'
+          ? { taMode: p.taMode }
+          : {}),
         ...(typeof p.daEnabled === 'boolean' ? { daEnabled: p.daEnabled } : {}),
         ...(typeof p.daPercent === 'number' ? { daPercent: p.daPercent } : {}),
       };
@@ -1956,7 +2110,7 @@ export function subscribeShopWorkspace(
   );
 
   const normalizedUserEmail = clampStr(user.email || '', 200).toLowerCase();
-  if (normalizedUserEmail) {
+  if (normalizedUserEmail && user.emailVerified) {
     unsubs.push(
       onSnapshot(
         query(
@@ -2093,3 +2247,318 @@ export function subscribeShopWorkspace(
     unsubs.forEach((fn) => fn());
   };
 }
+
+// =============================================================================
+// PRIVATE NO-CODE STAFF/MEMBER MULTIPLE WORKPLACE ACCOUNTS
+// Stored strictly under users/{uid}/personalAccounts/{accountId}.
+// Never synced to any Owner's Shop until the Staff enters a Join Code.
+// =============================================================================
+
+export async function loadPersonalStaffAccounts(
+  user: User
+): Promise<PersonalStaffAccountDoc[]> {
+  const path = `users/${user.uid}/personalAccounts`;
+  try {
+    const q = query(
+      collection(db, 'users', user.uid, 'personalAccounts'),
+      where('uid', '==', user.uid),
+      limit(30)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          accountId: String(data.accountId || d.id),
+          uid: String(data.uid || user.uid),
+          workplace: String(data.workplace || 'My Workplace'),
+          workplaceType:
+            typeof data.workplaceType === 'string' ? data.workplaceType : '',
+          workplaceLocation:
+            typeof data.workplaceLocation === 'string'
+              ? data.workplaceLocation
+              : '',
+          roleType: String(data.roleType || 'Staff'),
+          post: typeof data.post === 'string' ? data.post : '',
+          name: String(data.name || user.displayName || 'Staff'),
+          ph: typeof data.ph === 'string' ? data.ph : '',
+          staffAddress:
+            typeof data.staffAddress === 'string' ? data.staffAddress : '',
+          monthlySalary:
+            typeof data.monthlySalary === 'number' &&
+            Number.isFinite(data.monthlySalary)
+              ? Math.max(0, data.monthlySalary)
+              : 0,
+          days:
+            data.days && typeof data.days === 'object'
+              ? (data.days as Record<string, DayEntry>)
+              : {},
+          money: Array.isArray(data.money) ? (data.money as MoneyEntry[]) : [],
+          sal:
+            data.sal && typeof data.sal === 'object'
+              ? (data.sal as Record<string, number>)
+              : {},
+          linkedShopId:
+            typeof data.linkedShopId === 'string' ? data.linkedShopId : '',
+        };
+      })
+      .filter((item) => !item.linkedShopId)
+      .sort((a, b) => b.accountId.localeCompare(a.accountId));
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) {
+      return [];
+    }
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function createPersonalStaffAccount(
+  user: User,
+  input: {
+    workplace: string;
+    workplaceType?: string;
+    workplaceLocation?: string;
+    roleType: string;
+    post?: string;
+    name?: string;
+    ph?: string;
+    staffAddress?: string;
+    monthlySalary?: number;
+    days?: Record<string, DayEntry>;
+    money?: MoneyEntry[];
+    sal?: Record<string, number>;
+  }
+): Promise<PersonalStaffAccountDoc> {
+  const accountId = sanitizeId(
+    `pa_${Date.now()}_${makeRandomCode(4).toLowerCase()}`,
+    `pa_${Date.now()}`
+  );
+  const path = `users/${user.uid}/personalAccounts/${accountId}`;
+  const cleanWorkplace = clampStr(input.workplace, 100) || 'My Workplace';
+  const cleanWorkplaceType = clampStr(input.workplaceType || '', 100);
+  const cleanWorkplaceLocation = clampStr(input.workplaceLocation || '', 160);
+  const cleanRoleType = clampStr(input.roleType, 60) || 'Shop Staff';
+  const cleanPost = clampStr(input.post || '', 80);
+  const cleanName =
+    clampStr(input.name || user.displayName || user.email || 'Staff', 100) ||
+    'Staff';
+  const cleanPh = clampStr(normalizeMobileNumber(input.ph || '') || input.ph, 30);
+  const cleanStaffAddress = clampStr(input.staffAddress || '', 160);
+  const cleanMonthlySalary =
+    typeof input.monthlySalary === 'number' &&
+    Number.isFinite(input.monthlySalary)
+      ? Math.max(0, Math.min(10000000, Math.round(input.monthlySalary)))
+      : 0;
+  const cleanDays = input.days && typeof input.days === 'object' ? input.days : {};
+  const cleanMoney = Array.isArray(input.money)
+    ? input.money.slice(-2000)
+    : [];
+  const cleanSal: Record<string, number> =
+    input.sal && typeof input.sal === 'object' ? { ...input.sal } : {};
+  if (cleanMonthlySalary > 0 && Object.keys(cleanSal).length === 0) {
+    const now = new Date();
+    const curMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    cleanSal[curMonthKey] = cleanMonthlySalary;
+  }
+
+  try {
+    await setDoc(doc(db, 'users', user.uid, 'personalAccounts', accountId), {
+      accountId,
+      uid: user.uid,
+      workplace: cleanWorkplace,
+      workplaceType: cleanWorkplaceType,
+      workplaceLocation: cleanWorkplaceLocation,
+      roleType: cleanRoleType,
+      post: cleanPost,
+      name: cleanName,
+      ph: cleanPh,
+      staffAddress: cleanStaffAddress,
+      monthlySalary: cleanMonthlySalary,
+      days: cleanDays,
+      money: cleanMoney,
+      sal: cleanSal,
+      linkedShopId: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      accountId,
+      uid: user.uid,
+      workplace: cleanWorkplace,
+      workplaceType: cleanWorkplaceType,
+      workplaceLocation: cleanWorkplaceLocation,
+      roleType: cleanRoleType,
+      post: cleanPost,
+      name: cleanName,
+      ph: cleanPh,
+      staffAddress: cleanStaffAddress,
+      monthlySalary: cleanMonthlySalary,
+      days: cleanDays,
+      money: cleanMoney,
+      sal: cleanSal,
+      linkedShopId: '',
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updatePersonalStaffAccount(
+  user: User,
+  accountId: string,
+  patch: Partial<
+    Pick<
+      PersonalStaffAccountDoc,
+      | 'workplace'
+      | 'workplaceType'
+      | 'workplaceLocation'
+      | 'roleType'
+      | 'post'
+      | 'name'
+      | 'ph'
+      | 'staffAddress'
+      | 'monthlySalary'
+      | 'days'
+      | 'money'
+      | 'sal'
+      | 'linkedShopId'
+    >
+  >
+): Promise<void> {
+  const safeId = sanitizeId(accountId, '');
+  if (!safeId) return;
+  const path = `users/${user.uid}/personalAccounts/${safeId}`;
+  const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.workplace !== undefined) {
+    const w = clampStr(patch.workplace, 100);
+    if (w) clean.workplace = w;
+  }
+  if (patch.workplaceType !== undefined) {
+    clean.workplaceType = clampStr(patch.workplaceType, 100);
+  }
+  if (patch.workplaceLocation !== undefined) {
+    clean.workplaceLocation = clampStr(patch.workplaceLocation, 160);
+  }
+  if (patch.roleType !== undefined) {
+    const r = clampStr(patch.roleType, 60);
+    if (r) clean.roleType = r;
+  }
+  if (patch.post !== undefined) {
+    clean.post = clampStr(patch.post, 80);
+  }
+  if (patch.name !== undefined) {
+    const n = clampStr(patch.name, 100);
+    if (n) clean.name = n;
+  }
+  if (patch.ph !== undefined) {
+    clean.ph = clampStr(normalizeMobileNumber(patch.ph) || patch.ph, 30);
+  }
+  if (patch.staffAddress !== undefined) {
+    clean.staffAddress = clampStr(patch.staffAddress, 160);
+  }
+  if (patch.monthlySalary !== undefined) {
+    clean.monthlySalary = Math.max(
+      0,
+      Math.min(10000000, Math.round(Number(patch.monthlySalary) || 0))
+    );
+  }
+  if (patch.days !== undefined) clean.days = patch.days;
+  if (patch.money !== undefined) clean.money = patch.money.slice(-2000);
+  if (patch.sal !== undefined) clean.sal = patch.sal;
+  if (patch.linkedShopId !== undefined) {
+    clean.linkedShopId = clampStr(patch.linkedShopId, 128);
+  }
+
+  try {
+    await updateDoc(doc(db, 'users', user.uid, 'personalAccounts', safeId), clean);
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return;
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePersonalStaffAccount(
+  user: User,
+  accountId: string
+): Promise<void> {
+  const safeId = sanitizeId(accountId, '');
+  if (!safeId) return;
+  const path = `users/${user.uid}/personalAccounts/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', user.uid, 'personalAccounts', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+/**
+ * When a Staff member enters a Join Code to link a previously private (no-code)
+ * personal account to an Owner's Shop, merge their recorded self-attendance,
+ * self-ledger, and self-salary into the Shop's staffPrivate doc and mark the
+ * personal account as linked so it transitions seamlessly into a live Synced shop.
+ */
+export async function syncPersonalAccountToJoinedShop(
+  user: User,
+  shopId: string,
+  staffId: string,
+  personal: PersonalStaffAccountDoc
+): Promise<void> {
+  const privRef = doc(db, 'shops', shopId, 'staffPrivate', staffId);
+  try {
+    const privSnap = await getDoc(privRef);
+    if (privSnap.exists()) {
+      const existingData = privSnap.data();
+      const existingSelfDays =
+        existingData.selfDays && typeof existingData.selfDays === 'object'
+          ? (existingData.selfDays as Record<string, DayEntry>)
+          : {};
+      const existingSelfMoney = Array.isArray(existingData.selfMoney)
+        ? (existingData.selfMoney as MoneyEntry[])
+        : [];
+      const existingSelfSal =
+        existingData.selfSal && typeof existingData.selfSal === 'object'
+          ? (existingData.selfSal as Record<string, number>)
+          : {};
+
+      const mergedSelfDays: Record<string, DayEntry> = {
+        ...personal.days,
+        ...existingSelfDays,
+      };
+      const seenIds = new Set(existingSelfMoney.map((m) => m.id));
+      const mergedSelfMoney = [
+        ...existingSelfMoney,
+        ...personal.money.filter((m) => !seenIds.has(m.id)),
+      ].slice(-2000);
+      const mergedSelfSal: Record<string, number> = {
+        ...personal.sal,
+        ...existingSelfSal,
+      };
+
+      const hasDataToPush =
+        Object.keys(personal.days).length > 0 ||
+        personal.money.length > 0 ||
+        Object.keys(personal.sal).length > 0;
+
+      if (hasDataToPush) {
+        await updateDoc(privRef, {
+          selfDays: mergedSelfDays,
+          selfMoney: mergedSelfMoney,
+          selfSal: mergedSelfSal,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    await updatePersonalStaffAccount(user, personal.accountId, {
+      linkedShopId: shopId,
+    });
+  } catch (err) {
+    if (isOfflineFirestoreError(err)) return;
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `shops/${shopId}/staffPrivate/${staffId}`
+    );
+  }
+}
+

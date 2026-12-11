@@ -1175,6 +1175,9 @@ export function computeMonthlyTds(monthlyGross: number): number {
 export interface StaffStatutoryPayrollBreakdown {
   hasAnyAdjustment: boolean;
   taAmount: number;
+  fixedTaAmount: number;
+  dailyTaAmount: number;
+  dailyTaDays: number;
   daAmount: number;
   totalAllowances: number;
   esicEmployee: number;
@@ -1191,12 +1194,13 @@ export interface StaffStatutoryPayrollBreakdown {
 export interface StaffAllowanceOverride {
   taEnabled?: boolean;
   taAmount?: number;
+  taMode?: 'monthly' | 'per_day';
   daEnabled?: boolean;
   daPercent?: number;
 }
 
 /**
- * Computes individual staff monthly allowances (TA/DA) and statutory deductions
+ * Computes individual staff monthly allowances (TA/DA + per-day Trip TA) and statutory deductions
  * (ESIC, EPF, PT, TDS) based on the active BusinessSetupProfile plus any
  * per-staff TA/DA override set specifically for that employee.
  */
@@ -1204,21 +1208,33 @@ export function calculateStaffStatutoryPayroll(
   monthlySalary: number,
   earnedGross: number,
   profile?: BusinessSetupProfile | null,
-  staffOverride?: StaffAllowanceOverride | null
+  staffOverride?: StaffAllowanceOverride | null,
+  dailyTaTotal = 0,
+  dailyTaDays = 0
 ): StaffStatutoryPayrollBreakdown {
+  const safeDailyTa = Math.max(0, Math.round(Number(dailyTaTotal) || 0));
+  const safeDailyTaDays = Math.max(0, Math.round(Number(dailyTaDays) || 0));
   const hasStaffAllowance = Boolean(
-    (staffOverride?.taEnabled && (staffOverride.taAmount || 0) > 0) ||
+    safeDailyTa > 0 ||
+      (staffOverride?.taEnabled &&
+        staffOverride.taMode !== 'per_day' &&
+        (staffOverride.taAmount || 0) > 0) ||
       (staffOverride?.daEnabled && (staffOverride.daPercent || 0) > 0)
   );
+  const hasBasePayOrTa =
+    monthlySalary > 0 || earnedGross > 0 || safeDailyTa > 0;
   if (
     (!profile && !hasStaffAllowance) ||
-    monthlySalary <= 0 ||
+    !hasBasePayOrTa ||
     profile?.businessTypeId === 'landlord' ||
     profile?.businessTypeId === 'coaching'
   ) {
     return {
       hasAnyAdjustment: false,
       taAmount: 0,
+      fixedTaAmount: 0,
+      dailyTaAmount: 0,
+      dailyTaDays: 0,
       daAmount: 0,
       totalAllowances: 0,
       esicEmployee: 0,
@@ -1234,13 +1250,18 @@ export function calculateStaffStatutoryPayroll(
   }
 
   const ratio =
-    monthlySalary > 0 ? Math.min(1, Math.max(0, earnedGross / monthlySalary)) : 0;
+    monthlySalary > 0
+      ? Math.min(1, Math.max(0, earnedGross / monthlySalary))
+      : earnedGross > 0
+        ? 1
+        : 0;
 
   // Per-staff TA/DA takes priority over shop-wide default
   const effectiveTaEnabled =
     staffOverride?.taEnabled !== undefined
       ? staffOverride.taEnabled
       : Boolean(profile?.enableTa);
+  const isPerDayTaMode = staffOverride?.taMode === 'per_day';
   const effectiveTaMonthly =
     staffOverride?.taEnabled !== undefined
       ? Math.max(0, staffOverride.taAmount || 0)
@@ -1255,21 +1276,29 @@ export function calculateStaffStatutoryPayroll(
       ? Math.max(0, staffOverride.daPercent || 0)
       : Math.max(0, profile?.defaultDaPercent || 0);
 
-  // TA / DA (pro-rated with earned ratio if partial month)
-  const taAmount =
-    effectiveTaEnabled && effectiveTaMonthly > 0
+  // Fixed Monthly TA (skipped when staff is in Per-Day / Trip TA mode so TA only adds on trip days)
+  const fixedTaAmount =
+    effectiveTaEnabled && !isPerDayTaMode && effectiveTaMonthly > 0
       ? Math.round(effectiveTaMonthly * ratio)
       : 0;
+  const dailyTaAmount = safeDailyTa;
+  const taAmount = fixedTaAmount + dailyTaAmount;
+
   const daAmount =
-    effectiveDaEnabled && effectiveDaPercent > 0
+    effectiveDaEnabled && effectiveDaPercent > 0 && earnedGross > 0
       ? Math.round((earnedGross * effectiveDaPercent) / 100)
       : 0;
   const totalAllowances = taAmount + daAmount;
 
   const grossForStatutory = Math.max(0, earnedGross + totalAllowances);
+  const effectiveMonthlyRef = monthlySalary > 0 ? monthlySalary : earnedGross;
 
   // ESIC: Applies only to employees whose monthly salary <= ₹21,000
-  const esicEligibleForStaff = Boolean(profile?.enableEsic) && monthlySalary <= 21000;
+  const esicEligibleForStaff =
+    Boolean(profile?.enableEsic) &&
+    effectiveMonthlyRef > 0 &&
+    effectiveMonthlyRef <= 21000 &&
+    grossForStatutory > 0;
   const esicEmployee = esicEligibleForStaff
     ? Math.ceil(grossForStatutory * 0.0075)
     : 0;
@@ -1279,20 +1308,22 @@ export function calculateStaffStatutoryPayroll(
 
   // EPF / PF: 12% on earned basic+DA capped at statutory ₹15,000 ceiling (or actual if lower)
   const pfWageBase = Math.min(earnedGross + daAmount, 15000);
-  const pfEmployee = profile?.enablePf ? Math.round(pfWageBase * 0.12) : 0;
-  const pfEmployer = profile?.enablePf ? Math.round(pfWageBase * 0.12) : 0;
+  const pfEmployee =
+    profile?.enablePf && pfWageBase > 0 ? Math.round(pfWageBase * 0.12) : 0;
+  const pfEmployer =
+    profile?.enablePf && pfWageBase > 0 ? Math.round(pfWageBase * 0.12) : 0;
 
   // Professional Tax: State-specific on earned gross
   const stateRule = getStateRule(profile?.stateCode || 'CG');
   const professionalTax =
-    profile?.enablePt && grossForStatutory > 0
-      ? computeMonthlyPt(monthlySalary, stateRule)
+    profile?.enablePt && grossForStatutory > 0 && effectiveMonthlyRef > 0
+      ? computeMonthlyPt(effectiveMonthlyRef, stateRule)
       : 0;
 
   // TDS: New Tax Regime monthly deduction if staff salary > ₹1,06,250/mo
   const tdsAmount =
-    profile?.enableTds && monthlySalary > 106250
-      ? computeMonthlyTds(monthlySalary)
+    profile?.enableTds && effectiveMonthlyRef > 106250
+      ? computeMonthlyTds(effectiveMonthlyRef)
       : 0;
 
   const totalStatutoryDeductions =
@@ -1304,6 +1335,9 @@ export function calculateStaffStatutoryPayroll(
   return {
     hasAnyAdjustment,
     taAmount,
+    fixedTaAmount,
+    dailyTaAmount,
+    dailyTaDays: safeDailyTaDays,
     daAmount,
     totalAllowances,
     esicEmployee,

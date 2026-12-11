@@ -141,6 +141,16 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
 
           const isToday = cell.key === todayKey;
           const hasMoney = hasMoneyOnDate(account, cell.key);
+          const dayTa = Math.max(
+            0,
+            Math.round(
+              Number(
+                account.days[cell.key]?.ta ||
+                  account.selfDays?.[cell.key]?.ta ||
+                  0
+              )
+            )
+          );
           const holiday = getHolidayName(cell.key);
           const hasNote = Boolean(
             account.days[cell.key]?.n || account.selfDays?.[cell.key]?.n
@@ -166,9 +176,11 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
                   ? '❌ Data mismatch — send correction review to Owner'
                   : isLockedDay
                     ? '🔒 This day is locked'
-                    : isSelfPending
-                      ? 'Self-marked by Staff'
-                      : holiday || undefined
+                    : dayTa > 0
+                      ? `Trip TA ₹${dayTa}${account.days[cell.key]?.taNote ? ` · ${account.days[cell.key]?.taNote}` : ''}`
+                      : isSelfPending
+                        ? 'Self-marked by Staff'
+                        : holiday || undefined
               }
               className={`relative flex aspect-square min-h-[44px] flex-col items-center justify-center rounded-xl border p-1 transition-all duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-indigo-600 ${tileStyle} ${
                 isToday
@@ -196,7 +208,19 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
                   ₹
                 </span>
               )}
-              {hasNote && (
+              {!isMismatched && dayTa > 0 && (
+                <span
+                  aria-label={`Trip TA ₹${dayTa}`}
+                  className={`absolute top-0.5 left-1 rounded px-1 text-[8px] font-black leading-tight ${
+                    status && !isSelfPending
+                      ? 'bg-amber-300/95 text-amber-950'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-900/70 dark:text-amber-200'
+                  }`}
+                >
+                  TA
+                </span>
+              )}
+              {hasNote && dayTa <= 0 && (
                 <span
                   aria-hidden="true"
                   className={`absolute top-1.5 left-1.5 h-1.5 w-1.5 rounded-full ${
@@ -239,6 +263,12 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-xs bg-slate-500" />
           Holiday (OFF)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="rounded bg-amber-100 px-1 text-[9px] font-black text-amber-800 dark:bg-amber-900/70 dark:text-amber-200">
+            TA
+          </span>
+          Trip TA
         </span>
         {cloudRole && (
           <span className="inline-flex items-center gap-1.5">

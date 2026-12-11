@@ -26,6 +26,7 @@ import {
   formatRs,
   formatSalaryRuleLabel,
   getMoneyEntryNote,
+  getMonthDailyTaSummary,
   isRegularMoneyEntry,
 } from '../utils/hazri';
 import { calculateStaffStatutoryPayroll } from '../utils/businessCompliance';
@@ -210,11 +211,18 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     totalDeductDays > 0.001 &&
     payableDays > 0 &&
     accountedDeductDays + otherDeductDays <= baseDaysUpToDate + 0.001;
+  const ymKey =
+    typeof year === 'number' && typeof monthIndex === 'number'
+      ? `${year}-${String(monthIndex + 1).padStart(2, '0')}`
+      : upToDate.slice(0, 7);
+  const dailyTaSummary = getMonthDailyTaSummary(account, ymKey, upToDate);
   const statutory = calculateStaffStatutoryPayroll(
     salary,
     grossEarned,
     businessProfile,
-    account
+    account,
+    dailyTaSummary.total,
+    dailyTaSummary.daysCount
   );
   const collectionTotalBilled = (salary || 0) + (totalAdvance || 0);
   const collectionDue = collectionTotalBilled - (totalPayment || 0);
@@ -226,7 +234,8 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     hasCarryForward ||
     totalAdvance > 0 ||
     totalLoanEmi > 0 ||
-    totalPayment > 0;
+    totalPayment > 0 ||
+    statutory.taAmount > 0;
 
   const parsedCustomRate = (() => {
     const t = customRateInput.trim();
@@ -725,13 +734,37 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           ))}
 
         {statutory.taAmount > 0 && (
-          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
-            <span className="text-slate-600 dark:text-slate-300">
-              TA (Travel Allowance)
-            </span>
-            <span className="font-mono-num shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">
-              + {formatRs(statutory.taAmount)}
-            </span>
+          <div className="py-1.5 sm:py-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600 dark:text-slate-300">
+                {statutory.dailyTaAmount > 0 && statutory.fixedTaAmount > 0
+                  ? `TA (Monthly + ${statutory.dailyTaDays} ${statutory.dailyTaDays === 1 ? 'Trip' : 'Trips'})`
+                  : statutory.dailyTaAmount > 0
+                    ? `Trip TA (${statutory.dailyTaDays} ${statutory.dailyTaDays === 1 ? 'day' : 'days'})`
+                    : 'TA (Travel Allowance)'}
+              </span>
+              <span className="font-mono-num shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">
+                + {formatRs(statutory.taAmount)}
+              </span>
+            </div>
+            {dailyTaSummary.entries.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1.5 pl-1">
+                {dailyTaSummary.entries.map((item) => (
+                  <span
+                    key={item.date}
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 font-mono-num text-[10.5px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                  >
+                    <span>{formatDisplayDate(item.date).slice(0, 5)}</span>
+                    <span>₹{item.amount}</span>
+                    {item.note && (
+                      <span className="max-w-[90px] truncate font-sans font-medium opacity-80">
+                        · {item.note}
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -749,15 +782,25 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         {!readOnlyFinance && !isCollectionMode && onEditStaffAllowances && (
           <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {account.taEnabled && (account.taAmount || 0) > 0
-                ? `Staff TA: ₹${account.taAmount}/mo${
+              {account.taEnabled && account.taMode === 'per_day'
+                ? `Staff TA: Per-Day / Trip${
+                    (account.taAmount || 0) > 0
+                      ? ` (₹${account.taAmount}/trip)`
+                      : ''
+                  }${
                     account.daEnabled && (account.daPercent || 0) > 0
                       ? ` · DA ${account.daPercent}%`
                       : ''
                   }`
-                : account.daEnabled && (account.daPercent || 0) > 0
-                  ? `Staff DA: ${account.daPercent}%`
-                  : 'Staff TA / DA Allowance'}
+                : account.taEnabled && (account.taAmount || 0) > 0
+                  ? `Staff TA: ₹${account.taAmount}/mo${
+                      account.daEnabled && (account.daPercent || 0) > 0
+                        ? ` · DA ${account.daPercent}%`
+                        : ''
+                    }`
+                  : account.daEnabled && (account.daPercent || 0) > 0
+                    ? `Staff DA: ${account.daPercent}%`
+                    : 'Staff TA / DA Allowance'}
             </span>
             <button
               type="button"

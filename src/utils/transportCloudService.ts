@@ -49,6 +49,9 @@ export interface PublicTrackingRecord {
   bookingTime: string;
   deliveredAt?: string;
   podReceiver?: string;
+  podReceiverPost?: string;
+  podSignature?: string;
+  podSignedPhoto?: string;
   complaintNote?: string;
   queryContactLabel?: string;
   queryContactPhone?: string;
@@ -103,6 +106,11 @@ export interface StaffFieldBookingRecord {
   cashChannel: 'Cash' | 'UPI' | 'Bank';
   ewayBillNo?: string;
   officeContactPhone?: string;
+  parcelPhoto?: string;
+  billPhoto?: string;
+  bookingSignature?: string;
+  bookingSignerName?: string;
+  bookingSignerPost?: string;
   status: 'open' | 'synced';
   bookingDate: string;
   bookingTime: string;
@@ -146,6 +154,57 @@ export function canWriteTransportCloud(user: User | null | undefined): user is U
 
 function clampStr(v: unknown, max: number, fallback = ''): string {
   return (typeof v === 'string' ? v.trim() : fallback).slice(0, max);
+}
+
+function clampPhotoDataUrl(v: unknown, max = 62000): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const trimmed = v.trim();
+  if (!trimmed.startsWith('data:image/')) return undefined;
+  if (trimmed.length > max) return undefined;
+  return trimmed;
+}
+
+function prepareConsignmentsForCloudSync(
+  list: TransportConsignment[]
+): TransportConsignment[] {
+  let remainingPhotoChars = 540000;
+  return (list || []).slice(0, 2000).map((c) => {
+    const parcel = clampPhotoDataUrl(c.parcelPhoto);
+    const bill = clampPhotoDataUrl(c.billPhoto);
+    const bookingSig = clampPhotoDataUrl(c.bookingSignature);
+    const podSig = clampPhotoDataUrl(c.podSignature);
+    const podCopy = clampPhotoDataUrl(c.podSignedPhoto);
+    if (!parcel && !bill && !bookingSig && !podSig && !podCopy) return c;
+
+    const next: TransportConsignment = { ...c };
+    delete next.parcelPhoto;
+    delete next.billPhoto;
+    delete next.bookingSignature;
+    delete next.podSignature;
+    delete next.podSignedPhoto;
+
+    if (podSig && remainingPhotoChars >= podSig.length) {
+      next.podSignature = podSig;
+      remainingPhotoChars -= podSig.length;
+    }
+    if (podCopy && remainingPhotoChars >= podCopy.length) {
+      next.podSignedPhoto = podCopy;
+      remainingPhotoChars -= podCopy.length;
+    }
+    if (bookingSig && remainingPhotoChars >= bookingSig.length) {
+      next.bookingSignature = bookingSig;
+      remainingPhotoChars -= bookingSig.length;
+    }
+    if (parcel && remainingPhotoChars >= parcel.length) {
+      next.parcelPhoto = parcel;
+      remainingPhotoChars -= parcel.length;
+    }
+    if (bill && remainingPhotoChars >= bill.length) {
+      next.billPhoto = bill;
+      remainingPhotoChars -= bill.length;
+    }
+    return next;
+  });
 }
 
 function maskPodReceiver(name: string | undefined): string {
@@ -216,6 +275,9 @@ export async function fetchPublicTrackingByDocNo(
       bookingTime: clampStr(d.bookingTime, 20, ''),
       deliveredAt: clampStr(d.deliveredAt, 40) || undefined,
       podReceiver: clampStr(d.podReceiver, 80) || undefined,
+      podReceiverPost: clampStr(d.podReceiverPost, 60) || undefined,
+      podSignature: clampPhotoDataUrl(d.podSignature, 65000),
+      podSignedPhoto: clampPhotoDataUrl(d.podSignedPhoto, 65000),
       complaintNote: clampStr(d.complaintNote, 200) || undefined,
       queryContactLabel: clampStr(d.queryContactLabel, 140) || undefined,
       queryContactPhone: clampStr(d.queryContactPhone, 40) || undefined,
@@ -358,6 +420,17 @@ export async function syncConsignmentPublicTracking(
   if (consignment.podReceiver) {
     mutableFields.podReceiver = maskPodReceiver(consignment.podReceiver);
   }
+  if (consignment.podReceiverPost) {
+    mutableFields.podReceiverPost = clampStr(consignment.podReceiverPost, 60);
+  }
+  const safePodSig = clampPhotoDataUrl(consignment.podSignature, 65000);
+  if (safePodSig) {
+    mutableFields.podSignature = safePodSig;
+  }
+  const safePodCopy = clampPhotoDataUrl(consignment.podSignedPhoto, 65000);
+  if (safePodCopy) {
+    mutableFields.podSignedPhoto = safePodCopy;
+  }
   if (consignment.complaintNote) {
     mutableFields.complaintNote = clampStr(consignment.complaintNote, 200);
   }
@@ -460,7 +533,7 @@ export async function syncTransportCenterCloud(
     hubCode: clampStr(data.hubCode, 40, ''),
     tollFreeOrPhone: clampStr(data.tollFreeOrPhone, 40, ''),
     ...(data.adminLockPin ? { adminLockPin: clampStr(data.adminLockPin, 12) } : {}),
-    consignments: (data.consignments || []).slice(0, 2000),
+    consignments: prepareConsignmentsForCloudSync(data.consignments || []),
     centers: (data.centers || []).slice(0, 500),
     complaints: (data.complaints || []).slice(0, 500),
     staff: (data.staff || []).slice(0, 200),
@@ -689,6 +762,13 @@ export async function fetchPendingCenterInbox(
         ewayBillNo: typeof b.ewayBillNo === 'string' ? b.ewayBillNo : undefined,
         officeContactPhone:
           typeof b.officeContactPhone === 'string' ? b.officeContactPhone : undefined,
+        parcelPhoto: clampPhotoDataUrl(b.parcelPhoto, 65000),
+        billPhoto: clampPhotoDataUrl(b.billPhoto, 65000),
+        bookingSignature: clampPhotoDataUrl(b.bookingSignature, 65000),
+        bookingSignerName:
+          typeof b.bookingSignerName === 'string' ? b.bookingSignerName : undefined,
+        bookingSignerPost:
+          typeof b.bookingSignerPost === 'string' ? b.bookingSignerPost : undefined,
         status: b.status === 'synced' ? 'synced' : 'open',
         bookingDate: String(b.bookingDate || todayIso()),
         bookingTime: String(b.bookingTime || ''),
@@ -809,6 +889,15 @@ export async function submitStaffFieldBooking(
     officeContactPhone: params.consignment.officeContactPhone
       ? clampStr(params.consignment.officeContactPhone, 40)
       : undefined,
+    parcelPhoto: clampPhotoDataUrl(params.consignment.parcelPhoto, 62000),
+    billPhoto: clampPhotoDataUrl(params.consignment.billPhoto, 62000),
+    bookingSignature: clampPhotoDataUrl(params.consignment.bookingSignature, 62000),
+    bookingSignerName: params.consignment.bookingSignerName
+      ? clampStr(params.consignment.bookingSignerName, 80)
+      : undefined,
+    bookingSignerPost: params.consignment.bookingSignerPost
+      ? clampStr(params.consignment.bookingSignerPost, 60)
+      : undefined,
     status: 'open',
     bookingDate: clampStr(params.consignment.bookingDate, 20, todayIso()),
     bookingTime: clampStr(params.consignment.bookingTime, 20, ''),
@@ -844,6 +933,11 @@ export async function submitStaffFieldBooking(
   if (record.consigneePhone) bookingPayload.consigneePhone = record.consigneePhone;
   if (record.ewayBillNo) bookingPayload.ewayBillNo = record.ewayBillNo;
   if (record.officeContactPhone) bookingPayload.officeContactPhone = record.officeContactPhone;
+  if (record.parcelPhoto) bookingPayload.parcelPhoto = record.parcelPhoto;
+  if (record.billPhoto) bookingPayload.billPhoto = record.billPhoto;
+  if (record.bookingSignature) bookingPayload.bookingSignature = record.bookingSignature;
+  if (record.bookingSignerName) bookingPayload.bookingSignerName = record.bookingSignerName;
+  if (record.bookingSignerPost) bookingPayload.bookingSignerPost = record.bookingSignerPost;
 
   const bookingPath = `transportCenters/${cleanCenterId}/staffBookings/${bookingId}`;
   try {
@@ -949,6 +1043,13 @@ export async function fetchOwnStaffFieldBookings(
         ewayBillNo: typeof b.ewayBillNo === 'string' ? b.ewayBillNo : undefined,
         officeContactPhone:
           typeof b.officeContactPhone === 'string' ? b.officeContactPhone : undefined,
+        parcelPhoto: clampPhotoDataUrl(b.parcelPhoto, 65000),
+        billPhoto: clampPhotoDataUrl(b.billPhoto, 65000),
+        bookingSignature: clampPhotoDataUrl(b.bookingSignature, 65000),
+        bookingSignerName:
+          typeof b.bookingSignerName === 'string' ? b.bookingSignerName : undefined,
+        bookingSignerPost:
+          typeof b.bookingSignerPost === 'string' ? b.bookingSignerPost : undefined,
         status: b.status === 'synced' ? 'synced' : 'open',
         bookingDate: String(b.bookingDate || ''),
         bookingTime: String(b.bookingTime || ''),

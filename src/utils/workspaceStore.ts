@@ -256,8 +256,16 @@ export interface TransportConsignment {
   bookingTime: string;
   deliveredAt?: string;
   podReceiver?: string;
+  podReceiverPost?: string;
   podPhone?: string;
   complaintNote?: string;
+  parcelPhoto?: string;
+  billPhoto?: string;
+  bookingSignature?: string;
+  bookingSignerName?: string;
+  bookingSignerPost?: string;
+  podSignature?: string;
+  podSignedPhoto?: string;
 }
 
 export interface TransportCenter {

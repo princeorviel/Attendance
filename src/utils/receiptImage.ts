@@ -69,11 +69,13 @@ export async function renderBookingReceiptToPng(input: ReceiptImageInput): Promi
   const hasEway = Boolean(c.ewayBillNo);
   const hasReceiverPhone = Boolean(c.consigneePhone);
   const hasTrackUrl = Boolean(input.trackUrl);
+  const hasClerkSignature = Boolean(c.bookingSignature);
   const height =
     760 +
     (hasEway ? 30 : 0) +
     (hasReceiverPhone ? 24 : 0) +
-    (hasTrackUrl ? 44 : 0);
+    (hasTrackUrl ? 44 : 0) +
+    (hasClerkSignature ? 118 : 0);
 
   const canvas = document.createElement('canvas');
   const dpr = 2;
@@ -340,6 +342,47 @@ export async function renderBookingReceiptToPng(input: ReceiptImageInput): Promi
     drawTruncatedText(ctx, `Track: ${input.trackUrl}`, padX, y, contentW);
   }
 
+  const signerLine = [
+    c.bookingSignerName || input.bookedByName || 'Booking Clerk',
+    c.bookingSignerPost ? `(${c.bookingSignerPost})` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (hasClerkSignature && c.bookingSignature) {
+    y += 22;
+    const sigBoxW = 240;
+    const sigBoxH = 84;
+    const sigBoxX = width - padX - sigBoxW;
+
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 13px system-ui, -apple-system, sans-serif';
+    drawTruncatedText(ctx, 'RECEIVING CLERK SIGNATURE', padX, y + 26, contentW - sigBoxW - 20);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif';
+    drawTruncatedText(ctx, signerLine, padX, y + 54, contentW - sigBoxW - 20);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.5;
+    drawRoundedRect(ctx, sigBoxX, y, sigBoxW, sigBoxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    try {
+      const sigImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Signature load failed'));
+        el.src = c.bookingSignature || '';
+      });
+      ctx.drawImage(sigImg, sigBoxX + 6, y + 4, sigBoxW - 12, sigBoxH - 8);
+    } catch {
+      // skip image draw if malformed
+    }
+    y += sigBoxH + 10;
+  }
+
   y += 30;
   ctx.fillStyle = '#64748b';
   ctx.font = '500 14px system-ui, -apple-system, sans-serif';
@@ -363,4 +406,60 @@ export async function renderBookingReceiptToPng(input: ReceiptImageInput): Promi
   const dataUrl = canvas.toDataURL('image/png');
 
   return { blob, dataUrl, file, filename };
+}
+
+export async function compressBookingPhoto(
+  file: File,
+  maxDim = 720,
+  maxChars = 54000
+): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file');
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected photo'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onerror = () => reject(new Error('Invalid image format'));
+    el.onload = () => resolve(el);
+    el.src = rawDataUrl;
+  });
+
+  let scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas unavailable');
+  }
+
+  const qualities = [0.68, 0.56, 0.44, 0.34];
+  let best = '';
+  for (let pass = 0; pass < 2; pass += 1) {
+    const w = Math.max(120, Math.round(img.width * scale));
+    const h = Math.max(120, Math.round(img.height * scale));
+    canvas.width = w;
+    canvas.height = h;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+
+    for (const q of qualities) {
+      best = canvas.toDataURL('image/jpeg', q);
+      if (best.length <= maxChars) {
+        return best;
+      }
+    }
+    scale *= 0.72;
+  }
+
+  if (best.length > 62000) {
+    throw new Error('Photo too large — please try a closer crop or smaller image');
+  }
+  return best;
 }

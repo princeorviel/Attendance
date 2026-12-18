@@ -296,3 +296,87 @@ export async function sendBytesToBluetoothPrinter(
     }
   }
 }
+
+export function buildTransportEscPosBytes(params: {
+  companyName: string;
+  city?: string;
+  helpline?: string;
+  docNo: string;
+  bookingDate: string;
+  bookingTime: string;
+  serviceKind: string;
+  partnerNetwork?: string;
+  fromCenter: string;
+  toCenter: string;
+  pincode?: string;
+  consignorName: string;
+  consigneeName: string;
+  consigneePhone?: string;
+  packages: number;
+  weightKg: number;
+  freightAmount: number;
+  paymentLabel: string;
+  ewayBillNo?: string;
+  bookedByName?: string;
+}): Uint8Array {
+  const cleanAscii = (v: string | undefined) =>
+    (v || '').replace(/[^\x20-\x7E]/g, '').trim();
+
+  const lines: string[] = [
+    cleanAscii(params.companyName).toUpperCase() || 'COURIER SERVICE',
+    params.city ? `HUB: ${cleanAscii(params.city)}` : '',
+    params.helpline ? `HELPLINE: ${cleanAscii(params.helpline)}` : '',
+    'CONSIGNOR BOOKING RECEIPT',
+    '--------------------------------',
+    padRow('AWB No:', cleanAscii(params.docNo)),
+    `Date: ${cleanAscii(params.bookingDate)} ${cleanAscii(params.bookingTime)}`,
+    `Service: ${cleanAscii(params.serviceKind)}${params.partnerNetwork ? ` (${cleanAscii(params.partnerNetwork)})` : ''}`,
+    '--------------------------------',
+    padRow('From:', cleanAscii(params.fromCenter)),
+    padRow(
+      'To:',
+      `${cleanAscii(params.toCenter)}${params.pincode ? ` ${cleanAscii(params.pincode)}` : ''}`
+    ),
+    padRow('Sender:', cleanAscii(params.consignorName)),
+    padRow('Receiver:', cleanAscii(params.consigneeName)),
+    params.consigneePhone
+      ? padRow('Rec Ph:', cleanAscii(params.consigneePhone))
+      : '',
+    '--------------------------------',
+    padRow('Load:', `${params.packages} Pkg / ${params.weightKg} kg`),
+    padRow(
+      'Freight:',
+      `Rs.${Math.round(Number(params.freightAmount) || 0)} (${cleanAscii(params.paymentLabel)})`
+    ),
+    params.ewayBillNo ? padRow('E-Way:', cleanAscii(params.ewayBillNo)) : '',
+    params.bookedByName ? padRow('Booked:', cleanAscii(params.bookedByName)) : '',
+    '================================',
+    'Keep AWB for live tracking & POD',
+    '',
+    '',
+    '',
+  ].filter((line, idx, arr) => line !== '' || idx >= arr.length - 3);
+
+  const encoder = new TextEncoder();
+  const initCmd = new Uint8Array([0x1b, 0x40]);
+  const bodyBytes = encoder.encode(`${lines.join('\n')}\n`);
+  const cutCmd = new Uint8Array([0x1d, 0x56, 0x42, 0x00]);
+
+  const result = new Uint8Array(
+    initCmd.length + bodyBytes.length + cutCmd.length
+  );
+  result.set(initCmd, 0);
+  result.set(bodyBytes, initCmd.length);
+  result.set(cutCmd, initCmd.length + bodyBytes.length);
+  return result;
+}
+
+export function buildRawBtUri(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const base64 = typeof btoa === 'function' ? btoa(binary) : '';
+  return `rawbt:base64,${base64}`;
+}
+

@@ -994,6 +994,21 @@
           "type": "string",
           "maxLength": 80
         },
+        "podReceiverPost": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Designation or post of the receiver who signed POD on delivery."
+        },
+        "podSignature": {
+          "type": "string",
+          "maxLength": 65000,
+          "description": "Compact receiver digital signature data URL captured at delivery."
+        },
+        "podSignedPhoto": {
+          "type": "string",
+          "maxLength": 65000,
+          "description": "Compact compressed signed POD paper copy data URL uploaded at delivery."
+        },
         "complaintNote": {
           "type": "string",
           "maxLength": 200
@@ -1417,6 +1432,31 @@
         "officeContactPhone": {
           "type": "string",
           "maxLength": 40
+        },
+        "parcelPhoto": {
+          "type": "string",
+          "maxLength": 65000,
+          "description": "Compressed JPEG data URL of the parcel or goods taken during field booking."
+        },
+        "billPhoto": {
+          "type": "string",
+          "maxLength": 65000,
+          "description": "Compressed JPEG data URL of the customer bill or invoice attached during field booking."
+        },
+        "bookingSignature": {
+          "type": "string",
+          "maxLength": 65000,
+          "description": "Compact digital signature data URL of the booking clerk or staff accepting the consignment."
+        },
+        "bookingSignerName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Name of the booking clerk or staff who signed on receiving the booking."
+        },
+        "bookingSignerPost": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Post or designation of the booking clerk or staff who signed on receiving the booking."
         },
         "status": {
           "type": "string",

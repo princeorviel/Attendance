@@ -370,7 +370,7 @@ service cloud.firestore {
 
     function isValidTransportTracking(data) {
       return data.keys().hasAll(['docNo', 'centerId', 'ownerUid', 'companyName', 'serviceKind', 'fromCenter', 'toCenter', 'status', 'currentLocation', 'bookingDate', 'bookingTime', 'trackingHistory', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['docNo', 'centerId', 'ownerUid', 'companyName', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'packages', 'weightKg', 'status', 'currentLocation', 'bookingDate', 'bookingTime', 'deliveredAt', 'podReceiver', 'complaintNote', 'queryContactLabel', 'queryContactPhone', 'trackingHistory', 'bookedByStaffId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['docNo', 'centerId', 'ownerUid', 'companyName', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'packages', 'weightKg', 'status', 'currentLocation', 'bookingDate', 'bookingTime', 'deliveredAt', 'podReceiver', 'podReceiverPost', 'podSignature', 'podSignedPhoto', 'complaintNote', 'queryContactLabel', 'queryContactPhone', 'trackingHistory', 'bookedByStaffId', 'createdAt', 'updatedAt']) &&
         isValidId(data.docNo) && data.docNo.size() >= 4 && data.docNo.size() <= 64 &&
         isValidId(data.centerId) && data.centerId.size() >= 3 &&
         isValidId(data.ownerUid) &&
@@ -388,6 +388,9 @@ service cloud.firestore {
         data.bookingTime is string && data.bookingTime.size() <= 20 &&
         (!('deliveredAt' in data) || (data.deliveredAt is string && data.deliveredAt.size() <= 40)) &&
         (!('podReceiver' in data) || (data.podReceiver is string && data.podReceiver.size() <= 80)) &&
+        (!('podReceiverPost' in data) || (data.podReceiverPost is string && data.podReceiverPost.size() <= 60)) &&
+        (!('podSignature' in data) || (data.podSignature is string && data.podSignature.size() <= 65000)) &&
+        (!('podSignedPhoto' in data) || (data.podSignedPhoto is string && data.podSignedPhoto.size() <= 65000)) &&
         (!('complaintNote' in data) || (data.complaintNote is string && data.complaintNote.size() <= 200)) &&
         (!('queryContactLabel' in data) || (data.queryContactLabel is string && data.queryContactLabel.size() <= 140)) &&
         (!('queryContactPhone' in data) || (data.queryContactPhone is string && data.queryContactPhone.size() <= 40)) &&
@@ -487,7 +490,7 @@ service cloud.firestore {
 
     function isValidTransportStaffBooking(data) {
       return data.keys().hasAll(['bookingId', 'centerId', 'ownerUid', 'staffId', 'staffUid', 'staffName', 'docNo', 'serviceKind', 'fromCenter', 'toCenter', 'consigneeName', 'packages', 'weightKg', 'freightAmount', 'paymentMode', 'paymentCollected', 'cashChannel', 'status', 'bookingDate', 'bookingTime', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['bookingId', 'centerId', 'ownerUid', 'staffId', 'staffUid', 'staffName', 'docNo', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'consignorName', 'consigneeName', 'consigneePhone', 'packages', 'weightKg', 'freightAmount', 'paymentMode', 'paymentCollected', 'cashChannel', 'ewayBillNo', 'officeContactPhone', 'status', 'bookingDate', 'bookingTime', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['bookingId', 'centerId', 'ownerUid', 'staffId', 'staffUid', 'staffName', 'docNo', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'consignorName', 'consigneeName', 'consigneePhone', 'packages', 'weightKg', 'freightAmount', 'paymentMode', 'paymentCollected', 'cashChannel', 'ewayBillNo', 'officeContactPhone', 'parcelPhoto', 'billPhoto', 'bookingSignature', 'bookingSignerName', 'bookingSignerPost', 'status', 'bookingDate', 'bookingTime', 'createdAt', 'updatedAt']) &&
         isValidId(data.bookingId) &&
         isValidId(data.centerId) && data.centerId.size() >= 3 &&
         isValidId(data.ownerUid) &&
@@ -511,6 +514,11 @@ service cloud.firestore {
         data.cashChannel in ['Cash', 'UPI', 'Bank'] &&
         (!('ewayBillNo' in data) || (data.ewayBillNo is string && data.ewayBillNo.size() <= 64)) &&
         (!('officeContactPhone' in data) || (data.officeContactPhone is string && data.officeContactPhone.size() <= 40)) &&
+        (!('parcelPhoto' in data) || (data.parcelPhoto is string && data.parcelPhoto.size() <= 65000)) &&
+        (!('billPhoto' in data) || (data.billPhoto is string && data.billPhoto.size() <= 65000)) &&
+        (!('bookingSignature' in data) || (data.bookingSignature is string && data.bookingSignature.size() <= 65000)) &&
+        (!('bookingSignerName' in data) || (data.bookingSignerName is string && data.bookingSignerName.size() <= 80)) &&
+        (!('bookingSignerPost' in data) || (data.bookingSignerPost is string && data.bookingSignerPost.size() <= 60)) &&
         data.status in ['open', 'synced'] &&
         data.bookingDate is string && data.bookingDate.size() <= 20 &&
         data.bookingTime is string && data.bookingTime.size() <= 20 &&
@@ -1006,7 +1014,7 @@ service cloud.firestore {
         incoming().ownerUid == existing().ownerUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'packages', 'weightKg', 'status', 'currentLocation', 'bookingDate', 'bookingTime', 'deliveredAt', 'podReceiver', 'complaintNote', 'queryContactLabel', 'queryContactPhone', 'trackingHistory', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'packages', 'weightKg', 'status', 'currentLocation', 'bookingDate', 'bookingTime', 'deliveredAt', 'podReceiver', 'podReceiverPost', 'podSignature', 'podSignedPhoto', 'complaintNote', 'queryContactLabel', 'queryContactPhone', 'trackingHistory', 'updatedAt']);
       allow delete: if isVerifiedUser() && isValidId(docNo) && existing().ownerUid == request.auth.uid;
     }
 

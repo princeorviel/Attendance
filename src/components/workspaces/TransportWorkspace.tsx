@@ -3,21 +3,24 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeftRight,
   Banknote,
+  Bluetooth,
   Building2,
   Calculator,
+  Camera,
   CheckCircle2,
   ChevronRight,
   Copy,
   Download,
+  FileText,
   KeyRound,
   Lock,
   LogOut,
   MapPin,
-  MessageCircle,
   MessageSquareWarning,
   Moon,
   Package,
   PackageCheck,
+  PenTool,
   Phone,
   Plus,
   Printer,
@@ -29,6 +32,7 @@ import {
   Trash2,
   Truck,
   Unlock,
+  Upload,
   User,
   Users,
   X,
@@ -37,6 +41,7 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import courierHorizonBanner from '../../assets/images/courier_horizon_banner_1797522504152.jpg';
 import { TransportStaffSection } from './TransportStaffSection';
 import { TransportGallaSection } from './TransportGallaSection';
+import { PodSignaturePad } from './PodSignaturePad';
 import { BusinessSetupProfile, ThemeMode } from '../../types';
 import {
   ConsignmentStatus,
@@ -76,7 +81,32 @@ import {
   FloatingProfileEditPopup,
   type UnifiedCloudProfileBridge,
 } from '../FloatingProfileEditPopup';
-import { renderBookingReceiptToPng } from '../../utils/receiptImage';
+import {
+  compressBookingPhoto,
+  renderBookingReceiptToPng,
+} from '../../utils/receiptImage';
+import {
+  BluetoothDeviceLike,
+  buildRawBtUri,
+  buildTransportEscPosBytes,
+  isRunningInIframe,
+  isWebBluetoothAvailable,
+  requestBluetoothPrinter,
+  sendBytesToBluetoothPrinter,
+} from '../../utils/printerSupport';
+
+const WhatsAppLogoIcon: React.FC<{ className?: string }> = ({
+  className = 'w-4 h-4',
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M12.03 2C6.51 2 2.02 6.48 2.02 12c0 1.77.46 3.5 1.34 5.02L2 22l5.11-1.34A9.96 9.96 0 0 0 12.03 22C17.55 22 22 17.52 22 12S17.55 2 12.03 2Zm5.82 14.12c-.24.69-1.42 1.32-1.97 1.4-.52.08-1.18.11-1.9-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5.01-4.38-5.16-4.58-.15-.2-1.23-1.64-1.23-3.12 0-1.49.78-2.22 1.05-2.52.27-.3.6-.38.8-.38h.58c.19 0 .44-.07.69.52.25.6.86 2.1.94 2.25.07.15.12.33.02.53-.1.2-.15.33-.3.5-.15.18-.32.4-.45.54-.15.15-.3.31-.13.61.18.3.78 1.29 1.67 2.08 1.15 1.02 2.12 1.34 2.42 1.49.3.15.48.13.65-.08.18-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.28.1 1.75.83 2.05.98.3.15.5.22.57.35.08.13.08.73-.16 1.42Z" />
+  </svg>
+);
 
 export type TransportPortalRole = 'public' | 'staff' | 'center_admin';
 
@@ -404,6 +434,9 @@ function consignmentToSanitizedPublicRecord(
     bookingTime: c.bookingTime,
     deliveredAt: c.deliveredAt,
     podReceiver: c.podReceiver,
+    ...(c.podReceiverPost ? { podReceiverPost: c.podReceiverPost } : {}),
+    ...(c.podSignature ? { podSignature: c.podSignature } : {}),
+    ...(c.podSignedPhoto ? { podSignedPhoto: c.podSignedPhoto } : {}),
     complaintNote: c.complaintNote,
     queryContactLabel: qc.label,
     queryContactPhone: qc.hasPhone ? qc.phone : undefined,
@@ -524,6 +557,10 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
   } | null>(null);
   const [receiptPaperSize, setReceiptPaperSize] = useState<'standard' | 'thermal'>('standard');
   const [sharingReceiptImage, setSharingReceiptImage] = useState(false);
+  const [receiptPrintPanelOpen, setReceiptPrintPanelOpen] = useState(false);
+  const [btPrintBusy, setBtPrintBusy] = useState(false);
+  const [receiptPrintHint, setReceiptPrintHint] = useState<string | null>(null);
+  const btReceiptPrinterRef = useRef<BluetoothDeviceLike | null>(null);
   const [syncingInbox, setSyncingInbox] = useState(false);
 
   // ---------------- CENTRE / STAFF LOGIN & LOCK MODAL ----------------
@@ -538,9 +575,14 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
   // ---------------- SHOW POD / UPDATE STATUS MODAL (TCI + TIRUPATI) ----------------
   const [podModalTarget, setPodModalTarget] = useState<TransportConsignment | null>(null);
   const [podReceiver, setPodReceiver] = useState('');
+  const [podReceiverPost, setPodReceiverPost] = useState('');
   const [podPhone, setPodPhone] = useState('');
   const [podRemark, setPodRemark] = useState('');
   const [podCashMode, setPodCashMode] = useState<'Cash' | 'UPI' | 'Bank'>('Cash');
+  const [podProofMode, setPodProofMode] = useState<'digital_sign' | 'signed_copy'>('digital_sign');
+  const [podSignatureDraft, setPodSignatureDraft] = useState('');
+  const [podSignedPhotoDraft, setPodSignedPhotoDraft] = useState('');
+  const [podPhotoBusy, setPodPhotoBusy] = useState(false);
 
   // ---------------- LIVE TRACKING CHECKPOINT UPDATE MODAL ----------------
   const [trackUpdateTarget, setTrackUpdateTarget] =
@@ -571,6 +613,15 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
   const [bEwayBill, setBEwayBill] = useState('');
   const [bAssignedStaffId, setBAssignedStaffId] = useState('');
   const [bOfficePhone, setBOfficePhone] = useState('');
+  const [bParcelPhoto, setBParcelPhoto] = useState('');
+  const [bBillPhoto, setBBillPhoto] = useState('');
+  const [bBookingSignature, setBBookingSignature] = useState('');
+  const [photoBusySlot, setPhotoBusySlot] = useState<'parcel' | 'bill' | null>(null);
+  const [photoPreviewModal, setPhotoPreviewModal] = useState<{
+    title: string;
+    docNo: string;
+    src: string;
+  } | null>(null);
 
   // ---------------- PICKUP REQUEST FORM ----------------
   const [pkSender, setPkSender] = useState('');
@@ -1302,6 +1353,96 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
     }
   };
 
+  const handlePickBookingPhoto = async (
+    slot: 'parcel' | 'bill',
+    file?: File | null
+  ) => {
+    if (!file) return;
+    setPhotoBusySlot(slot);
+    try {
+      const compressed = await compressBookingPhoto(file);
+      if (slot === 'parcel') {
+        setBParcelPhoto(compressed);
+        showToast('Goods / parcel photo attached');
+      } else {
+        setBBillPhoto(compressed);
+        showToast('Bill / invoice photo attached');
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Could not attach selected photo'
+      );
+    } finally {
+      setPhotoBusySlot(null);
+    }
+  };
+
+  const handlePickPodSignedPhoto = async (file?: File | null) => {
+    if (!file) return;
+    setPodPhotoBusy(true);
+    try {
+      const compressed = await compressBookingPhoto(file);
+      setPodSignedPhotoDraft(compressed);
+      showToast('Signed POD copy attached');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Could not attach signed POD copy'
+      );
+    } finally {
+      setPodPhotoBusy(false);
+    }
+  };
+
+  const handleShareAttachmentPhoto = async (item: {
+    title: string;
+    docNo: string;
+    src: string;
+  }) => {
+    try {
+      const res = await fetch(item.src);
+      const blob = await res.blob();
+      const safeDoc = item.docNo.replace(/[^a-zA-Z0-9_-]/g, '_') || 'awb';
+      const lower = item.title.toLowerCase();
+      const isBookingSign =
+        lower.includes('clerk') || lower.includes('receiving');
+      const isSign =
+        !isBookingSign && lower.includes('sign') && !lower.includes('copy');
+      const isPodCopy = lower.includes('pod') && !isSign;
+      const safeKind = isBookingSign
+        ? 'Booking-Sign'
+        : isSign
+          ? 'POD-Sign'
+          : isPodCopy
+            ? 'POD-Copy'
+            : lower.includes('bill')
+              ? 'Bill'
+              : 'Goods';
+      const isPng = item.src.startsWith('data:image/png');
+      const filename = `${safeKind}-${safeDoc}.${isPng ? 'png' : 'jpg'}`;
+      const file = new File([blob], filename, {
+        type: isPng ? 'image/png' : 'image/jpeg',
+      });
+      const nav = navigator as Navigator & {
+        canShare?: (data: ShareData) => boolean;
+      };
+      if (typeof nav.share === 'function' && nav.canShare?.({ files: [file] })) {
+        try {
+          await nav.share({
+            files: [file],
+            title: `${item.title} · AWB ${item.docNo}`,
+          });
+          return;
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') return;
+        }
+      }
+      triggerReceiptPngDownload(item.src, filename);
+      showToast(`${item.title} saved (${filename})`);
+    } catch {
+      showToast('Could not share photo');
+    }
+  };
+
   const handlePrintBookingReceipt = () => {
     try {
       document.body.classList.add('printing-salary-slip');
@@ -1319,6 +1460,79 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
     } catch {
       document.body.classList.remove('printing-salary-slip', 'print-receipt');
       showToast('Print dialog could not open on this device');
+    }
+  };
+
+  const getReceiptEscPosBytes = (target: {
+    consignment: TransportConsignment;
+    cashChannel?: 'Cash' | 'UPI' | 'Bank';
+    bookedByName?: string;
+  }) => {
+    const c = target.consignment;
+    const payLabel =
+      c.paymentMode === 'Paid' && target.cashChannel
+        ? `PAID (${target.cashChannel.toUpperCase()})`
+        : c.paymentMode.toUpperCase();
+    return buildTransportEscPosBytes({
+      companyName: displayCompanyName,
+      city: data.city,
+      helpline: c.officeContactPhone || displayHelpline || '',
+      docNo: c.docNo,
+      bookingDate: c.bookingDate,
+      bookingTime: c.bookingTime,
+      serviceKind: c.serviceKind,
+      partnerNetwork: c.partnerNetwork,
+      fromCenter: c.fromCenter,
+      toCenter: c.toCenter,
+      pincode: c.pincode,
+      consignorName: c.consignorName,
+      consigneeName: c.consigneeName,
+      consigneePhone: c.consigneePhone,
+      packages: c.packages,
+      weightKg: c.weightKg,
+      freightAmount: c.freightAmount,
+      paymentLabel: payLabel,
+      ewayBillNo: c.ewayBillNo,
+      bookedByName: c.bookingSignerName
+        ? `${c.bookingSignerName}${c.bookingSignerPost ? ` (${c.bookingSignerPost})` : ''}`
+        : target.bookedByName || 'Centre Desk',
+    });
+  };
+
+  const handleBluetoothReceiptPrint = async (target: {
+    consignment: TransportConsignment;
+    cashChannel?: 'Cash' | 'UPI' | 'Bank';
+    bookedByName?: string;
+  }) => {
+    setReceiptPrintHint(null);
+    if (isRunningInIframe() || !isWebBluetoothAvailable()) {
+      setReceiptPrintHint(
+        'Direct Bluetooth print live Chrome/installed app me chalta hai (preview frame me blocked rehta hai). Niche RawBT App ya System Print use karein.'
+      );
+      return;
+    }
+    setBtPrintBusy(true);
+    try {
+      let device = btReceiptPrinterRef.current;
+      if (!device) {
+        const picked = await requestBluetoothPrinter();
+        device = picked.device;
+        btReceiptPrinterRef.current = device;
+      }
+      const bytes = getReceiptEscPosBytes(target);
+      await sendBytesToBluetoothPrinter(device, bytes);
+      showToast(`✓ Thermal receipt printed (${device.name || 'Bluetooth Printer'})`);
+    } catch (err) {
+      const e = err as Error;
+      if (e?.name !== 'NotFoundError' && e?.name !== 'AbortError') {
+        btReceiptPrinterRef.current = null;
+        setReceiptPrintHint(
+          e?.message ||
+            'Bluetooth printer connect nahi ho paya — RawBT Thermal App ya System Print try karein.'
+        );
+      }
+    } finally {
+      setBtPrintBusy(false);
     }
   };
 
@@ -1438,6 +1652,11 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
               assignedStaffId: sb.staffId,
               currentLocation: sb.fromCenter,
               officeContactPhone: sb.officeContactPhone || prev.tollFreeOrPhone || undefined,
+              ...(sb.parcelPhoto ? { parcelPhoto: sb.parcelPhoto } : {}),
+              ...(sb.billPhoto ? { billPhoto: sb.billPhoto } : {}),
+              ...(sb.bookingSignature ? { bookingSignature: sb.bookingSignature } : {}),
+              ...(sb.bookingSignerName ? { bookingSignerName: sb.bookingSignerName } : {}),
+              ...(sb.bookingSignerPost ? { bookingSignerPost: sb.bookingSignerPost } : {}),
               trackingHistory: [
                 {
                   id: `cp_${sb.bookingId}`,
@@ -1514,6 +1733,9 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
     }
     if (prefillFreight) setBFreight(prefillFreight);
     if (prefillWeight) setBWeight(prefillWeight);
+    setBParcelPhoto('');
+    setBBillPhoto('');
+    setBBookingSignature('');
     setSection('booking');
   };
 
@@ -1561,6 +1783,15 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
         : `${bKind} booked at ${originCenter} for ${destCenter}`,
     };
 
+    const resolvedClerkName =
+      assignedAgent?.name ||
+      activeStaffUser?.name ||
+      (isStaffBooking ? 'Field Staff' : data.ownerName?.trim() || 'Centre Owner');
+    const resolvedClerkPost =
+      assignedAgent?.post ||
+      activeStaffUser?.post ||
+      (isStaffBooking ? 'Field Staff' : 'Hub Manager');
+
     const newEntry: TransportConsignment = {
       id: `cns_${Date.now()}`,
       docNo: doc,
@@ -1581,6 +1812,11 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
       assignedStaffId: staffIdToAssign || undefined,
       currentLocation: originCenter,
       officeContactPhone: resolvedPhone || undefined,
+      ...(bParcelPhoto ? { parcelPhoto: bParcelPhoto } : {}),
+      ...(bBillPhoto ? { billPhoto: bBillPhoto } : {}),
+      ...(bBookingSignature ? { bookingSignature: bBookingSignature } : {}),
+      bookingSignerName: resolvedClerkName,
+      bookingSignerPost: resolvedClerkPost,
       trackingHistory: [initialCheckpoint],
       status: 'booked',
       bookingDate: dateNow,
@@ -1596,6 +1832,9 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
         setBConsigneePhone('');
         setBEwayBill('');
         setBOfficePhone('');
+        setBParcelPhoto('');
+        setBBillPhoto('');
+        setBBookingSignature('');
         setBDocNo(generateDocNumber(bKind, data.consignments.length + 1, true));
         setLastStaffBookedReceipt(newEntry);
       };
@@ -1630,7 +1869,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
         setBookingReceiptTarget({
           consignment: newEntry,
           cashChannel: bPayMode === 'Paid' ? bCashChannel : undefined,
-          bookedByName: assignedAgent?.name || 'Field Staff',
+          bookedByName: resolvedClerkName,
         });
         showToast(`Field booking ${doc} synced & receipt ready!`);
         return;
@@ -1674,7 +1913,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
       setBookingReceiptTarget({
         consignment: newEntry,
         cashChannel: bPayMode === 'Paid' ? bCashChannel : undefined,
-        bookedByName: assignedAgent?.name || 'Staff',
+        bookedByName: resolvedClerkName,
       });
       showToast(`AWB ${doc} booked & receipt ready!`);
       return;
@@ -1720,12 +1959,15 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
     setBEwayBill('');
     setBAssignedStaffId('');
     setBOfficePhone('');
+    setBParcelPhoto('');
+    setBBillPhoto('');
+    setBBookingSignature('');
     setBDocNo(generateDocNumber(bKind, data.consignments.length + 1));
     setSection('tracking');
     setBookingReceiptTarget({
       consignment: newEntry,
       cashChannel: bPayMode === 'Paid' ? bCashChannel : undefined,
-      bookedByName: assignedAgent?.name || data.ownerName || 'Counter Desk',
+      bookedByName: resolvedClerkName,
     });
     showToast(`AWB / Doc No. ${doc} booked`);
   };
@@ -1993,9 +2235,15 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
   const openPodModal = (item: TransportConsignment) => {
     setPodModalTarget(item);
     setPodReceiver(item.podReceiver || item.consigneeName || '');
+    setPodReceiverPost(item.podReceiverPost || '');
     setPodPhone(item.podPhone || item.consigneePhone || '');
     setPodRemark(item.complaintNote || '');
     setPodCashMode('Cash');
+    setPodSignatureDraft(item.podSignature || '');
+    setPodSignedPhotoDraft(item.podSignedPhoto || '');
+    setPodProofMode(
+      item.podSignedPhoto && !item.podSignature ? 'signed_copy' : 'digital_sign'
+    );
   };
 
   const handleSavePodDelivered = () => {
@@ -2015,13 +2263,15 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
       podModalTarget.officeContactPhone ||
       data.tollFreeOrPhone ||
       undefined;
+    const signerName = podReceiver.trim() || podModalTarget.consigneeName;
+    const signerPost = podReceiverPost.trim();
     const cp: TransportTrackingCheckpoint = {
       id: `cp_${Date.now()}`,
       statusLabel: 'Delivered (POD)',
       location: podModalTarget.toCenter,
       timestamp: stamped,
       contactPhone: contact,
-      note: `Received by ${podReceiver.trim() || podModalTarget.consigneeName}`,
+      note: `Received by ${signerName}${signerPost ? ` (${signerPost})` : ''}`,
     };
 
     const shouldCollectToPay =
@@ -2050,8 +2300,11 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
       currentLocation: podModalTarget.toCenter,
       deliveredAt: stamped,
       paymentCollected: shouldCollectToPay ? true : podModalTarget.paymentCollected,
-      podReceiver: podReceiver.trim() || podModalTarget.consigneeName,
+      podReceiver: signerName,
+      podReceiverPost: signerPost || undefined,
       podPhone: podPhone.trim() || podModalTarget.consigneePhone,
+      podSignature: podSignatureDraft || undefined,
+      podSignedPhoto: podSignedPhotoDraft || undefined,
       complaintNote: undefined,
       trackingHistory: [cp, ...getEffectiveCheckpoints(podModalTarget, data)],
     };
@@ -2246,6 +2499,42 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
     if (!loggedInStaffId) return null;
     return data.staff.find((s) => s.id === loggedInStaffId) || null;
   }, [loggedInStaffId, data.staff]);
+
+  const resolvedBookingSigner = useMemo(() => {
+    if (portalRole === 'staff' && activeStaffUser) {
+      return {
+        name: activeStaffUser.name,
+        post: activeStaffUser.post || 'Field Staff',
+        phone: activeStaffUser.phone || '',
+        fromStaffManagement: true,
+      };
+    }
+    const selectedStaff = bAssignedStaffId
+      ? data.staff.find((s) => s.id === bAssignedStaffId)
+      : undefined;
+    if (selectedStaff) {
+      return {
+        name: selectedStaff.name,
+        post: selectedStaff.post || 'Booking Clerk',
+        phone: selectedStaff.phone || '',
+        fromStaffManagement: true,
+      };
+    }
+    return {
+      name: data.ownerName?.trim() || 'Centre Owner',
+      post: 'Hub Manager',
+      phone: displayHelpline || data.tollFreeOrPhone || '',
+      fromStaffManagement: false,
+    };
+  }, [
+    portalRole,
+    activeStaffUser,
+    bAssignedStaffId,
+    data.staff,
+    data.ownerName,
+    displayHelpline,
+    data.tollFreeOrPhone,
+  ]);
 
   const handleStaffLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -3022,7 +3311,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                             <div className="flex-1 text-xs sm:text-sm space-y-1.5">
                               <div className={`font-bold ${STATUS_DETAILS[rec.status].textTone}`}>
                                 {rec.status === 'delivered'
-                                  ? `Delivered On Dated ${rec.deliveredAt || rec.bookingDate} By ${rec.toCenter.toUpperCase()}${rec.podReceiver ? ` (${rec.podReceiver})` : ''}`
+                                  ? `Delivered On Dated ${rec.deliveredAt || rec.bookingDate} By ${rec.toCenter.toUpperCase()}${rec.podReceiver ? ` (${rec.podReceiver}${rec.podReceiverPost ? ` · ${rec.podReceiverPost}` : ''})` : ''}`
                                   : `${STATUS_DETAILS[rec.status].label} · Currently at ${rec.currentLocation}`}
                               </div>
                               {rec.complaintNote && (
@@ -3329,6 +3618,170 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                             {resolveCurrentLocation(activeConsignment)}
                           </span>
                         </div>
+                        {(activeConsignment.parcelPhoto || activeConsignment.billPhoto) && (
+                          <div className="grid grid-cols-[130px_1fr] sm:grid-cols-[170px_1fr] px-4 py-2.5 items-center">
+                            <span className="font-bold text-slate-700 dark:text-slate-300">
+                              Booking Pics :
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              {activeConsignment.parcelPhoto && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoPreviewModal({
+                                      title: 'Goods / Parcel Photo',
+                                      docNo: activeConsignment.docNo,
+                                      src: activeConsignment.parcelPhoto || '',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-2 pr-2.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-[#e6680c] transition-colors overflow-hidden"
+                                >
+                                  <img
+                                    src={activeConsignment.parcelPhoto}
+                                    alt="Goods parcel"
+                                    className="w-10 h-10 object-cover shrink-0"
+                                  />
+                                  <span className="text-[11px] font-bold">
+                                    Goods Pic
+                                  </span>
+                                </button>
+                              )}
+                              {activeConsignment.billPhoto && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoPreviewModal({
+                                      title: 'Bill / Invoice Photo',
+                                      docNo: activeConsignment.docNo,
+                                      src: activeConsignment.billPhoto || '',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-2 pr-2.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-[#e6680c] transition-colors overflow-hidden"
+                                >
+                                  <img
+                                    src={activeConsignment.billPhoto}
+                                    alt="Customer bill"
+                                    className="w-10 h-10 object-cover shrink-0"
+                                  />
+                                  <span className="text-[11px] font-bold">
+                                    Bill Pic
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {(activeConsignment.bookingSignature ||
+                          activeConsignment.bookingSignerName) && (
+                          <div className="grid grid-cols-[130px_1fr] sm:grid-cols-[170px_1fr] px-4 py-2.5 items-center bg-orange-50/40 dark:bg-orange-950/15">
+                            <span className="font-bold text-slate-700 dark:text-slate-300">
+                              Receiving Sign :
+                            </span>
+                            <div className="flex flex-wrap items-center gap-3">
+                              {activeConsignment.bookingSignature && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoPreviewModal({
+                                      title: 'Booking Clerk Receiving Signature',
+                                      docNo: activeConsignment.docNo,
+                                      src: activeConsignment.bookingSignature || '',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-2 pr-2.5 rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 hover:border-[#e6680c] transition-colors overflow-hidden"
+                                >
+                                  <img
+                                    src={activeConsignment.bookingSignature}
+                                    alt="Booking clerk receiving signature"
+                                    className="w-16 h-10 object-contain bg-white shrink-0 p-0.5"
+                                  />
+                                  <span className="text-[11px] font-bold text-[#c2410c] dark:text-amber-300">
+                                    Clerk Sign
+                                  </span>
+                                </button>
+                              )}
+                              <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                                Accepted By:{' '}
+                                <strong>
+                                  {activeConsignment.bookingSignerName || 'Booking Clerk'}
+                                </strong>
+                                {activeConsignment.bookingSignerPost
+                                  ? ` (${activeConsignment.bookingSignerPost})`
+                                  : ''}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                        {(activeConsignment.podSignature ||
+                          activeConsignment.podSignedPhoto ||
+                          activeConsignment.podReceiverPost) && (
+                          <div className="grid grid-cols-[130px_1fr] sm:grid-cols-[170px_1fr] px-4 py-2.5 items-center bg-emerald-50/50 dark:bg-emerald-950/20">
+                            <span className="font-bold text-slate-700 dark:text-slate-300">
+                              POD Sign / Copy :
+                            </span>
+                            <div className="space-y-2">
+                              {(activeConsignment.podReceiver ||
+                                activeConsignment.podReceiverPost) && (
+                                <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                                  Signed By:{' '}
+                                  <strong>
+                                    {activeConsignment.podReceiver ||
+                                      activeConsignment.consigneeName}
+                                  </strong>
+                                  {activeConsignment.podReceiverPost
+                                    ? ` · Post: ${activeConsignment.podReceiverPost}`
+                                    : ''}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-2.5">
+                              {activeConsignment.podSignature && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoPreviewModal({
+                                      title: 'Receiver Digital Signature',
+                                      docNo: activeConsignment.docNo,
+                                      src: activeConsignment.podSignature || '',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-2 pr-2.5 rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-950 hover:border-emerald-600 transition-colors overflow-hidden"
+                                >
+                                  <img
+                                    src={activeConsignment.podSignature}
+                                    alt="Receiver digital signature"
+                                    className="w-16 h-10 object-contain bg-white shrink-0 p-0.5"
+                                  />
+                                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                    Digital Sign
+                                  </span>
+                                </button>
+                              )}
+                              {activeConsignment.podSignedPhoto && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoPreviewModal({
+                                      title: 'Signed POD Copy',
+                                      docNo: activeConsignment.docNo,
+                                      src: activeConsignment.podSignedPhoto || '',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-2 pr-2.5 rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-950 hover:border-emerald-600 transition-colors overflow-hidden"
+                                >
+                                  <img
+                                    src={activeConsignment.podSignedPhoto}
+                                    alt="Signed POD copy"
+                                    className="w-10 h-10 object-cover shrink-0"
+                                  />
+                                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                    Signed Copy
+                                  </span>
+                                </button>
+                              )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -3444,7 +3897,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                                 }`}
                               >
                                 {activeConsignment.status === 'delivered'
-                                  ? `Delivered On Dated ${activeConsignment.deliveredAt || activeConsignment.bookingDate} By ${activeConsignment.toCenter.toUpperCase()} (${activeConsignment.podReceiver || activeConsignment.consigneeName})`
+                                  ? `Delivered On Dated ${activeConsignment.deliveredAt || activeConsignment.bookingDate} By ${activeConsignment.toCenter.toUpperCase()} (${activeConsignment.podReceiver || activeConsignment.consigneeName}${activeConsignment.podReceiverPost ? ` · ${activeConsignment.podReceiverPost}` : ''})`
                                   : `${STATUS_DETAILS[activeConsignment.status].label} · Currently at ${resolveCurrentLocation(activeConsignment)}`}
                               </div>
                               {assignedAgent && (
@@ -3660,7 +4113,10 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                           lastStaffBookedReceipt.paymentMode === 'Paid'
                             ? bCashChannel
                             : undefined,
-                        bookedByName: activeStaffUser?.name || 'Field Staff',
+                        bookedByName:
+                          lastStaffBookedReceipt.bookingSignerName ||
+                          activeStaffUser?.name ||
+                          'Field Staff',
                       })
                     }
                     className="px-3.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-extrabold inline-flex items-center gap-1.5"
@@ -3678,7 +4134,10 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                           lastStaffBookedReceipt.paymentMode === 'Paid'
                             ? bCashChannel
                             : undefined,
-                        bookedByName: activeStaffUser?.name || 'Field Staff',
+                        bookedByName:
+                          lastStaffBookedReceipt.bookingSignerName ||
+                          activeStaffUser?.name ||
+                          'Field Staff',
                       })
                     }
                     className="px-3.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
@@ -4045,7 +4504,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
               ) : (
                 <label className="block space-y-1 text-xs">
                   <span className="font-bold text-slate-700 dark:text-slate-300">
-                    Assign Delivery Agent / Driver (Optional)
+                    Booking / Delivery Staff (Staff Management)
                   </span>
                   <select
                     value={bAssignedStaffId}
@@ -4056,7 +4515,9 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                         : 'bg-white border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="">Hub / Unassigned</option>
+                    <option value="">
+                      Centre Owner / Desk ({data.ownerName?.trim() || 'Hub Manager'})
+                    </option>
                     {data.staff.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.post}{s.phone ? ` · ${s.phone}` : ''})
@@ -4082,6 +4543,289 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                   }`}
                 />
               </label>
+            </div>
+
+            {/* Optional Goods / Parcel & Bill Photo Attachments */}
+            <div
+              className={`p-3.5 rounded-lg border space-y-2.5 ${
+                isDark
+                  ? 'bg-slate-950/60 border-slate-800'
+                  : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+                  Goods &amp; Bill Photos (Optional)
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Camera ya gallery se parcel / bill pic jodein
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Goods / Parcel Photo */}
+                <div
+                  className={`rounded-lg border p-2.5 ${
+                    isDark
+                      ? 'bg-slate-900 border-slate-700'
+                      : 'bg-white border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-xs font-bold inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                      <Camera className="w-3.5 h-3.5 text-[#e6680c]" />
+                      <span>Maal / Parcel Pic</span>
+                    </span>
+                    {bParcelPhoto && (
+                      <button
+                        type="button"
+                        onClick={() => setBParcelPhoto('')}
+                        className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+                  {bParcelPhoto ? (
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotoPreviewModal({
+                            title: 'Goods / Parcel Photo',
+                            docNo: bDocNo || 'New Booking',
+                            src: bParcelPhoto,
+                          })
+                        }
+                        className="shrink-0 rounded overflow-hidden border border-slate-300 dark:border-slate-700"
+                      >
+                        <img
+                          src={bParcelPhoto}
+                          alt="Goods preview"
+                          className="w-16 h-16 object-cover"
+                        />
+                      </button>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                          Parcel photo attached
+                        </div>
+                        <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800">
+                          <Camera className="w-3 h-3" />
+                          <span>Change Pic</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              void handlePickBookingPhoto('parcel', f);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    <label
+                      className={`flex items-center justify-center gap-2 py-3 px-3 rounded border border-dashed text-xs font-bold cursor-pointer transition-colors ${
+                        isDark
+                          ? 'border-slate-700 text-slate-300 hover:border-[#e6680c] hover:bg-slate-950'
+                          : 'border-slate-300 text-slate-700 hover:border-[#e6680c] hover:bg-orange-50/40'
+                      }`}
+                    >
+                      <Camera className="w-4 h-4 text-[#e6680c] shrink-0" />
+                      <span>
+                        {photoBusySlot === 'parcel'
+                          ? 'Compressing photo...'
+                          : 'Add Goods / Parcel Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={photoBusySlot !== null}
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          void handlePickBookingPhoto('parcel', f);
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {/* Bill / Invoice Photo */}
+                <div
+                  className={`rounded-lg border p-2.5 ${
+                    isDark
+                      ? 'bg-slate-900 border-slate-700'
+                      : 'bg-white border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-xs font-bold inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                      <FileText className="w-3.5 h-3.5 text-[#e6680c]" />
+                      <span>Bill / Invoice Pic</span>
+                    </span>
+                    {bBillPhoto && (
+                      <button
+                        type="button"
+                        onClick={() => setBBillPhoto('')}
+                        className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+                  {bBillPhoto ? (
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotoPreviewModal({
+                            title: 'Bill / Invoice Photo',
+                            docNo: bDocNo || 'New Booking',
+                            src: bBillPhoto,
+                          })
+                        }
+                        className="shrink-0 rounded overflow-hidden border border-slate-300 dark:border-slate-700"
+                      >
+                        <img
+                          src={bBillPhoto}
+                          alt="Bill preview"
+                          className="w-16 h-16 object-cover"
+                        />
+                      </button>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                          Bill photo attached
+                        </div>
+                        <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-bold cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800">
+                          <FileText className="w-3 h-3" />
+                          <span>Change Bill</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              void handlePickBookingPhoto('bill', f);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    <label
+                      className={`flex items-center justify-center gap-2 py-3 px-3 rounded border border-dashed text-xs font-bold cursor-pointer transition-colors ${
+                        isDark
+                          ? 'border-slate-700 text-slate-300 hover:border-[#e6680c] hover:bg-slate-950'
+                          : 'border-slate-300 text-slate-700 hover:border-[#e6680c] hover:bg-orange-50/40'
+                      }`}
+                    >
+                      <FileText className="w-4 h-4 text-[#e6680c] shrink-0" />
+                      <span>
+                        {photoBusySlot === 'bill'
+                          ? 'Compressing photo...'
+                          : 'Add Bill / Invoice Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={photoBusySlot !== null}
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = '';
+                          void handlePickBookingPhoto('bill', f);
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Booking Clerk / Staff Receiving Signature (Name & Post auto-filled from Staff Management) */}
+            <div
+              className={`p-3.5 rounded-lg border space-y-2.5 ${
+                isDark
+                  ? 'bg-slate-950/60 border-slate-800'
+                  : 'bg-orange-50/40 border-orange-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
+                  <PenTool className="w-3.5 h-3.5 text-[#e6680c]" />
+                  <span>Booking Clerk Receiving Signature</span>
+                </span>
+                {bBookingSignature && (
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                    Signed ✓
+                  </span>
+                )}
+              </div>
+
+              <div
+                className={`px-3 py-2 rounded-md border flex flex-wrap items-center justify-between gap-2 ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-800 text-slate-100'
+                    : 'bg-white border-orange-200/80 text-slate-900'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <User className="w-4 h-4 text-[#e6680c] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold truncate">
+                      {resolvedBookingSigner.name}
+                      <span className="font-semibold text-slate-500 dark:text-slate-400">
+                        {' '}· {resolvedBookingSigner.post}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {resolvedBookingSigner.fromStaffManagement
+                        ? 'Staff Management se auto-filled'
+                        : 'Centre Profile se auto-filled'}
+                      {resolvedBookingSigner.phone
+                        ? ` · ${resolvedBookingSigner.phone}`
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {portalRole !== 'staff' && data.staff.length > 0 && (
+                  <select
+                    aria-label="Select Signing Staff"
+                    value={bAssignedStaffId}
+                    onChange={(e) => setBAssignedStaffId(e.target.value)}
+                    className={`px-2 py-1 rounded border text-[11px] font-semibold max-w-[190px] ${
+                      isDark
+                        ? 'bg-slate-950 border-slate-700 text-slate-100'
+                        : 'bg-slate-50 border-slate-300 text-slate-800'
+                    }`}
+                  >
+                    <option value="">
+                      Owner ({data.ownerName?.trim() || 'Hub Manager'})
+                    </option>
+                    {data.staff.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.post})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <PodSignaturePad
+                value={bBookingSignature}
+                onChange={setBBookingSignature}
+                isDark={isDark}
+                hint="Name aur Post auto-filled hain — bas yahan receiving sign karein"
+                savedLabel="Booking Clerk Receiving Sign Saved"
+              />
             </div>
 
             <div className="pt-2 flex items-center justify-end gap-2">
@@ -4130,6 +4874,11 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                     assignedStaffId: b.staffId,
                     currentLocation: b.fromCenter,
                     officeContactPhone: b.officeContactPhone,
+                    ...(b.parcelPhoto ? { parcelPhoto: b.parcelPhoto } : {}),
+                    ...(b.billPhoto ? { billPhoto: b.billPhoto } : {}),
+                    ...(b.bookingSignature ? { bookingSignature: b.bookingSignature } : {}),
+                    ...(b.bookingSignerName ? { bookingSignerName: b.bookingSignerName } : {}),
+                    ...(b.bookingSignerPost ? { bookingSignerPost: b.bookingSignerPost } : {}),
                     trackingHistory: [
                       {
                         id: `cp_${b.bookingId}`,
@@ -4155,7 +4904,11 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                     syncStatus: b.status,
                     consignment: reconstructed,
                     cashChannel: b.paymentMode === 'Paid' ? b.cashChannel : undefined,
-                    bookedByName: b.staffName || activeStaffUser?.name || 'Field Staff',
+                    bookedByName:
+                      b.bookingSignerName ||
+                      b.staffName ||
+                      activeStaffUser?.name ||
+                      'Field Staff',
                   };
                 })
               : data.consignments
@@ -4207,7 +4960,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                         key={b.id}
                         className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                       >
-                        <div className="space-y-0.5">
+                        <div className="space-y-1">
                           <div className="flex items-center gap-2 font-bold">
                             <span className="font-mono text-[#e6680c] dark:text-amber-400">
                               {b.docNo}
@@ -4229,6 +4982,42 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                           <div className="text-[11px] text-slate-500 dark:text-slate-400">
                             Receiver: {b.consigneeName} · {formatInr(b.freightAmount)} ({b.paymentMode}) · {b.bookingDate} {b.bookingTime}
                           </div>
+                          {(b.consignment.parcelPhoto || b.consignment.billPhoto) && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {b.consignment.parcelPhoto && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoPreviewModal({
+                                      title: 'Goods / Parcel Photo',
+                                      docNo: b.docNo,
+                                      src: b.consignment.parcelPhoto || '',
+                                    })
+                                  }
+                                  className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-[10px] font-bold inline-flex items-center gap-1 hover:border-[#e6680c]"
+                                >
+                                  <Camera className="w-3 h-3 text-[#e6680c]" />
+                                  <span>Goods Pic</span>
+                                </button>
+                              )}
+                              {b.consignment.billPhoto && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPhotoPreviewModal({
+                                      title: 'Bill / Invoice Photo',
+                                      docNo: b.docNo,
+                                      src: b.consignment.billPhoto || '',
+                                    })
+                                  }
+                                  className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-[10px] font-bold inline-flex items-center gap-1 hover:border-[#e6680c]"
+                                >
+                                  <FileText className="w-3 h-3 text-[#e6680c]" />
+                                  <span>Bill Pic</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
@@ -5548,13 +6337,13 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
           aria-label="Proof of Delivery Summary"
         >
           <div
-            className={`w-full max-w-md rounded-lg border shadow-2xl overflow-hidden ${
+            className={`w-full max-w-md max-h-[90vh] flex flex-col rounded-lg border shadow-2xl overflow-hidden ${
               isDark
                 ? 'bg-slate-900 border-slate-700 text-slate-100'
                 : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
-            <div className="bg-[#eab286] dark:bg-amber-900/80 text-slate-950 dark:text-amber-50 px-4 py-3 flex items-center justify-between">
+            <div className="bg-[#eab286] dark:bg-amber-900/80 text-slate-950 dark:text-amber-50 px-4 py-3 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <PackageCheck className="w-4 h-4" />
                 <span className="text-sm font-extrabold font-mono">
@@ -5570,7 +6359,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-3 text-xs">
+            <div className="p-5 space-y-3 text-xs overflow-y-auto">
               <div className="p-3 rounded border border-slate-200 dark:border-slate-800 space-y-1.5">
                 <div>
                   Route:{' '}
@@ -5583,9 +6372,15 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                   {publicPodTarget.deliveredAt ? ` · ${publicPodTarget.deliveredAt}` : ''}
                 </div>
                 <div>
-                  Received By (POD):{' '}
+                  Signed / Received By:{' '}
                   <strong>{publicPodTarget.podReceiver || 'Verified Recipient'}</strong>
                 </div>
+                {publicPodTarget.podReceiverPost && (
+                  <div>
+                    Post / Designation:{' '}
+                    <strong>{publicPodTarget.podReceiverPost}</strong>
+                  </div>
+                )}
                 <div>
                   Courier Query Contact:{' '}
                   <span className="font-mono font-bold text-sky-700 dark:text-sky-400">
@@ -5593,6 +6388,89 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                   </span>
                 </div>
               </div>
+
+              {(publicPodTarget.podSignature || publicPodTarget.podSignedPhoto) && (
+                <div className="p-3 rounded border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-2.5">
+                  <div className="text-[11px] font-extrabold text-emerald-800 dark:text-emerald-300 uppercase tracking-wide">
+                    Verified Receiver Signature / POD Copy
+                  </div>
+                  {publicPodTarget.podSignature && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold">
+                        <span>Digital Signature</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPhotoPreviewModal({
+                              title: 'Receiver Digital Signature',
+                              docNo: publicPodTarget.docNo,
+                              src: publicPodTarget.podSignature || '',
+                            })
+                          }
+                          className="font-bold text-[#e6680c] hover:underline"
+                        >
+                          Zoom / Download
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotoPreviewModal({
+                            title: 'Receiver Digital Signature',
+                            docNo: publicPodTarget.docNo,
+                            src: publicPodTarget.podSignature || '',
+                          })
+                        }
+                        className="w-full bg-white rounded border border-slate-200 p-2 flex items-center justify-center hover:border-emerald-500 transition-colors"
+                      >
+                        <img
+                          src={publicPodTarget.podSignature}
+                          alt="Receiver digital signature"
+                          className="max-h-28 w-auto object-contain"
+                        />
+                      </button>
+                    </div>
+                  )}
+                  {publicPodTarget.podSignedPhoto && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold">
+                        <span>Signed POD Copy</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPhotoPreviewModal({
+                              title: 'Signed POD Copy',
+                              docNo: publicPodTarget.docNo,
+                              src: publicPodTarget.podSignedPhoto || '',
+                            })
+                          }
+                          className="font-bold text-[#e6680c] hover:underline"
+                        >
+                          Zoom / Download
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotoPreviewModal({
+                            title: 'Signed POD Copy',
+                            docNo: publicPodTarget.docNo,
+                            src: publicPodTarget.podSignedPhoto || '',
+                          })
+                        }
+                        className="w-full bg-white dark:bg-slate-950 rounded border border-slate-200 dark:border-slate-700 overflow-hidden hover:border-emerald-500 transition-colors"
+                      >
+                        <img
+                          src={publicPodTarget.podSignedPhoto}
+                          alt="Signed POD copy"
+                          className="w-full max-h-44 object-contain"
+                        />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -5616,13 +6494,13 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
           aria-label="Proof of Delivery"
         >
           <div
-            className={`w-full max-w-md rounded-lg border shadow-2xl overflow-hidden ${
+            className={`w-full max-w-md max-h-[92vh] flex flex-col rounded-lg border shadow-2xl overflow-hidden ${
               isDark
                 ? 'bg-slate-900 border-slate-700 text-slate-100'
                 : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
-            <div className="bg-[#eab286] dark:bg-amber-900/80 text-slate-950 dark:text-amber-50 px-4 py-3 flex items-center justify-between">
+            <div className="bg-[#eab286] dark:bg-amber-900/80 text-slate-950 dark:text-amber-50 px-4 py-3 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <PackageCheck className="w-4 h-4" />
                 <span className="text-sm font-extrabold font-mono">
@@ -5639,7 +6517,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
               </button>
             </div>
 
-            <div className="p-5 space-y-3.5 text-xs">
+            <div className="p-5 space-y-3.5 text-xs overflow-y-auto">
               <div className="p-3 rounded border border-slate-200 dark:border-slate-800 space-y-1">
                 <div>
                   Route:{' '}
@@ -5654,20 +6532,66 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                 </div>
               </div>
 
-              <label className="block space-y-1">
-                <span className="font-bold">Signed / Received By (POD Name)</span>
-                <input
-                  type="text"
-                  value={podReceiver}
-                  onChange={(e) => setPodReceiver(e.target.value)}
-                  placeholder="Receiver Name"
-                  className={`w-full px-3 py-2 rounded border text-sm ${
-                    isDark
-                      ? 'bg-slate-950 border-slate-700 text-slate-100'
-                      : 'bg-white border-slate-300 text-slate-900'
-                  }`}
-                />
-              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="font-bold">Signer / Receiver Name</span>
+                  <input
+                    type="text"
+                    value={podReceiver}
+                    onChange={(e) => setPodReceiver(e.target.value)}
+                    placeholder="Sign karne wale ka naam"
+                    className={`w-full px-3 py-2 rounded border text-sm ${
+                      isDark
+                        ? 'bg-slate-950 border-slate-700 text-slate-100'
+                        : 'bg-white border-slate-300 text-slate-900'
+                    }`}
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="font-bold">Post / Designation</span>
+                  <input
+                    type="text"
+                    value={podReceiverPost}
+                    onChange={(e) => setPodReceiverPost(e.target.value)}
+                    placeholder="e.g. Owner, Manager, Guard"
+                    className={`w-full px-3 py-2 rounded border text-sm ${
+                      isDark
+                        ? 'bg-slate-950 border-slate-700 text-slate-100'
+                        : 'bg-white border-slate-300 text-slate-900'
+                    }`}
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                  Quick Post:
+                </span>
+                {[
+                  'Self / Owner',
+                  'Manager',
+                  'Accountant',
+                  'Staff',
+                  'Guard / Gate',
+                  'Family',
+                ].map((postOpt) => (
+                  <button
+                    key={postOpt}
+                    type="button"
+                    onClick={() => setPodReceiverPost(postOpt)}
+                    className={`px-2 py-0.5 rounded border text-[10px] font-bold transition-colors ${
+                      podReceiverPost === postOpt
+                        ? 'bg-[#e6680c] text-white border-[#e6680c]'
+                        : isDark
+                          ? 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'
+                          : 'bg-slate-50 border-slate-300 text-slate-700 hover:border-slate-400'
+                    }`}
+                  >
+                    {postOpt}
+                  </button>
+                ))}
+              </div>
 
               <label className="block space-y-1">
                 <span className="font-bold">Receiver Mobile</span>
@@ -5683,6 +6607,159 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                   }`}
                 />
               </label>
+
+              {/* Receiver Signature OR Signed POD Copy */}
+              <div
+                className={`p-3 rounded-lg border space-y-2.5 ${
+                  isDark
+                    ? 'bg-slate-950/60 border-slate-700'
+                    : 'bg-slate-50/80 border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-slate-800 dark:text-slate-100">
+                      Receiver Signature / Signed Copy
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                      Signer: {podReceiver.trim() || podModalTarget.consigneeName}
+                      {podReceiverPost.trim() ? ` · ${podReceiverPost.trim()}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {podSignatureDraft && (
+                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                        Sign ✓
+                      </span>
+                    )}
+                    {podSignedPhotoDraft && (
+                      <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                        Copy ✓
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPodProofMode('digital_sign')}
+                    className={`py-2 px-2.5 rounded border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      podProofMode === 'digital_sign'
+                        ? 'bg-[#e6680c] text-white border-[#e6680c]'
+                        : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300'
+                          : 'bg-white border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span>Mobile Digital Sign</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPodProofMode('signed_copy')}
+                    className={`py-2 px-2.5 rounded border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      podProofMode === 'signed_copy'
+                        ? 'bg-[#e6680c] text-white border-[#e6680c]'
+                        : isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-300'
+                          : 'bg-white border-slate-300 text-slate-700'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Signed Copy</span>
+                  </button>
+                </div>
+
+                {podProofMode === 'digital_sign' ? (
+                  <PodSignaturePad
+                    value={podSignatureDraft}
+                    onChange={setPodSignatureDraft}
+                    isDark={isDark}
+                  />
+                ) : (
+                  <div className="space-y-2">
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                      Signed bilty / delivery sheet ki photo camera ya gallery se upload karein
+                    </div>
+                    {podSignedPhotoDraft ? (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPhotoPreviewModal({
+                              title: 'Signed POD Copy',
+                              docNo: podModalTarget.docNo,
+                              src: podSignedPhotoDraft,
+                            })
+                          }
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden hover:border-[#e6680c] transition-colors"
+                        >
+                          <img
+                            src={podSignedPhotoDraft}
+                            alt="Signed POD copy preview"
+                            className="w-full max-h-40 object-contain"
+                          />
+                        </button>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="cursor-pointer px-3 py-1.5 rounded border border-slate-300 dark:border-slate-700 font-bold text-[11px] inline-flex items-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
+                            <Camera className="w-3.5 h-3.5 text-[#e6680c]" />
+                            <span>{podPhotoBusy ? 'Compressing...' : 'Change Photo'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              disabled={podPhotoBusy}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                void handlePickPodSignedPhoto(f);
+                              }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setPodSignedPhotoDraft('')}
+                            className="px-3 py-1.5 rounded border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 font-bold text-[11px] inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <label
+                        className={`cursor-pointer flex flex-col items-center justify-center gap-1.5 py-6 px-3 rounded-lg border-2 border-dashed transition-colors ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-900/70 hover:border-[#e6680c] text-slate-300'
+                            : 'border-slate-300 bg-white hover:border-[#e6680c] text-slate-600'
+                        }`}
+                      >
+                        <Camera className="w-5 h-5 text-[#e6680c]" />
+                        <span className="font-bold text-xs">
+                          {podPhotoBusy
+                            ? 'Photo compress ho rahi hai...'
+                            : 'Tap to Click / Upload Signed POD Copy'}
+                        </span>
+                        <span className="text-[10px] opacity-75">
+                          Camera / Gallery image
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          disabled={podPhotoBusy}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            void handlePickPodSignedPhoto(f);
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <label className="block space-y-1">
                 <span className="font-bold">Hold / Complain Remark (Optional)</span>
@@ -6092,19 +7169,50 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Booked By & Tracking Link */}
-            <div className="pt-2.5 space-y-1 text-[10px] text-slate-600">
+            {/* Booked By, Receiving Clerk Signature & Tracking Link */}
+            <div className="pt-2.5 space-y-2 text-[10px] text-slate-600">
               <div className="flex items-center justify-between gap-2">
                 <span>
                   Booked By:{' '}
                   <strong className="text-slate-900">
-                    {bookingReceiptTarget.bookedByName || 'Centre Desk'}
+                    {c.bookingSignerName || bookingReceiptTarget.bookedByName || 'Centre Desk'}
+                    {c.bookingSignerPost ? ` (${c.bookingSignerPost})` : ''}
                   </strong>
                 </span>
                 <span className="font-mono font-bold text-slate-800">
                   {c.paymentCollected ? 'Settled' : 'Collect on Delivery / A/C'}
                 </span>
               </div>
+
+              <div className="pt-1.5 flex items-end justify-between gap-3 border-t border-dashed border-slate-200">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                    Receiving Sign (Booking Clerk)
+                  </div>
+                  <div className="font-bold text-slate-900 truncate">
+                    {c.bookingSignerName || bookingReceiptTarget.bookedByName || 'Booking Clerk'}
+                  </div>
+                  {c.bookingSignerPost && (
+                    <div className="text-[9.5px] text-slate-500">
+                      {c.bookingSignerPost}
+                    </div>
+                  )}
+                </div>
+                {c.bookingSignature ? (
+                  <div className="bg-white border border-slate-300 rounded px-2 py-1 shrink-0">
+                    <img
+                      src={c.bookingSignature}
+                      alt="Booking clerk receiving signature"
+                      className={`${isThermal ? 'h-9' : 'h-12'} w-auto object-contain`}
+                    />
+                  </div>
+                ) : (
+                  <div className="w-28 border-b border-slate-400 text-center text-[8.5px] text-slate-400 pb-0.5 shrink-0">
+                    Authorized Sign
+                  </div>
+                )}
+              </div>
+
               {trackUrl && (
                 <div className="pt-1 break-all text-[9.5px] text-slate-600">
                   <span className="font-bold text-slate-800">Track Online:</span> {trackUrl}
@@ -6178,7 +7286,11 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setBookingReceiptTarget(null)}
+                      onClick={() => {
+                        setBookingReceiptTarget(null);
+                        setReceiptPrintPanelOpen(false);
+                        setReceiptPrintHint(null);
+                      }}
                       aria-label="Close receipt modal"
                       className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
@@ -6188,29 +7300,167 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                 </div>
 
                 {/* Scrollable Paper Preview */}
-                <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+                <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
                   {receiptPaperNode}
+
+                  {(c.parcelPhoto || c.billPhoto) && (
+                    <div
+                      className={`max-w-lg mx-auto p-3 rounded-lg border space-y-2 ${
+                        isDark
+                          ? 'bg-slate-950 border-slate-800'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Attached Booking Photos (Tap to View / Share)
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {c.parcelPhoto && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPhotoPreviewModal({
+                                title: 'Goods / Parcel Photo',
+                                docNo: c.docNo,
+                                src: c.parcelPhoto || '',
+                              })
+                            }
+                            className="flex items-center gap-2 p-1.5 rounded border border-slate-200 dark:border-slate-700 hover:border-[#e6680c] text-left transition-colors"
+                          >
+                            <img
+                              src={c.parcelPhoto}
+                              alt="Goods parcel"
+                              className="w-12 h-12 rounded object-cover shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">
+                                Goods Pic
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                Tap to zoom
+                              </div>
+                            </div>
+                          </button>
+                        )}
+                        {c.billPhoto && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPhotoPreviewModal({
+                                title: 'Bill / Invoice Photo',
+                                docNo: c.docNo,
+                                src: c.billPhoto || '',
+                              })
+                            }
+                            className="flex items-center gap-2 p-1.5 rounded border border-slate-200 dark:border-slate-700 hover:border-[#e6680c] text-left transition-colors"
+                          >
+                            <img
+                              src={c.billPhoto}
+                              alt="Customer bill"
+                              className="w-12 h-12 rounded object-cover shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">
+                                Bill Pic
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                Tap to zoom
+                              </div>
+                            </div>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Footer Actions */}
-                <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 shrink-0">
-                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={sharingReceiptImage}
-                      onClick={() => void handleShareReceiptImage(bookingReceiptTarget)}
-                      className="px-3.5 py-2.5 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2.5 shrink-0">
+                  {receiptPrintPanelOpen && (
+                    <div
+                      className={`p-2.5 rounded-lg border space-y-2 text-[11px] ${
+                        isDark
+                          ? 'bg-slate-950 border-slate-700 text-slate-200'
+                          : 'bg-amber-50/70 border-amber-200 text-slate-800'
+                      }`}
                     >
-                      <Share2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>{sharingReceiptImage ? 'Preparing...' : 'Share Image'}</span>
-                    </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-slate-900 dark:text-white">
+                          Choose Printer Option
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setReceiptPrintPanelOpen(false)}
+                          className="text-[10px] font-bold text-slate-500 hover:underline"
+                        >
+                          Close
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={btPrintBusy}
+                          onClick={() =>
+                            void handleBluetoothReceiptPrint(bookingReceiptTarget)
+                          }
+                          className="px-2.5 py-2 rounded bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                        >
+                          <Bluetooth className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                          <span>
+                            {btPrintBusy ? 'Printing...' : 'Bluetooth Thermal'}
+                          </span>
+                        </button>
+                        <a
+                          href={buildRawBtUri(
+                            getReceiptEscPosBytes(bookingReceiptTarget)
+                          )}
+                          className="px-2.5 py-2 rounded bg-[#e6680c] hover:bg-[#cc5907] text-white font-bold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Printer className="w-3.5 h-3.5 shrink-0" />
+                          <span>RawBT App (Android)</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={handlePrintBookingReceipt}
+                          className={`px-2.5 py-2 rounded border font-bold inline-flex items-center justify-center gap-1.5 ${
+                            isDark
+                              ? 'border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800'
+                              : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                          }`}
+                        >
+                          <Printer className="w-3.5 h-3.5 text-[#e6680c] shrink-0" />
+                          <span>System / Wi-Fi Print</span>
+                        </button>
+                      </div>
+                      <p className="text-[10px] leading-snug text-slate-600 dark:text-slate-400">
+                        {receiptPrintHint ||
+                          'Mobile browser me System Print dabane par "Save as PDF" dikhe to upar dropdown se apna Wi-Fi / USB Printer chunein, warna direct thermal print ke liye Bluetooth ya RawBT use karein.'}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                    <a
+                      href={buildBookingWhatsAppUrl(bookingReceiptTarget)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3.5 py-2.5 rounded bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                    >
+                      <WhatsAppLogoIcon className="w-4 h-4 shrink-0" />
+                      <span>Share WhatsApp</span>
+                    </a>
                     <button
                       type="button"
-                      onClick={handlePrintBookingReceipt}
+                      onClick={() => {
+                        setReceiptPrintHint(null);
+                        setReceiptPrintPanelOpen((v) => !v);
+                      }}
                       className="px-3.5 py-2.5 rounded bg-[#e6680c] hover:bg-[#cc5907] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors"
                     >
                       <Printer className="w-3.5 h-3.5 shrink-0" />
-                      <span>Print Receipt</span>
+                      <span>
+                        {receiptPrintPanelOpen ? 'Print Options ▲' : 'Print Receipt'}
+                      </span>
                     </button>
                   </div>
 
@@ -6229,27 +7479,6 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                         <Download className="w-3 h-3 text-[#e6680c]" />
                         <span>Save PNG</span>
                       </button>
-                      <a
-                        href={buildBookingWhatsAppUrl(bookingReceiptTarget)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2.5 py-1.5 rounded border border-emerald-600 text-emerald-700 dark:text-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
-                      >
-                        <MessageCircle className="w-3 h-3" />
-                        <span>WA Text</span>
-                      </a>
-                      {normalizeWaPhone(c.consigneePhone) && (
-                        <a
-                          href={buildBookingWhatsAppUrl(bookingReceiptTarget, c.consigneePhone)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={`Send directly on WhatsApp to ${c.consigneePhone}`}
-                          className="px-2.5 py-1.5 rounded border border-emerald-600 text-emerald-700 dark:text-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
-                        >
-                          <MessageCircle className="w-3 h-3" />
-                          <span>Receiver WA</span>
-                        </a>
-                      )}
                       <button
                         type="button"
                         onClick={() => void handleCopyFullBookingReceipt(bookingReceiptTarget)}
@@ -6265,7 +7494,11 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setBookingReceiptTarget(null)}
+                      onClick={() => {
+                        setBookingReceiptTarget(null);
+                        setReceiptPrintPanelOpen(false);
+                        setReceiptPrintHint(null);
+                      }}
                       className={`px-3 py-1.5 rounded border text-[11px] font-bold ${
                         isDark
                           ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
@@ -6281,6 +7514,107 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
           </>
         );
       })()}
+
+      {/* ======================== MODAL: PHOTO LIGHTBOX (GOODS / BILL) ======================== */}
+      {photoPreviewModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={photoPreviewModal.title}
+          className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            className={`w-full max-w-lg rounded-xl border shadow-2xl overflow-hidden ${
+              isDark
+                ? 'bg-slate-900 border-slate-800 text-slate-100'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-extrabold truncate">
+                  {photoPreviewModal.title}
+                </div>
+                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  AWB {photoPreviewModal.docNo}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoPreviewModal(null)}
+                aria-label="Close photo preview"
+                className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-slate-950/90 flex items-center justify-center max-h-[65vh] overflow-auto">
+              <img
+                src={photoPreviewModal.src}
+                alt={photoPreviewModal.title}
+                className="max-w-full max-h-[60vh] rounded object-contain"
+              />
+            </div>
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleShareAttachmentPhoto(photoPreviewModal)}
+                  className="px-3.5 py-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Share Photo</span>
+                </button>
+                <a
+                  href={photoPreviewModal.src}
+                  download={(() => {
+                    const lower = photoPreviewModal.title.toLowerCase();
+                    const isBookingSign =
+                      lower.includes('clerk') || lower.includes('receiving');
+                    const isSign =
+                      !isBookingSign &&
+                      lower.includes('sign') &&
+                      !lower.includes('copy');
+                    const isPodCopy = lower.includes('pod') && !isSign;
+                    const kind = isBookingSign
+                      ? 'Booking-Sign'
+                      : isSign
+                        ? 'POD-Sign'
+                        : isPodCopy
+                          ? 'POD-Copy'
+                          : lower.includes('bill')
+                            ? 'Bill'
+                            : 'Goods';
+                    const ext = photoPreviewModal.src.startsWith('data:image/png')
+                      ? 'png'
+                      : 'jpg';
+                    return `${kind}-${photoPreviewModal.docNo.replace(/[^a-zA-Z0-9_-]/g, '_')}.${ext}`;
+                  })()}
+                  className={`px-3 py-2 rounded border text-xs font-bold inline-flex items-center gap-1.5 ${
+                    isDark
+                      ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
+                      : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Download className="w-3.5 h-3.5 text-[#e6680c]" />
+                  <span>Download</span>
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoPreviewModal(null)}
+                className={`px-3.5 py-2 rounded border text-xs font-bold ${
+                  isDark
+                    ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                    : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ======================== MODAL: FLOATING PROFILE EDIT ======================== */}
       <FloatingProfileEditPopup

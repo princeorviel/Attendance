@@ -17,10 +17,12 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import type { BusinessSetupProfile } from '../types';
+import type { BusinessSetupProfile, ShopTradeType } from '../types';
 import {
   ALL_BUSINESS_CATEGORY_OPTIONS,
+  SHOP_TRADE_TYPE_OPTIONS,
   findCategoryOptionByKeyOrType,
+  formatShopBusinessLabel,
 } from '../utils/businessCatalog';
 import { isValidMobileNumber, normalizeMobileNumber } from '../utils/hazri';
 
@@ -58,6 +60,7 @@ export interface UnifiedCloudProfileBridge {
 export interface FloatingProfileFieldValues {
   primaryName: string;
   businessType?: string;
+  shopTradeType?: ShopTradeType;
   city?: string;
   phone?: string;
   ownerName?: string;
@@ -85,6 +88,8 @@ export interface FloatingProfileFieldValues {
     taMode: 'monthly' | 'per_day';
     daEnabled: boolean;
     daPercent: number;
+    commissionEnabled: boolean;
+    commissionRate: number;
   };
 }
 
@@ -107,6 +112,7 @@ interface FloatingProfileEditPopupProps {
   initialValues: {
     primaryName: string;
     businessType?: string;
+    shopTradeType?: ShopTradeType;
     city?: string;
     phone?: string;
     ownerName?: string;
@@ -125,6 +131,8 @@ interface FloatingProfileEditPopupProps {
     taMode?: 'monthly' | 'per_day';
     daEnabled?: boolean;
     daPercent?: number;
+    commissionEnabled?: boolean;
+    commissionRate?: number;
   } | null;
   showPhone?: boolean;
   showOwnerName?: boolean;
@@ -179,6 +187,9 @@ export const FloatingProfileEditPopup: React.FC<
   const [primaryName, setPrimaryName] = useState(initialValues.primaryName);
   const [businessType, setBusinessType] = useState(
     initialValues.businessType || ''
+  );
+  const [shopTradeType, setShopTradeType] = useState<ShopTradeType>(
+    initialValues.shopTradeType || businessProfile?.shopTradeType || 'retailer'
   );
   const [city, setCity] = useState(initialValues.city || '');
   const [phone, setPhone] = useState(initialValues.phone || '');
@@ -245,6 +256,16 @@ export const FloatingProfileEditPopup: React.FC<
       ? String(businessProfile.defaultDaPercent)
       : '';
   });
+  const [enableCommission, setEnableCommission] = useState(
+    showStaffAllowanceTab ? Boolean(staffAllowance?.commissionEnabled) : false
+  );
+  const [commissionRate, setCommissionRate] = useState(() =>
+    showStaffAllowanceTab &&
+    staffAllowance?.commissionEnabled &&
+    (staffAllowance.commissionRate || 0) > 0
+      ? String(staffAllowance.commissionRate)
+      : ''
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -258,6 +279,9 @@ export const FloatingProfileEditPopup: React.FC<
     setCopiedCode(false);
     setPrimaryName(initialValues.primaryName);
     setBusinessType(initialValues.businessType || '');
+    setShopTradeType(
+      initialValues.shopTradeType || businessProfile?.shopTradeType || 'retailer'
+    );
     setCity(initialValues.city || '');
     setPhone(initialValues.phone || cloudBridge?.defaultPhone || '');
     setOwnerName(initialValues.ownerName || '');
@@ -284,6 +308,13 @@ export const FloatingProfileEditPopup: React.FC<
           ? String(staffAllowance.daPercent)
           : ''
       );
+      setEnableCommission(Boolean(staffAllowance?.commissionEnabled));
+      setCommissionRate(
+        staffAllowance?.commissionEnabled &&
+          (staffAllowance.commissionRate || 0) > 0
+          ? String(staffAllowance.commissionRate)
+          : ''
+      );
     } else {
       setEnableTa(Boolean(businessProfile?.enableTa));
       setTaMode('monthly');
@@ -298,6 +329,8 @@ export const FloatingProfileEditPopup: React.FC<
           ? String(businessProfile.defaultDaPercent)
           : ''
       );
+      setEnableCommission(false);
+      setCommissionRate('');
     }
   }, [
     open,
@@ -305,6 +338,7 @@ export const FloatingProfileEditPopup: React.FC<
     initialExpandJoinCode,
     initialValues.primaryName,
     initialValues.businessType,
+    initialValues.shopTradeType,
     initialValues.city,
     initialValues.phone,
     cloudBridge?.defaultPhone,
@@ -321,6 +355,8 @@ export const FloatingProfileEditPopup: React.FC<
     staffAllowance?.taMode,
     staffAllowance?.daEnabled,
     staffAllowance?.daPercent,
+    staffAllowance?.commissionEnabled,
+    staffAllowance?.commissionRate,
   ]);
 
   useEffect(() => {
@@ -452,9 +488,16 @@ export const FloatingProfileEditPopup: React.FC<
       }
     }
 
+    const isTradeBusiness =
+      mode === 'business' &&
+      (!businessTypeId ||
+        businessTypeId === 'shopkeeper' ||
+        businessTypeId === 'company');
+
     onSave({
       primaryName: trimmedName,
       businessType: businessType.trim(),
+      shopTradeType: isTradeBusiness ? shopTradeType : undefined,
       city: city.trim(),
       phone: phone.trim(),
       ownerName: ownerName.trim(),
@@ -486,6 +529,10 @@ export const FloatingProfileEditPopup: React.FC<
             daPercent: enableDa
               ? Math.max(0, Math.min(100, Number(daPercent) || 0))
               : 0,
+            commissionEnabled: enableCommission,
+            commissionRate: enableCommission
+              ? Math.max(0, Math.min(100, Number(commissionRate) || 0))
+              : 0,
           }
         : undefined,
     });
@@ -497,7 +544,7 @@ export const FloatingProfileEditPopup: React.FC<
       aria-modal="true"
       aria-label="Edit profile"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-slate-950/28 px-4 py-6 backdrop-blur-[6px] pt-safe pb-safe"
+      className="fixed inset-0 z-[110] flex flex-col items-center justify-center overflow-y-auto bg-slate-950/28 px-4 py-6 backdrop-blur-[6px] pt-safe pb-safe"
     >
       {/* Zero-Box Floating Frosted-Glass Pill Stack */}
       <div
@@ -688,8 +735,17 @@ export const FloatingProfileEditPopup: React.FC<
                         <Tag className="h-4 w-4" />
                       </span>
                       <label className="min-w-0 flex-1">
-                        <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                        <span className="block truncate text-[10px] font-semibold leading-tight text-slate-500">
                           {typeLabel}
+                          {mode === 'business' &&
+                            (!businessTypeId ||
+                              businessTypeId === 'shopkeeper' ||
+                              businessTypeId === 'company') &&
+                            ` · ${formatShopBusinessLabel(
+                              businessType,
+                              shopTradeType,
+                              businessTypeId
+                            )}`}
                         </span>
                         <input
                           type="text"
@@ -711,29 +767,82 @@ export const FloatingProfileEditPopup: React.FC<
                     </div>
 
                     {showTypePicker && subtypeSuggestions.length > 0 && (
-                      <div className="flex w-full flex-wrap items-center justify-center gap-1.5 py-0.5">
-                        {subtypeSuggestions.map((item) => {
-                          const active =
-                            businessType.trim().toLowerCase() ===
-                            item.trim().toLowerCase();
-                          return (
-                            <button
-                              key={item}
-                              type="button"
-                              onClick={() => {
-                                setBusinessType(item);
-                                setShowTypePicker(false);
-                              }}
-                              className={`touch-manipulation h-9 max-w-full truncate rounded-full px-3.5 text-[12px] font-bold transition-all active:scale-95 ${
-                                active
-                                  ? 'bg-[#ff2b7a] text-white shadow-[0_10px_22px_-6px_rgba(255,43,122,0.58)]'
-                                  : 'border border-white/90 bg-white/92 text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.22)] backdrop-blur-xl hover:bg-white'
-                              }`}
-                            >
-                              {item}
-                            </button>
-                          );
-                        })}
+                      <div className="flex w-full flex-col items-center gap-2.5 py-0.5">
+                        <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
+                          {subtypeSuggestions.map((item) => {
+                            const active =
+                              businessType.trim().toLowerCase() ===
+                              item.trim().toLowerCase();
+                            return (
+                              <button
+                                key={item}
+                                type="button"
+                                onClick={() => {
+                                  setBusinessType(item);
+                                  const isTradeBiz =
+                                    mode === 'business' &&
+                                    (!businessTypeId ||
+                                      businessTypeId === 'shopkeeper' ||
+                                      businessTypeId === 'company');
+                                  if (!isTradeBiz) {
+                                    setShowTypePicker(false);
+                                  }
+                                }}
+                                className={`touch-manipulation h-9 max-w-full truncate rounded-full px-3.5 text-[12px] font-bold transition-all active:scale-95 ${
+                                  active
+                                    ? 'bg-[#ff2b7a] text-white shadow-[0_10px_22px_-6px_rgba(255,43,122,0.58)]'
+                                    : 'border border-white/90 bg-white/92 text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.22)] backdrop-blur-xl hover:bg-white'
+                                }`}
+                              >
+                                {item}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {mode === 'business' &&
+                          (!businessTypeId ||
+                            businessTypeId === 'shopkeeper' ||
+                            businessTypeId === 'company') && (
+                            <div className="w-full rounded-[24px] border border-white/90 bg-white/92 p-3 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                              <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                                <span className="text-[10.5px] font-extrabold tracking-wide text-slate-600 uppercase">
+                                  Retail / Wholesale Type
+                                </span>
+                                <span className="truncate text-[11px] font-extrabold text-emerald-700">
+                                  {formatShopBusinessLabel(
+                                    businessType,
+                                    shopTradeType,
+                                    businessTypeId
+                                  )}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                                {SHOP_TRADE_TYPE_OPTIONS.map((opt) => {
+                                  const active = shopTradeType === opt.id;
+                                  const optIsRetail =
+                                    opt.id === 'retailer' ||
+                                    opt.id === 'retail_wholesale';
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => setShopTradeType(opt.id)}
+                                      className={`touch-manipulation h-8 rounded-full border px-3 text-[11.5px] font-bold transition-all active:scale-95 ${
+                                        active
+                                          ? optIsRetail
+                                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                                            : 'border-slate-900 bg-slate-900 text-white shadow-xs'
+                                          : 'border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                       </div>
                     )}
                   </>
@@ -972,7 +1081,7 @@ export const FloatingProfileEditPopup: React.FC<
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5 text-[#ff2b7a]" />
                     {showStaffAllowanceTab
-                      ? `Sirf ${primaryName || 'is staff'} ke liye TA / DA`
+                      ? `Allowances & Commission for ${primaryName || 'this staff'}`
                       : `Tap to turn ON / OFF · ${businessProfile?.stateName || 'India'}`}
                   </span>
                 </div>
@@ -981,41 +1090,53 @@ export const FloatingProfileEditPopup: React.FC<
                 <div className="flex w-full flex-wrap items-center justify-center gap-2">
                   {(showStaffAllowanceTab
                     ? ([
-                        ['TA Allowance', enableTa, () => setEnableTa((v) => !v)],
-                        ['DA Allowance', enableDa, () => setEnableDa((v) => !v)],
-                      ] as Array<[string, boolean, () => void]>)
+                        ['TA Allowance', enableTa, () => setEnableTa((v) => !v), 'pink'],
+                        ['DA Allowance', enableDa, () => setEnableDa((v) => !v), 'pink'],
+                        [
+                          'Sales Commission',
+                          enableCommission,
+                          () => setEnableCommission((v) => !v),
+                          'teal',
+                        ],
+                      ] as Array<[string, boolean, () => void, 'pink' | 'teal']>)
                     : ([
-                        ['EPF (12%)', enablePf, () => setEnablePf((v) => !v)],
+                        ['EPF (12%)', enablePf, () => setEnablePf((v) => !v), 'pink'],
                         [
                           'ESIC (0.75%)',
                           enableEsic,
                           () => setEnableEsic((v) => !v),
+                          'pink',
                         ],
                         [
                           `${businessProfile?.stateCode || 'State'} Prof. Tax`,
                           enablePt,
                           () => setEnablePt((v) => !v),
+                          'pink',
                         ],
-                        ['TDS', enableTds, () => setEnableTds((v) => !v)],
+                        ['TDS', enableTds, () => setEnableTds((v) => !v), 'pink'],
                         [
                           'TA (All Staff)',
                           enableTa,
                           () => setEnableTa((v) => !v),
+                          'pink',
                         ],
                         [
                           'DA (All Staff)',
                           enableDa,
                           () => setEnableDa((v) => !v),
+                          'pink',
                         ],
-                      ] as Array<[string, boolean, () => void]>)
-                  ).map(([label, isOn, toggle]) => (
+                      ] as Array<[string, boolean, () => void, 'pink' | 'teal']>)
+                  ).map(([label, isOn, toggle, tone]) => (
                     <button
                       key={label}
                       type="button"
                       onClick={toggle}
                       className={`touch-manipulation inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition-all active:scale-95 ${
                         isOn
-                          ? 'bg-[#ff2b7a] text-white shadow-[0_12px_26px_-8px_rgba(255,43,122,0.58)]'
+                          ? tone === 'teal'
+                            ? 'bg-teal-600 text-white shadow-[0_12px_26px_-8px_rgba(13,148,136,0.58)]'
+                            : 'bg-[#ff2b7a] text-white shadow-[0_12px_26px_-8px_rgba(255,43,122,0.58)]'
                           : 'border border-white/90 bg-white/92 text-slate-800 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl hover:bg-white'
                       }`}
                     >
@@ -1110,9 +1231,35 @@ export const FloatingProfileEditPopup: React.FC<
                   </div>
                 )}
 
+                {showStaffAllowanceTab && enableCommission && (
+                  <div className="w-full space-y-1.5">
+                    <label className="flex min-h-[54px] items-center rounded-full border border-teal-200/90 bg-white/94 px-5 py-1.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/20">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-semibold text-teal-700">
+                          Default Sales Commission (% of Sales, Optional)
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={100}
+                          step="any"
+                          value={commissionRate}
+                          onChange={(e) => setCommissionRate(e.target.value)}
+                          placeholder="e.g. 2% (or enter direct ₹ daily)"
+                          className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </span>
+                    </label>
+                    <p className="rounded-2xl border border-teal-200/90 bg-teal-50/90 px-3.5 py-2 text-center text-[11px] font-semibold text-teal-900 backdrop-blur-xl">
+                      Tap any calendar date to enter daily sales or direct commission (₹) — auto-added to monthly salary.
+                    </p>
+                  </div>
+                )}
+
                 {showStaffAllowanceTab && enableTa && taMode === 'per_day' && (
                   <p className="rounded-2xl border border-amber-200/90 bg-amber-50/90 px-3.5 py-2 text-center text-[11px] font-semibold text-amber-900 backdrop-blur-xl">
-                    Driver को जिस दिन trip हो, calendar date पर tap करके TA / Trip (₹) डालें — salary में अपने आप जुड़ जाएगा।
+                    Tap any calendar date to add Trip TA (₹) — auto-added to monthly salary.
                   </p>
                 )}
               </div>

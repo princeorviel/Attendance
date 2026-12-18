@@ -21,3 +21,7 @@
 10. **Share Eavesdropping**: Staff C reads `/shops/s1/shares/share1` sent from Staff A to Staff B -> `PERMISSION_DENIED`.
 11. **Timestamp Forgery**: User submits backdated `createdAt` instead of `request.time` -> `PERMISSION_DENIED`.
 12. **Unverified Email Spoofing**: Request with `email_verified: false` attempts write -> `PERMISSION_DENIED`.
+13. **Public AWB Enumeration / Scraping**: Visitor calls `getDocs(collection(db, 'transportTracking'))` -> `PERMISSION_DENIED` (`allow list: if false;`).
+14. **Public Access to Private Centre / Cash Galla**: Visitor or Staff reads `transportCenters/{centerId}` -> `PERMISSION_DENIED`.
+15. **Transport Staff Cross-Read / Salary Tampering**: Staff B reads `transportCenters/c1/staffPrivate/staffA` or modifies `monthlySalary`/`attendance` -> `PERMISSION_DENIED`.
+

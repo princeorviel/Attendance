@@ -100,7 +100,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
@@ -138,6 +138,27 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Guard Vite 8 @vite/client ws.send when WebSocket transport is unavailable
+      // in iframe/proxy preview environments where HMR sockets cannot connect.
+      {
+        name: 'safe-vite-client-ws-send',
+        apply: 'serve',
+        transform(code: string, id: string) {
+          if (id.includes('vite/dist/client/client.mjs') || id.includes('@vite/client')) {
+            const target = 'ws.send(JSON.stringify(data));';
+            if (code.includes(target)) {
+              return {
+                code: code.replace(
+                  target,
+                  'if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));'
+                ),
+                map: null,
+              };
+            }
+          }
+          return null;
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

@@ -9,6 +9,7 @@ import {
   DoorOpen,
   IndianRupee,
   LogOut,
+  MonitorSmartphone,
   Moon,
   Pencil,
   Plus,
@@ -20,6 +21,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { DeveloperStaffInspectorModal } from '../DeveloperStaffInspectorModal';
+import {
+  applyInspectorAccountToLandlord,
+  landlordRoomsToInspectorEntries,
+} from '../../utils/staffInspectorAdapter';
 import { BusinessSetupProfile, ThemeMode } from '../../types';
 import { MONTH_NAMES, formatRs } from '../../utils/hazri';
 import {
@@ -58,6 +64,8 @@ interface LandlordWorkspaceProps {
   onSignOut: () => Promise<void> | void;
   onUpdateBusinessProfile?: (next: BusinessSetupProfile) => void;
   cloudProfileBridge?: UnifiedCloudProfileBridge | null;
+  canInspectStaff?: boolean;
+  onOpenSyncSandbox?: () => void;
 }
 
 function getRoomElectricityBill(room: LandlordRoom): { units: number; amount: number } {
@@ -75,9 +83,19 @@ export const LandlordWorkspace: React.FC<LandlordWorkspaceProps> = ({
   onSignOut,
   onUpdateBusinessProfile,
   cloudProfileBridge = null,
+  canInspectStaff = false,
+  onOpenSyncSandbox,
 }) => {
   const [data, setData] = useState<LandlordWorkspaceData>(() =>
     loadLandlordWorkspace(businessProfile, leakedShopNames)
+  );
+  const [inspectorState, setInspectorState] = useState<{
+    open: boolean;
+    staffId?: string;
+  }>({ open: false });
+  const inspectorEntries = useMemo(
+    () => landlordRoomsToInspectorEntries(data, businessProfile),
+    [data, businessProfile]
   );
   const [activeTab, setActiveTab] = useState<LandlordTab>(initialTab || 'rooms');
   const now = new Date();
@@ -424,6 +442,17 @@ export const LandlordWorkspace: React.FC<LandlordWorkspaceProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {canInspectStaff && (
+              <button
+                type="button"
+                onClick={() => setInspectorState({ open: true })}
+                title="Tenant / Member Live View (Mobile & Desktop)"
+                aria-label="Tenant Live View (Mobile & Desktop)"
+                className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              >
+                <MonitorSmartphone className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={openAddRoom}
@@ -690,15 +719,31 @@ export const LandlordWorkspace: React.FC<LandlordWorkspaceProps> = ({
                                 </div>
                               </div>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => openEditRoom(room)}
-                              aria-label={`Edit ${room.roomNo}`}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                            >
-                              <Pencil className="h-3 w-3" />
-                              <span>{room.occupied ? 'Edit' : 'Assign Tenant'}</span>
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              {canInspectStaff && room.occupied && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInspectorState({ open: true, staffId: room.id })
+                                  }
+                                  title={`Live View: ${room.tenantName} (Mobile & Desktop)`}
+                                  aria-label={`Live View ${room.tenantName}`}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                >
+                                  <MonitorSmartphone className="h-3.5 w-3.5" />
+                                  <span>Live</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openEditRoom(room)}
+                                aria-label={`Edit ${room.roomNo}`}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                <span>{room.occupied ? 'Edit' : 'Assign Tenant'}</span>
+                              </button>
+                            </div>
                           </div>
                         </div>
 
@@ -1524,6 +1569,36 @@ export const LandlordWorkspace: React.FC<LandlordWorkspaceProps> = ({
             Close
           </FloatingSecondaryPill>
         </FloatingPopupOverlay>
+      )}
+
+      {canInspectStaff && inspectorState.open && (
+        <DeveloperStaffInspectorModal
+          isOpen={inspectorState.open}
+          onClose={() => setInspectorState({ open: false })}
+          businessName={data.propertyName}
+          businessCategoryLabel={businessProfile?.businessSubType || data.propertyType || 'PG / Rental Lodge'}
+          businessProfile={businessProfile}
+          entries={inspectorEntries}
+          initialStaffId={inspectorState.staffId}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onOpenCreateStaff={openAddRoom}
+          onOpenSyncSandbox={onOpenSyncSandbox}
+          onCommitAccountChange={(roomId, updatedAccount, options) => {
+            setData((prev) => {
+              const next = applyInspectorAccountToLandlord(
+                prev,
+                roomId,
+                updatedAccount,
+                options
+              );
+              saveLandlordWorkspace(next);
+              return next;
+            });
+          }}
+          cloudJoinCode={cloudProfileBridge?.activeJoinCode || ''}
+          isCloudConnected={Boolean(cloudProfileBridge?.isConnected)}
+        />
       )}
     </div>
   );

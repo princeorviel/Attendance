@@ -21,6 +21,12 @@ export interface DayEntry {
   ta?: number;
   /** Optional trip / route note for this day's TA */
   taNote?: string;
+  /** Daily sales value (₹) made by this staff on this date (for retail sales commission) */
+  sales?: number;
+  /** Per-day sales commission (₹) earned on this date */
+  comm?: number;
+  /** Optional sale / item note for this day's commission */
+  commNote?: string;
 }
 
 export type MoneyEntryType =
@@ -77,11 +83,20 @@ export type ShopRole = 'owner' | 'manager' | 'staff';
 
 export type UserAccountType = 'staff' | 'shopkeeper';
 
+export type ShopTradeType =
+  | 'retailer'
+  | 'wholesaler'
+  | 'retail_wholesale'
+  | 'trader'
+  | 'distributor';
+
 export interface LocalShop {
   id: string;
   name: string;
   ownerPhone?: string;
   ownerAccountId: string;
+  defaultSalaryRule?: SalaryRule;
+  tradeType?: ShopTradeType;
 }
 
 export interface Account {
@@ -121,6 +136,30 @@ export interface Account {
   /** Per-staff Dearness Allowance override (applies only to this staff member) */
   daEnabled?: boolean;
   daPercent?: number;
+  /** Per-staff Retail Sales Commission config (optional default % of sales; daily direct ₹ also supported) */
+  commissionEnabled?: boolean;
+  commissionRate?: number;
+  /** Per-staff monthly sales target (₹) and auto target-hit bonus (₹) */
+  salesTarget?: number;
+  targetBonusAmount?: number;
+  /** Per-month Festival / Special Bonuses keyed by YYYY-MM */
+  monthlyBonuses?: Record<string, MonthlyBonusRecord>;
+  /** Per-month 1-time lump-sum Sales Commission entered by Owner, keyed by YYYY-MM */
+  monthlyCommissions?: Record<string, MonthlyCommissionRecord>;
+}
+
+export interface MonthlyBonusRecord {
+  amount: number;
+  label?: string;
+  updatedAt?: number;
+}
+
+export interface MonthlyCommissionRecord {
+  sales: number;
+  commission: number;
+  rate?: number;
+  note?: string;
+  updatedAt?: number;
 }
 
 export type BusinessStaffRangeId = '1_9' | '10_19' | '20_49' | '50_plus';
@@ -158,6 +197,7 @@ export interface BusinessSetupProfile {
   coachingFeePlan?: 'one_time' | 'emi' | 'monthly';
   landlordPropertyType?: string; // e.g. "PG / Hostel", "Flats / Rooms", "Market Shops"
   businessSubType?: string; // e.g. "कपड़े / Garments", "CA / Tax Office", "Family Restaurant"
+  shopTradeType?: ShopTradeType; // e.g. 'retailer' | 'wholesaler' | 'retail_wholesale' | 'trader' | 'distributor'
   hospitalityVenueType?: string; // e.g. "Restaurant / Cafe", "Hotel / Lodge"
   contractorWorkType?: string; // e.g. "Civil / Building", "Interior / Electrical"
   businessDisplayName?: string;
@@ -195,6 +235,7 @@ export interface ShopDoc {
   lockStartDate?: string; // "YYYY-MM-DD" when per-day auto-lock begins
   lockedDates?: Record<string, DayLockInfo>;
   businessProfile?: BusinessSetupProfile;
+  defaultSalaryRule?: SalaryRule;
 }
 
 export interface UserShopSummary {
@@ -322,6 +363,113 @@ export interface DataMismatchItem {
   staffStatus?: AttendanceStatus;
   ownerAmount?: number;
   staffAmount?: number;
+}
+
+export type ShopExpenseEntryType = 'expense' | 'payment';
+
+export interface ShopExpenseItem {
+  id: string;
+  name: string;
+  unitLabel: string;
+  rate: number;
+}
+
+export interface ShopExpenseLotReceipt {
+  date: string; // YYYY-MM-DD
+  qty: number;
+  cartage?: number;
+  note?: string;
+}
+
+export interface ShopExpenseEntry {
+  id: number;
+  type: ShopExpenseEntryType;
+  date: string; // YYYY-MM-DD
+  itemId?: string;
+  itemName?: string;
+  qty?: number;
+  unitRate?: number;
+  amount: number;
+  note?: string;
+  /** Transport / Freight specific metadata */
+  transportName?: string;
+  lrNumber?: string;
+  partyName?: string;
+  originCity?: string;
+  freightPaid?: boolean;
+  cartageAmount?: number;
+  /** Partial / split lot delivery tracking (e.g. 2 of 3 lots received, 1 pending) */
+  totalLots?: number;
+  receivedLots?: number;
+  lotReceipts?: ShopExpenseLotReceipt[];
+  createdAt: number;
+}
+
+export interface ShopExpenseAccount {
+  id: string;
+  name: string;
+  unitLabel: string;
+  unitRate: number;
+  isUnitBased: boolean;
+  items?: ShopExpenseItem[];
+  entries: ShopExpenseEntry[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type PersonalExpenseKind =
+  | 'expense'
+  | 'lent'
+  | 'borrowed'
+  | 'repaid_in'
+  | 'repaid_out';
+
+export interface PersonalExpenseEntry {
+  id: string;
+  uid?: string;
+  kind: PersonalExpenseKind;
+  category: string;
+  personName?: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type CashCounterQuickEntryType =
+  | 'cash_sale'
+  | 'upi_sale'
+  | 'cash_in'
+  | 'cash_out';
+
+export interface CashCounterQuickEntry {
+  id: number;
+  type: CashCounterQuickEntryType;
+  amount: number;
+  note?: string;
+  ts: number;
+}
+
+/** Map of Indian currency denomination value string (e.g. '500', '100', '10') to note/coin count */
+export type CashDenominationMap = Record<string, number>;
+
+export interface ShopCashCounterDay {
+  dateKey: string; // YYYY-MM-DD
+  openingCash: number;
+  cashSales: number;
+  upiSales: number;
+  cashIn: number; // Extra cash brought to counter (e.g. change / owner cash in)
+  cashOut: number; // Manual cash taken out (owner drawing, bank deposit, other)
+  includeShopExpenses: boolean; // Auto-deduct today's shop & transport cash outflows
+  includeStaffPayouts: boolean; // Auto-deduct today's staff advance, salary payment & daily TA
+  countedCash?: number; // Physical cash counted at night for Match / Short / Excess tally
+  openingDenominations?: CashDenominationMap; // Morning note/coin breakdown (e.g. { '500': 4, '100': 10 })
+  closingDenominations?: CashDenominationMap; // Night note/coin breakdown
+  entries?: CashCounterQuickEntry[];
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export type ThemeMode = 'light' | 'dark';

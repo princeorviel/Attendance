@@ -11,6 +11,7 @@ import {
   IndianRupee,
   Layers,
   LogOut,
+  MonitorSmartphone,
   Moon,
   Pencil,
   Plus,
@@ -22,6 +23,11 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { DeveloperStaffInspectorModal } from '../DeveloperStaffInspectorModal';
+import {
+  applyInspectorAccountToCoaching,
+  coachingStudentsToInspectorEntries,
+} from '../../utils/staffInspectorAdapter';
 import { BusinessSetupProfile, ThemeMode } from '../../types';
 import { formatRs } from '../../utils/hazri';
 import {
@@ -63,6 +69,8 @@ interface CoachingWorkspaceProps {
   onSignOut: () => Promise<void> | void;
   onUpdateBusinessProfile?: (next: BusinessSetupProfile) => void;
   cloudProfileBridge?: UnifiedCloudProfileBridge | null;
+  canInspectStaff?: boolean;
+  onOpenSyncSandbox?: () => void;
 }
 
 export const CoachingWorkspace: React.FC<CoachingWorkspaceProps> = ({
@@ -75,9 +83,19 @@ export const CoachingWorkspace: React.FC<CoachingWorkspaceProps> = ({
   onSignOut,
   onUpdateBusinessProfile,
   cloudProfileBridge = null,
+  canInspectStaff = false,
+  onOpenSyncSandbox,
 }) => {
   const [data, setData] = useState<CoachingWorkspaceData>(() =>
     loadCoachingWorkspace(businessProfile, leakedShopNames)
+  );
+  const [inspectorState, setInspectorState] = useState<{
+    open: boolean;
+    staffId?: string;
+  }>({ open: false });
+  const inspectorEntries = useMemo(
+    () => coachingStudentsToInspectorEntries(data, businessProfile),
+    [data, businessProfile]
   );
   const [activeTab, setActiveTab] = useState<CoachingTab>(initialTab || 'batches');
   useEffect(() => {
@@ -542,6 +560,17 @@ export const CoachingWorkspace: React.FC<CoachingWorkspaceProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {canInspectStaff && (
+              <button
+                type="button"
+                onClick={() => setInspectorState({ open: true })}
+                title="Student Live View (Mobile & Desktop)"
+                aria-label="Student Live View (Mobile & Desktop)"
+                className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              >
+                <MonitorSmartphone className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openAddStudent()}
@@ -824,6 +853,19 @@ export const CoachingWorkspace: React.FC<CoachingWorkspaceProps> = ({
                         </button>
 
                         <div className="flex shrink-0 items-center gap-1.5">
+                          {canInspectStaff && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInspectorState({ open: true, staffId: row.stu.id })
+                              }
+                              title={`Live View: ${row.stu.name} (Mobile & Desktop)`}
+                              aria-label={`Live View ${row.stu.name}`}
+                              className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            >
+                              <MonitorSmartphone className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           {(['P', 'A', 'L'] as const).map((code) => {
                             const active = row.todayStatus === code;
                             return (
@@ -1817,6 +1859,36 @@ export const CoachingWorkspace: React.FC<CoachingWorkspaceProps> = ({
             Close
           </FloatingSecondaryPill>
         </FloatingPopupOverlay>
+      )}
+
+      {canInspectStaff && inspectorState.open && (
+        <DeveloperStaffInspectorModal
+          isOpen={inspectorState.open}
+          onClose={() => setInspectorState({ open: false })}
+          businessName={data.instituteName}
+          businessCategoryLabel={businessProfile?.businessSubType || data.examFocus || 'Coaching'}
+          businessProfile={businessProfile}
+          entries={inspectorEntries}
+          initialStaffId={inspectorState.staffId}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onOpenCreateStaff={() => openAddStudent()}
+          onOpenSyncSandbox={onOpenSyncSandbox}
+          onCommitAccountChange={(studentId, updatedAccount, options) => {
+            setData((prev) => {
+              const next = applyInspectorAccountToCoaching(
+                prev,
+                studentId,
+                updatedAccount,
+                options
+              );
+              saveCoachingWorkspace(next);
+              return next;
+            });
+          }}
+          cloudJoinCode={cloudProfileBridge?.activeJoinCode || ''}
+          isCloudConnected={Boolean(cloudProfileBridge?.isConnected)}
+        />
       )}
     </div>
   );

@@ -18,7 +18,7 @@ import {
 
 export type LegalTab = 'about' | 'privacy' | 'terms' | 'contact';
 
-type InquiryType = 'Suggestion' | 'Feedback' | 'Report a Problem';
+export type LegalInquiryType = 'Suggestion' | 'Feedback' | 'Report a Problem';
 
 interface AttachedScreenshot {
   id: string;
@@ -28,6 +28,7 @@ interface AttachedScreenshot {
 
 interface LegalInfoModalProps {
   activeTab: LegalTab | null;
+  initialInquiryType?: LegalInquiryType;
   onChangeTab: (tab: LegalTab) => void;
   onClose: () => void;
 }
@@ -43,7 +44,7 @@ const LEGAL_TABS: { id: Exclude<LegalTab, 'contact'>; label: string; icon: React
 ];
 
 const INQUIRY_OPTIONS: {
-  id: InquiryType;
+  id: LegalInquiryType;
   shortLabel: string;
   placeholder: string;
   icon: React.ReactNode;
@@ -77,11 +78,14 @@ function formatFileSize(bytes: number): string {
 
 export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
   activeTab,
+  initialInquiryType,
   onChangeTab,
   onClose,
 }) => {
   const [copiedEmail, setCopiedEmail] = useState(false);
-  const [inquiryType, setInquiryType] = useState<InquiryType>('Suggestion');
+  const [inquiryType, setInquiryType] = useState<LegalInquiryType>(
+    initialInquiryType || 'Suggestion'
+  );
   const [messageText, setMessageText] = useState('');
   const [screenshots, setScreenshots] = useState<AttachedScreenshot[]>([]);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -90,6 +94,12 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
   const screenshotsRef = useRef<AttachedScreenshot[]>([]);
 
   screenshotsRef.current = screenshots;
+
+  useEffect(() => {
+    if (activeTab === 'contact' && initialInquiryType) {
+      setInquiryType(initialInquiryType);
+    }
+  }, [activeTab, initialInquiryType]);
 
   useEffect(() => {
     if (!activeTab) return;
@@ -217,7 +227,7 @@ export const LegalInfoModal: React.FC<LegalInfoModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-[115] flex items-end justify-center bg-slate-950/55 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div

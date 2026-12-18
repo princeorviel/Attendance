@@ -44,12 +44,43 @@ import {
 } from '../types';
 import { DEFAULT_SHOP_CLOSE_TIME, isValidHHMM } from './dataLock';
 import {
+  DEFAULT_26_SALARY_RULE,
   DEFAULT_MANAGER_PERMISSIONS,
   applySalaryRuleToSalMap,
   expandDateRange,
   isValidMobileNumber,
   normalizeMobileNumber,
+  sanitizeSalaryRule,
 } from './hazri';
+
+function serializeSalaryRuleForFirestore(rule: SalaryRule): SalaryRule {
+  const clean = sanitizeSalaryRule(rule, DEFAULT_26_SALARY_RULE);
+  const out: SalaryRule = { basis: clean.basis };
+  if (
+    typeof clean.customDays === 'number' &&
+    clean.customDays >= 1 &&
+    clean.customDays <= 31
+  ) {
+    out.customDays = Math.round(clean.customDays);
+  }
+  if (
+    typeof clean.customDailyRate === 'number' &&
+    clean.customDailyRate > 0 &&
+    clean.customDailyRate <= 1000000
+  ) {
+    out.customDailyRate = Math.round(clean.customDailyRate);
+  }
+  if (typeof clean.sundayPaid === 'boolean') {
+    out.sundayPaid = clean.sundayPaid;
+  }
+  if (typeof clean.holidayPaid === 'boolean') {
+    out.holidayPaid = clean.holidayPaid;
+  }
+  if (typeof clean.deductAbsentOnly === 'boolean') {
+    out.deductAbsentOnly = clean.deductAbsentOnly;
+  }
+  return out;
+}
 
 function makeRandomCode(len = 8): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -330,6 +361,10 @@ export async function loadUserShops(
             sd.businessProfile && typeof sd.businessProfile === 'object'
               ? (sd.businessProfile as BusinessSetupProfile)
               : undefined,
+          defaultSalaryRule:
+            sd.defaultSalaryRule && typeof sd.defaultSalaryRule === 'object'
+              ? sanitizeSalaryRule(sd.defaultSalaryRule, DEFAULT_26_SALARY_RULE)
+              : undefined,
         },
         role,
       });
@@ -473,6 +508,10 @@ export async function loadActiveShopContext(
           sd.businessProfile && typeof sd.businessProfile === 'object'
             ? (sd.businessProfile as BusinessSetupProfile)
             : undefined,
+        defaultSalaryRule:
+          sd.defaultSalaryRule && typeof sd.defaultSalaryRule === 'object'
+            ? sanitizeSalaryRule(sd.defaultSalaryRule, DEFAULT_26_SALARY_RULE)
+            : undefined,
       },
       member: {
         uid: String(md.uid),
@@ -514,12 +553,35 @@ export async function updateShopBusinessProfile(
   }
 }
 
+export async function updateShopDefaultSalaryRule(
+  shopId: string,
+  rule: SalaryRule
+): Promise<SalaryRule> {
+  const clean = serializeSalaryRuleForFirestore(rule);
+  if (!shopId) return clean;
+  try {
+    await updateDoc(doc(db, 'shops', shopId), {
+      defaultSalaryRule: clean,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (!isOfflineFirestoreError(err)) {
+      handleFirestoreError(err, OperationType.UPDATE, `shops/${shopId}`);
+    }
+  }
+  return clean;
+}
+
 export async function createShopWorkspace(
   user: User,
   shopName: string,
   localAccounts: Account[],
   ownerPhone = '',
-  options?: { allowEmptyPhone?: boolean; businessProfile?: BusinessSetupProfile }
+  options?: {
+    allowEmptyPhone?: boolean;
+    businessProfile?: BusinessSetupProfile;
+    defaultSalaryRule?: SalaryRule;
+  }
 ): Promise<{ shop: ShopDoc; member: ShopMemberDoc }> {
   const cleanOwnerPhone = normalizeMobileNumber(
     ownerPhone || localAccounts[0]?.ph || ''
@@ -534,6 +596,9 @@ export async function createShopWorkspace(
   const joinCode = `SHOP-${makeRandomCode(8)}`;
   const ownerEmail = clampStr(user.email || 'user@example.com', 200);
   const ownerName = clampStr(user.displayName || 'Shop Owner', 100) || 'Shop Owner';
+  const cleanDefaultSalaryRule = serializeSalaryRuleForFirestore(
+    options?.defaultSalaryRule || DEFAULT_26_SALARY_RULE
+  );
   const cleanShopBizProfile = options?.businessProfile
     ? (JSON.parse(
         JSON.stringify({
@@ -562,6 +627,7 @@ export async function createShopWorkspace(
       shopCloseTime: DEFAULT_SHOP_CLOSE_TIME,
       lockStartDate: todayIso,
       lockedDates: {},
+      defaultSalaryRule: cleanDefaultSalaryRule,
       ...(cleanShopBizProfile ? { businessProfile: cleanShopBizProfile } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -664,6 +730,17 @@ export async function createShopWorkspace(
               ),
             }
           : {}),
+        ...(acct.commissionEnabled !== undefined
+          ? { commissionEnabled: Boolean(acct.commissionEnabled) }
+          : {}),
+        ...(acct.commissionRate !== undefined
+          ? {
+              commissionRate: Math.max(
+                0,
+                Math.min(100, Number(acct.commissionRate) || 0)
+              ),
+            }
+          : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -693,6 +770,8 @@ export async function createShopWorkspace(
         shopCloseTime: DEFAULT_SHOP_CLOSE_TIME,
         lockStartDate: todayIso,
         lockedDates: {},
+        defaultSalaryRule: cleanDefaultSalaryRule,
+        ...(cleanShopBizProfile ? { businessProfile: cleanShopBizProfile } : {}),
       },
       member: {
         uid: user.uid,
@@ -933,6 +1012,34 @@ export async function leaveShopWorkspace(user: User): Promise<void> {
   }
 }
 
+export async function removeJoinedShopFromUser(
+  user: User,
+  shopId: string
+): Promise<void> {
+  const safeShopId = sanitizeId(shopId, '');
+  if (!safeShopId) return;
+  const userRef = doc(db, 'users', user.uid);
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const existingIds = Array.isArray(data.shopIds)
+      ? (data.shopIds as string[])
+      : [];
+    const nextShopIds = existingIds.filter((id) => id !== safeShopId);
+    const currentActive = String(data.activeShopId || '');
+    const nextActiveShopId =
+      currentActive === safeShopId ? nextShopIds[0] || '' : currentActive;
+    await updateDoc(userRef, {
+      shopIds: nextShopIds,
+      activeShopId: nextActiveShopId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+  }
+}
+
 async function deleteDocsInChunks(
   docs: Array<{ ref: ReturnType<typeof doc> }>
 ): Promise<void> {
@@ -1078,6 +1185,8 @@ export async function addShopStaff(
     taMode?: 'monthly' | 'per_day';
     daEnabled?: boolean;
     daPercent?: number;
+    commissionEnabled?: boolean;
+    commissionRate?: number;
   }
 ): Promise<string> {
   const cleanStaffPhone = normalizeMobileNumber(payload.ph);
@@ -1149,6 +1258,17 @@ export async function addShopStaff(
       ...(payload.daPercent !== undefined
         ? { daPercent: Math.max(0, Math.min(200, Number(payload.daPercent) || 0)) }
         : {}),
+      ...(payload.commissionEnabled !== undefined
+        ? { commissionEnabled: Boolean(payload.commissionEnabled) }
+        : {}),
+      ...(payload.commissionRate !== undefined
+        ? {
+            commissionRate: Math.max(
+              0,
+              Math.min(100, Number(payload.commissionRate) || 0)
+            ),
+          }
+        : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1218,6 +1338,9 @@ export async function saveOwnerStaffPatch(
     post: string;
     ph: string;
     em: string;
+    staffAddress: string;
+    workplaceType: string;
+    workplaceLocation: string;
     linkedEmail: string;
     days: Record<string, DayEntry>;
     selfDays: Record<string, DayEntry>;
@@ -1230,6 +1353,12 @@ export async function saveOwnerStaffPatch(
     taMode: 'monthly' | 'per_day';
     daEnabled: boolean;
     daPercent: number;
+    commissionEnabled: boolean;
+    commissionRate: number;
+    salesTarget: number;
+    targetBonusAmount: number;
+    monthlyBonuses: Account['monthlyBonuses'];
+    monthlyCommissions: Account['monthlyCommissions'];
   }>,
   directoryPatch?: Partial<{
     name: string;
@@ -1254,6 +1383,12 @@ export async function saveOwnerStaffPatch(
         cleaned.em = clampStr(privatePatch.em, 200).toLowerCase();
         cleaned.linkedEmail = clampStr(privatePatch.em, 200).toLowerCase();
       }
+      if (privatePatch.staffAddress !== undefined)
+        cleaned.staffAddress = clampStr(privatePatch.staffAddress, 160);
+      if (privatePatch.workplaceType !== undefined)
+        cleaned.workplaceType = clampStr(privatePatch.workplaceType, 100);
+      if (privatePatch.workplaceLocation !== undefined)
+        cleaned.workplaceLocation = clampStr(privatePatch.workplaceLocation, 160);
       if (privatePatch.days !== undefined) cleaned.days = privatePatch.days;
       if (privatePatch.taEnabled !== undefined)
         cleaned.taEnabled = Boolean(privatePatch.taEnabled);
@@ -1271,6 +1406,38 @@ export async function saveOwnerStaffPatch(
           0,
           Math.min(100, Number(privatePatch.daPercent) || 0)
         );
+      if (privatePatch.commissionEnabled !== undefined)
+        cleaned.commissionEnabled = Boolean(privatePatch.commissionEnabled);
+      if (privatePatch.commissionRate !== undefined)
+        cleaned.commissionRate = Math.max(
+          0,
+          Math.min(100, Number(privatePatch.commissionRate) || 0)
+        );
+      if (privatePatch.salesTarget !== undefined)
+        cleaned.salesTarget = Math.max(
+          0,
+          Math.min(100000000, Math.round(Number(privatePatch.salesTarget) || 0))
+        );
+      if (privatePatch.targetBonusAmount !== undefined)
+        cleaned.targetBonusAmount = Math.max(
+          0,
+          Math.min(
+            10000000,
+            Math.round(Number(privatePatch.targetBonusAmount) || 0)
+          )
+        );
+      if (
+        privatePatch.monthlyBonuses !== undefined &&
+        typeof privatePatch.monthlyBonuses === 'object'
+      ) {
+        cleaned.monthlyBonuses = privatePatch.monthlyBonuses;
+      }
+      if (
+        privatePatch.monthlyCommissions !== undefined &&
+        typeof privatePatch.monthlyCommissions === 'object'
+      ) {
+        cleaned.monthlyCommissions = privatePatch.monthlyCommissions;
+      }
       if (privatePatch.selfDays !== undefined)
         cleaned.selfDays = privatePatch.selfDays;
       if (privatePatch.money !== undefined)
@@ -1443,7 +1610,16 @@ export async function saveStaffSelfProfile(
   shopId: string,
   staffId: string,
   uid: string,
-  patch: Partial<{ name: string; ph: string; photo: string; emo: string }>
+  patch: Partial<{
+    name: string;
+    post: string;
+    ph: string;
+    staffAddress: string;
+    workplaceType: string;
+    workplaceLocation: string;
+    photo: string;
+    emo: string;
+  }>
 ): Promise<void> {
   try {
     const dirClean: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -1464,6 +1640,13 @@ export async function saveStaffSelfProfile(
         hasMem = true;
       }
     }
+    if (patch.post !== undefined) {
+      const cleanPost = clampStr(patch.post, 80);
+      dirClean.post = cleanPost;
+      privClean.post = cleanPost;
+      hasDir = true;
+      hasPriv = true;
+    }
     if (patch.photo !== undefined) {
       dirClean.photo = clampStr(patch.photo, 380000);
       hasDir = true;
@@ -1481,6 +1664,18 @@ export async function saveStaffSelfProfile(
         memClean.phone = nextPh;
         hasMem = true;
       }
+    }
+    if (patch.staffAddress !== undefined) {
+      privClean.staffAddress = clampStr(patch.staffAddress, 160);
+      hasPriv = true;
+    }
+    if (patch.workplaceType !== undefined) {
+      privClean.workplaceType = clampStr(patch.workplaceType, 100);
+      hasPriv = true;
+    }
+    if (patch.workplaceLocation !== undefined) {
+      privClean.workplaceLocation = clampStr(patch.workplaceLocation, 160);
+      hasPriv = true;
     }
 
     const ops: Array<Promise<unknown>> = [];
@@ -1940,6 +2135,14 @@ export function subscribeShopWorkspace(
               sd.lockedDates && typeof sd.lockedDates === 'object'
                 ? (sd.lockedDates as Record<string, DayLockInfo>)
                 : {},
+            businessProfile:
+              sd.businessProfile && typeof sd.businessProfile === 'object'
+                ? (sd.businessProfile as BusinessSetupProfile)
+                : shop.businessProfile,
+            defaultSalaryRule:
+              sd.defaultSalaryRule && typeof sd.defaultSalaryRule === 'object'
+                ? sanitizeSalaryRule(sd.defaultSalaryRule, DEFAULT_26_SALARY_RULE)
+                : undefined,
           });
         },
         (err) => handleSnapshotError(err, OperationType.GET, shopPath)
@@ -1960,6 +2163,11 @@ export function subscribeShopWorkspace(
         post: String(p.post || dir?.post || ''),
         ph: String(p.ph || ''),
         em: String(p.em || ''),
+        ...(typeof p.staffAddress === 'string' ? { staffAddress: p.staffAddress } : {}),
+        ...(typeof p.workplaceType === 'string' ? { workplaceType: p.workplaceType } : {}),
+        ...(typeof p.workplaceLocation === 'string'
+          ? { workplaceLocation: p.workplaceLocation }
+          : {}),
         photo: dir?.photo || '',
         emo: dir?.emo || '',
         days: (p.days as Record<string, DayEntry>) || {},
@@ -1981,6 +2189,27 @@ export function subscribeShopWorkspace(
           : {}),
         ...(typeof p.daEnabled === 'boolean' ? { daEnabled: p.daEnabled } : {}),
         ...(typeof p.daPercent === 'number' ? { daPercent: p.daPercent } : {}),
+        ...(typeof p.commissionEnabled === 'boolean'
+          ? { commissionEnabled: p.commissionEnabled }
+          : {}),
+        ...(typeof p.commissionRate === 'number'
+          ? { commissionRate: p.commissionRate }
+          : {}),
+        ...(typeof p.salesTarget === 'number'
+          ? { salesTarget: p.salesTarget }
+          : {}),
+        ...(typeof p.targetBonusAmount === 'number'
+          ? { targetBonusAmount: p.targetBonusAmount }
+          : {}),
+        ...(p.monthlyBonuses && typeof p.monthlyBonuses === 'object'
+          ? { monthlyBonuses: p.monthlyBonuses as Account['monthlyBonuses'] }
+          : {}),
+        ...(p.monthlyCommissions && typeof p.monthlyCommissions === 'object'
+          ? {
+              monthlyCommissions:
+                p.monthlyCommissions as Account['monthlyCommissions'],
+            }
+          : {}),
       };
     });
     callbacks.onPrivateAccounts(merged);

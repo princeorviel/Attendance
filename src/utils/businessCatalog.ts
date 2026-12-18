@@ -1,13 +1,127 @@
+import type {
+  BusinessSetupProfile,
+  ShopRole,
+  ShopTradeType,
+  UserAccountType,
+} from '../types';
+
 export interface BusinessSubtypeOption {
   id: string;
   label: string;
   sub?: string;
 }
 
+export interface ShopTradeTypeOption {
+  id: ShopTradeType;
+  label: string;
+  shortLabel: string;
+  sub: string;
+}
+
+export const SHOP_TRADE_TYPE_OPTIONS: ShopTradeTypeOption[] = [
+  {
+    id: 'retailer',
+    label: 'Retailer',
+    shortLabel: 'Retailer',
+    sub: 'Direct counter & customer sales',
+  },
+  {
+    id: 'wholesaler',
+    label: 'Wholesaler',
+    shortLabel: 'Wholesaler',
+    sub: 'Bulk & party billing',
+  },
+  {
+    id: 'retail_wholesale',
+    label: 'Retail + Wholesale',
+    shortLabel: 'Retail & Wholesale',
+    sub: 'Both counter & bulk orders',
+  },
+  {
+    id: 'trader',
+    label: 'Trader',
+    shortLabel: 'Trader',
+    sub: 'Buying, stock & mandi trade',
+  },
+  {
+    id: 'distributor',
+    label: 'Distributor / Agency',
+    shortLabel: 'Distributor',
+    sub: 'Supply chain & stockist',
+  },
+];
+
+export function getShopTradeTypeLabel(
+  tradeType?: ShopTradeType | null
+): string {
+  if (!tradeType) return 'Retail Shop';
+  const found = SHOP_TRADE_TYPE_OPTIONS.find((o) => o.id === tradeType);
+  return found ? found.shortLabel : 'Retail Shop';
+}
+
+export function formatShopBusinessLabel(
+  subTypeLabel?: string | null,
+  tradeType?: ShopTradeType | null,
+  businessTypeId?: string | null
+): string {
+  const rawSub = (subTypeLabel || '').trim();
+  const bizId = (businessTypeId || '').trim().toLowerCase();
+  if (bizId && bizId !== 'shopkeeper' && bizId !== 'company') {
+    return rawSub;
+  }
+
+  // Extract clean primary noun from bilingual labels like "कपड़े / Garments" or "बर्तन / Utensils"
+  let base = rawSub;
+  if (base.includes('/')) {
+    const parts = base
+      .split('/')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    base = parts[parts.length - 1] || base;
+  }
+  // Remove redundant trailing "Shop" / "Store" so we never produce "Ration Store Retail Shop"
+  base = base
+    .replace(/\b(retail\s*&\s*wholesale|retail\s*shop|wholesale\s*shop|wholesaler|retailer|trader|distributor|store|shop)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  const effectiveTrade: ShopTradeType = tradeType || 'retailer';
+  switch (effectiveTrade) {
+    case 'retailer':
+      return base ? `${base} Retail Shop` : 'Retail Shop';
+    case 'wholesaler':
+      return base ? `${base} Wholesaler` : 'Wholesale Shop';
+    case 'retail_wholesale':
+      return base ? `${base} Retail & Wholesale` : 'Retail & Wholesale Shop';
+    case 'trader':
+      return base ? `${base} Trader` : 'Trading Shop';
+    case 'distributor':
+      return base ? `${base} Distributor` : 'Distributor / Agency';
+    default:
+      return base ? `${base} Retail Shop` : 'Retail Shop';
+  }
+}
+
+export function isRetailShopMode(
+  businessProfile?: BusinessSetupProfile | null,
+  userType?: UserAccountType,
+  cloudRole?: ShopRole | null
+): boolean {
+  if (cloudRole === 'staff') return false;
+  if (userType && userType !== 'shopkeeper') return false;
+  const tradeType = businessProfile?.shopTradeType;
+  if (tradeType) {
+    return tradeType === 'retailer' || tradeType === 'retail_wholesale';
+  }
+  const bizId = (businessProfile?.businessTypeId || '').trim().toLowerCase();
+  if (!bizId || bizId === 'shopkeeper') return true;
+  return false;
+}
+
 export interface BusinessCategoryOption {
   /** Unique UI selection key (e.g. 'shopkeeper', 'office', 'hotel_lodge', 'tuition') */
   key: string;
-  /** Underlying domain engine id ('shopkeeper' | 'office' | 'company' | 'factory' | 'service' | 'coaching' | 'landlord' | 'contractor') */
+  /** Underlying domain engine id ('shopkeeper' | 'office' | 'company' | 'factory' | 'transport' | 'service' | 'coaching' | 'landlord' | 'contractor') */
   businessTypeId: string;
   label: string;
   fullLabel: string;
@@ -28,8 +142,8 @@ export interface BusinessCategoryGroup {
 export const BUSINESS_CATEGORY_GROUPS: BusinessCategoryGroup[] = [
   {
     id: 'commercial',
-    title: 'Shop · Office · Company · Factory',
-    subtitle: 'Staff, Employees & Auto Payroll',
+    title: 'Shop · Office · Company · Factory · Transport',
+    subtitle: 'Staff, Drivers, Delivery & Auto Payroll',
     accent: 'indigo',
     items: [
       {
@@ -69,7 +183,7 @@ export const BUSINESS_CATEGORY_GROUPS: BusinessCategoryGroup[] = [
           { id: 'legal', label: 'Advocate / Legal', sub: 'Law & Consultancy' },
           { id: 'digital_agency', label: 'IT / Digital Agency', sub: 'Web, Design & Media' },
           { id: 'finance_office', label: 'Insurance / Finance', sub: 'Loan & Advisory' },
-          { id: 'transport_office', label: 'Transport / Courier', sub: 'Logistics & Booking' },
+          { id: 'transport_office', label: 'Booking / Dispatch Office', sub: 'Tickets & Desk Ops' },
         ],
       },
       {
@@ -86,7 +200,7 @@ export const BUSINESS_CATEGORY_GROUPS: BusinessCategoryGroup[] = [
           { id: 'sales_dist', label: 'Sales & Distribution', sub: 'Field Sales & FMCG' },
           { id: 'pharma', label: 'Pharma / Medical Co.', sub: 'MR & Healthcare' },
           { id: 'infra_co', label: 'Construction / Infra', sub: 'Projects & Civil' },
-          { id: 'ecommerce', label: 'E-Commerce / Logistics', sub: 'Delivery & Warehouse' },
+          { id: 'ecommerce', label: 'E-Commerce / Warehouse', sub: 'Inventory & Fulfillment' },
           { id: 'security_manpower', label: 'Security / Manpower', sub: 'Guards & Staffing' },
           { id: 'mfg_pvt', label: 'Manufacturing Pvt Ltd', sub: 'Corporate Plant' },
         ],
@@ -108,6 +222,23 @@ export const BUSINESS_CATEGORY_GROUPS: BusinessCategoryGroup[] = [
           { id: 'food_namkeen', label: 'Food / Namkeen Unit', sub: 'Snacks & Dairy' },
           { id: 'auto_workshop', label: 'Auto Workshop / Garage', sub: 'Machinery & Repair' },
           { id: 'printing_press', label: 'Printing / Press Unit', sub: 'Flex & Offset' },
+        ],
+      },
+      {
+        key: 'transport',
+        businessTypeId: 'transport',
+        label: 'Transport / Courier',
+        fullLabel: 'Transport & Courier',
+        defaultPlaceSuffix: 'Logistics',
+        subtypeQuestion: 'किस तरह की Transport / Courier सेवा है?',
+        subtypePlaceholder: 'या अपनी Transport / Courier सेवा लिखें...',
+        subtypes: [
+          { id: 'courier_parcel', label: 'Courier Franchise / Agency', sub: 'Booking Clerk, Delivery & Hub Staff' },
+          { id: 'cargo_agency', label: 'Express Cargo / Logistics', sub: 'Loaders, Dispatch & Godown Staff' },
+          { id: 'goods_transport', label: 'Goods Transport / Truck', sub: 'Truck Drivers, Helpers & Fleet Staff' },
+          { id: 'last_mile', label: 'Pickup & Delivery Riders', sub: 'Local Bike Riders & Area Runners' },
+          { id: 'packers_movers', label: 'Packers & Movers', sub: 'Packing Crew & Shifting Drivers' },
+          { id: 'cab_fleet', label: 'Cab / Taxi & Travel Fleet', sub: 'Car, Tempo & Tour Drivers' },
         ],
       },
     ],

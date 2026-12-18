@@ -1,13 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  BadgePercent,
+  Banknote,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Gift,
+  MonitorSmartphone,
   Plus,
   Share2,
+  SlidersHorizontal,
+  Target,
+  Trophy,
   UserPlus,
   Users,
   X,
@@ -19,18 +27,28 @@ import {
   MoneyEntry,
   MoneyEntryType,
   SalaryRule,
+  ShopCashCounterDay,
+  ShopExpenseAccount,
 } from '../types';
 import {
   MONTH_NAMES,
+  NEW_INSTALL_DEFAULT_SALARY_RULE,
   WEEKDAYS,
   calculateMonthSummary,
   formatDisplayDate,
   formatRs,
+  formatSalaryRuleLabel,
   getMoneyEntryNote,
+  getMonthCommissionSummary,
   getMonthDailyTaSummary,
   hasMoneyOnDate,
   makeDateKey,
 } from '../utils/hazri';
+import {
+  computeAutoDailyCashOutflows,
+  computeCashCounterSummary,
+  formatDenominationsSummary,
+} from '../utils/cashCounterService';
 import { calculateStaffStatutoryPayroll } from '../utils/businessCompliance';
 import { BusinessDomainConfig, getDomainConfigById } from '../utils/businessDomain';
 import { Avatar } from './Avatar';
@@ -39,6 +57,16 @@ import {
   DomainCollectionFinanceOverview,
   LandlordTenantsDashboard,
 } from './DomainDashboardViews';
+import { ShopSalaryRuleModal } from './ShopSalaryRuleModal';
+import {
+  SalesCommissionQuickModal,
+  StaffCommissionSavePayload,
+} from './SalesCommissionQuickModal';
+import {
+  SalesTargetBonusModal,
+  StaffTargetBonusSavePayload,
+} from './SalesTargetBonusModal';
+import { ShopCashCounterPanel } from './ShopCashCounterPanel';
 
 export function getShopStaffAccounts(accounts: Account[]): Account[] {
   const hasExplicitOwner = accounts.some((a) => a.roleLabel === 'owner');
@@ -68,6 +96,7 @@ interface ShopkeeperCommonProps {
   onOpenCalendar?: () => void;
   onOpenSummary?: () => void;
   onSelectStaff: (accountId: string, targetSlide?: 'duty' | 'calendar' | 'salary' | 'ledger') => void;
+  onInspectStaff?: (accountId: string) => void;
   onOpenCreateAccount: () => void;
   onOpenStaffSlip: (accountId: string) => void;
   onMarkStaffToday?: (accountId: string, status: AttendanceStatus) => void;
@@ -77,6 +106,26 @@ interface ShopkeeperCommonProps {
     accountId: string,
     entry: Omit<MoneyEntry, 'id'>
   ) => { ok: boolean; error?: string };
+  onSaveStaffCommission?: (
+    accountId: string,
+    dateKey: string,
+    payload: StaffCommissionSavePayload
+  ) => void;
+  onSaveStaffMonthlyCommission?: (
+    accountId: string,
+    ymKey: string,
+    payload: StaffCommissionSavePayload
+  ) => void;
+  onSaveStaffTargetBonus?: (payload: StaffTargetBonusSavePayload) => void;
+  onChangeShopSalaryRule?: (rule: SalaryRule) => void;
+  isRetailShop?: boolean;
+  shopTradeTypeLabel?: string;
+  cashCounterRecords?: Record<string, ShopCashCounterDay>;
+  onOpenCashGalla?: () => void;
+  shopExpenses?: ShopExpenseAccount[];
+  onCreateShopExpenseAccount?: (account: ShopExpenseAccount) => void;
+  onUpdateShopExpenseAccount?: (account: ShopExpenseAccount) => void;
+  onDeleteShopExpenseAccount?: (accountId: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -86,6 +135,8 @@ interface StaffSummaryRow {
   calc: ReturnType<typeof calculateMonthSummary>;
   todayStatus: AttendanceStatus;
   todayInTime?: string;
+  selfTodayStatus: AttendanceStatus;
+  selfTodayInTime?: string;
 }
 
 function useAllStaffSummaries(
@@ -113,12 +164,15 @@ function useAllStaffSummaries(
           defaultSalaryRule
         );
         const rec = acct.days?.[todayKey];
+        const selfRec = acct.selfDays?.[todayKey];
         return {
           account: acct,
           index: originalIdx,
           calc,
           todayStatus: rec?.s || '',
           todayInTime: rec?.inTime,
+          selfTodayStatus: selfRec?.s || '',
+          selfTodayInTime: selfRec?.inTime,
         };
       }),
     [staffAccounts, accounts, year, monthIndex, upToDate, todayKey, defaultSalaryRule]
@@ -152,6 +206,68 @@ const STATUS_BUTTONS: {
   },
 ];
 
+export interface RetailHomeGallaScreenProps {
+  accounts: Account[];
+  shopExpenses: ShopExpenseAccount[];
+  cashCounterRecords: Record<string, ShopCashCounterDay>;
+  activeShopName?: string;
+  tradeTypeLabel?: string;
+  year: number;
+  monthIndex: number;
+  todayKey: string;
+  upToDate: string;
+  gallaActiveDate: string;
+  onChangeGallaActiveDate: (dateKey: string) => void;
+  defaultSalaryRule?: SalaryRule;
+  businessProfile?: BusinessSetupProfile | null;
+  readOnlyFinance?: boolean;
+  onSaveCashCounterDay: (day: ShopCashCounterDay) => void;
+  onSaveStaffCommission?: (
+    accountId: string,
+    dateKey: string,
+    payload: StaffCommissionSavePayload
+  ) => void;
+  onSaveStaffMonthlyCommission?: (
+    accountId: string,
+    ymKey: string,
+    payload: StaffCommissionSavePayload
+  ) => void;
+  onSaveStaffTargetBonus?: (payload: StaffTargetBonusSavePayload) => void;
+  onOpenAttendance: () => void;
+  onToast: (msg: string) => void;
+}
+
+export const RetailHomeGallaScreen: React.FC<RetailHomeGallaScreenProps> = ({
+  accounts,
+  shopExpenses,
+  cashCounterRecords,
+  activeShopName,
+  tradeTypeLabel,
+  todayKey,
+  gallaActiveDate,
+  onChangeGallaActiveDate,
+  readOnlyFinance,
+  onSaveCashCounterDay,
+  onToast,
+}) => {
+  return (
+    <ShopCashCounterPanel
+      records={cashCounterRecords}
+      shopExpenses={shopExpenses}
+      staffAccounts={accounts}
+      activeShopName={activeShopName}
+      tradeTypeLabel={tradeTypeLabel}
+      isRetailShop={true}
+      todayKey={todayKey}
+      activeDate={gallaActiveDate}
+      onChangeActiveDate={onChangeGallaActiveDate}
+      readOnly={readOnlyFinance}
+      onSaveDay={onSaveCashCounterDay}
+      onToast={onToast}
+    />
+  );
+};
+
 export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (props) => {
   const {
     accounts,
@@ -163,13 +279,23 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
     defaultSalaryRule,
     businessProfile,
     domain: incomingDomain,
+    isRetailShop,
+    shopTradeTypeLabel,
+    cashCounterRecords,
+    shopExpenses,
+    onOpenCashGalla,
     readOnlyAttendance,
+    readOnlyFinance,
     canCreateAccount,
     onOpenCalendar,
     onSelectStaff,
+    onInspectStaff,
     onOpenCreateAccount,
     onMarkStaffToday,
     onMarkAllPresent,
+    onSaveStaffCommission,
+    onSaveStaffMonthlyCommission,
+    onSaveStaffTargetBonus,
     onToast,
   } = props;
   const domain = useMemo(
@@ -178,6 +304,10 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
   );
   const staffAccounts = useMemo(() => getShopStaffAccounts(accounts), [accounts]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'present' | 'absent'>('all');
+  const [commModalStaffId, setCommModalStaffId] = useState<string | null>(null);
+  const [commModalOpen, setCommModalOpen] = useState(false);
+  const [targetModalOpen, setTargetModalOpen] = useState(false);
+  const [targetModalMode, setTargetModalMode] = useState<'target' | 'festival'>('target');
   const rows = useAllStaffSummaries(
     accounts,
     year,
@@ -186,6 +316,95 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
     todayKey,
     defaultSalaryRule
   );
+  const activeYmKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+  const monthTotalCommission = useMemo(
+    () =>
+      rows.reduce(
+        (sum, r) =>
+          sum + getMonthCommissionSummary(r.account, activeYmKey, upToDate).total,
+        0
+      ),
+    [rows, activeYmKey, upToDate]
+  );
+
+  const retailIncentiveStats = useMemo(() => {
+    let totalBonus = 0;
+    let activeTargetsCount = 0;
+    let targetsHitCount = 0;
+    let topSellerName = '';
+    let topSellerSales = 0;
+    for (const r of rows) {
+      const dailyTa = getMonthDailyTaSummary(r.account, activeYmKey, upToDate);
+      const commission = getMonthCommissionSummary(
+        r.account,
+        activeYmKey,
+        upToDate
+      );
+      const st = calculateStaffStatutoryPayroll(
+        r.calc.salary,
+        r.calc.grossEarned,
+        businessProfile,
+        r.account,
+        dailyTa.total,
+        dailyTa.daysCount,
+        commission.total,
+        commission.daysCount,
+        commission.totalSales,
+        activeYmKey
+      );
+      totalBonus += st.totalBonusAmount;
+      if (st.salesTarget > 0) activeTargetsCount += 1;
+      if (st.targetAchieved) targetsHitCount += 1;
+      if (st.totalSalesAmount > topSellerSales) {
+        topSellerSales = st.totalSalesAmount;
+        topSellerName = r.account.name;
+      }
+    }
+    return {
+      totalBonus: Math.round(totalBonus),
+      activeTargetsCount,
+      targetsHitCount,
+      topSellerName,
+      topSellerSales: Math.round(topSellerSales),
+    };
+  }, [rows, businessProfile, activeYmKey, upToDate]);
+
+  const todayGallaSnapshot = useMemo(() => {
+    if (!isRetailShop) return null;
+    const todayRec = cashCounterRecords?.[todayKey];
+    const dayInput = todayRec || {
+      openingCash: 0,
+      cashSales: 0,
+      upiSales: 0,
+      cashIn: 0,
+      cashOut: 0,
+      includeShopExpenses: true,
+      includeStaffPayouts: true,
+    };
+    const autoOut = computeAutoDailyCashOutflows(
+      todayKey,
+      shopExpenses || [],
+      accounts
+    );
+    const computed = computeCashCounterSummary(dayInput, autoOut);
+    const openingNotes = formatDenominationsSummary(
+      todayRec?.openingDenominations
+    );
+    const hasActivity = Boolean(
+      todayRec ||
+        autoOut.combinedTotal > 0 ||
+        computed.expectedClosing !== 0 ||
+        dayInput.upiSales > 0
+    );
+    return {
+      computed,
+      openingCash: dayInput.openingCash,
+      totalInWithUpi: Math.round((computed.totalCashIn + dayInput.upiSales) * 100) / 100,
+      openingNotes,
+      hasActivity,
+      hasRecord: Boolean(todayRec),
+    };
+  }, [isRetailShop, cashCounterRecords, todayKey, shopExpenses, accounts]);
 
   const counts = useMemo(() => {
     let present = 0;
@@ -284,11 +503,44 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
 
   return (
     <div className="space-y-3">
+      {/* Compact Retail Home Shortcut Strip on Attendance tab (Retailers only — main Cash Galla Home opens on launch) */}
+      {isRetailShop && onOpenCashGalla && todayGallaSnapshot && (
+        <button
+          type="button"
+          onClick={onOpenCashGalla}
+          className="touch-manipulation flex w-full items-center justify-between gap-2 rounded-2xl border border-emerald-200/90 bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/40 px-3.5 py-2.5 text-left shadow-2xs transition-all hover:border-emerald-300 active:scale-[0.99] dark:border-emerald-800/70 dark:from-emerald-950/40 dark:via-slate-900 dark:to-teal-950/25"
+        >
+          <span className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-2xs">
+              <Banknote className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950 dark:text-emerald-100">
+                <span>Today&apos;s Cash Galla</span>
+                {shopTradeTypeLabel && (
+                  <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+                    {shopTradeTypeLabel}
+                  </span>
+                )}
+              </span>
+              <span className="font-mono-num block text-[11px] font-bold text-slate-600 tabular-nums dark:text-slate-300">
+                Closing {formatRs(todayGallaSnapshot.computed.expectedClosing)}
+                {todayGallaSnapshot.computed.difference === 0 ? ' · Matched ✓' : ''}
+              </span>
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white">
+            <span>Galla</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      )}
+
       {/* Today's All-Member Summary Card */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
               <span>{todayLabel}</span>
               {activeShopName && (
                 <>
@@ -297,6 +549,11 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
                     {activeShopName}
                   </span>
                 </>
+              )}
+              {isRetailShop && shopTradeTypeLabel && !onOpenCashGalla && (
+                <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  {shopTradeTypeLabel}
+                </span>
               )}
             </div>
             <h1 className="font-display mt-0.5 text-base font-bold text-slate-900 dark:text-white">
@@ -403,7 +660,7 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
                   `Marked ${counts.pending} pending ${domain.entityPlural.toLowerCase()} Present`
                 );
               }}
-              className={`touch-manipulation flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all active:scale-[0.985] ${
+              className={`touch-manipulation flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all active:scale-[0.985] ${
                 counts.pending > 0
                   ? 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-700'
                   : 'border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300'
@@ -412,8 +669,8 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>
                 {counts.pending > 0
-                  ? `Mark All Pending Present (${counts.pending})`
-                  : `All ${domain.entityPlural} Marked for Today`}
+                  ? `Mark All Present (${counts.pending})`
+                  : `All ${domain.entityPlural} Marked`}
               </span>
             </button>
           </div>
@@ -461,8 +718,24 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
           </div>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {filteredRows.map(({ account, index, calc, todayStatus, todayInTime }) => {
+            {filteredRows.map(({ account, index, calc, todayStatus, todayInTime, selfTodayStatus, selfTodayInTime }) => {
               const baseSal = calc.salary || calc.lastKnownSalary || 0;
+              const selfStatusLabel =
+                selfTodayStatus === 'P'
+                  ? 'Present'
+                  : selfTodayStatus === 'A'
+                    ? 'Absent'
+                    : selfTodayStatus === 'H'
+                      ? 'Half Day'
+                      : selfTodayStatus === 'L'
+                        ? 'Leave'
+                        : selfTodayStatus === 'O'
+                          ? 'Off'
+                          : '';
+              const selfDiffers = Boolean(
+                selfTodayStatus && todayStatus && selfTodayStatus !== todayStatus
+              );
+              const selfPendingOwner = Boolean(selfTodayStatus && !todayStatus);
               return (
                 <div
                   key={account.id}
@@ -486,24 +759,94 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
                         )}
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                       </div>
-                      <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                        {calc.salaryRule.customDailyRate &&
-                        calc.salaryRule.customDailyRate > 0
-                          ? `${formatRs(calc.salaryRule.customDailyRate)}/day`
-                          : baseSal > 0
-                            ? `${formatRs(baseSal)}/mo`
-                            : domain.copy.baseAmountNotSet}
-                        {' · '}
-                        <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                          {calc.counts.P}P
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="truncate">
+                          {calc.salaryRule.customDailyRate &&
+                          calc.salaryRule.customDailyRate > 0
+                            ? `${formatRs(calc.salaryRule.customDailyRate)}/day`
+                            : baseSal > 0
+                              ? `${formatRs(baseSal)}/mo`
+                              : domain.copy.baseAmountNotSet}
+                          {' · '}
+                          <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                            {calc.counts.P}P
+                          </span>
+                          {todayInTime || selfTodayInTime
+                            ? ` · In ${todayInTime || selfTodayInTime}`
+                            : ''}
                         </span>
-                        {todayInTime ? ` · In ${todayInTime}` : ''}
+                        {!readOnlyFinance &&
+                          (onSaveStaffMonthlyCommission ||
+                            onSaveStaffCommission) &&
+                          (() => {
+                            const staffMonthComm = getMonthCommissionSummary(
+                              account,
+                              activeYmKey,
+                              upToDate
+                            ).total;
+                            return (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCommModalStaffId(account.id);
+                                  setCommModalOpen(true);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setCommModalStaffId(account.id);
+                                    setCommModalOpen(true);
+                                  }
+                                }}
+                                className={`touch-manipulation inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-mono-num text-[10px] font-bold transition-colors ${
+                                  staffMonthComm > 0
+                                    ? 'bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300'
+                                    : 'bg-slate-100 text-teal-700 hover:bg-teal-50 dark:bg-slate-800 dark:text-teal-300'
+                                }`}
+                              >
+                                {staffMonthComm > 0
+                                  ? `Comm ₹${staffMonthComm}`
+                                  : account.commissionEnabled &&
+                                      (account.commissionRate || 0) > 0
+                                    ? `+ Comm (${account.commissionRate}%)`
+                                    : '+ Comm'}
+                              </span>
+                            );
+                          })()}
                       </div>
+                      {selfStatusLabel && (
+                        <div
+                          className={`mt-0.5 truncate text-[10.5px] font-semibold ${
+                            selfDiffers
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : selfPendingOwner
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          Staff marked: {selfStatusLabel}
+                          {!selfDiffers && !selfPendingOwner ? ' · Matched ✓' : ''}
+                        </div>
+                      )}
                     </div>
                   </button>
 
-                  {/* 1-Tap P / A / H / L Quick Buttons */}
+                  {/* 1-Tap P / A / H / L Quick Buttons + Developer Live View */}
                   <div className="flex shrink-0 items-center gap-1">
+                    {onInspectStaff && (
+                      <button
+                        type="button"
+                        onClick={() => onInspectStaff(account.id)}
+                        title={`Live View: ${account.name} (Mobile & Desktop)`}
+                        aria-label={`Live View ${account.name}`}
+                        className="touch-manipulation flex h-9 w-8 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition-colors hover:bg-emerald-100 active:scale-95 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      >
+                        <MonitorSmartphone className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     {STATUS_BUTTONS.map((btn) => {
                       const active = todayStatus === btn.code;
                       return (
@@ -532,6 +875,78 @@ export const ShopkeeperAttendanceOverview: React.FC<ShopkeeperCommonProps> = (pr
           </div>
         )}
       </section>
+
+      {!readOnlyFinance &&
+        (onSaveStaffMonthlyCommission || onSaveStaffCommission) && (
+          <SalesCommissionQuickModal
+            open={commModalOpen}
+            accounts={accounts}
+            initialStaffId={commModalStaffId}
+            initialMode="monthly"
+            year={year}
+            monthIndex={monthIndex}
+            todayKey={todayKey}
+            onClose={() => setCommModalOpen(false)}
+            onSave={(staffId, dk, payload) => {
+              onSaveStaffCommission?.(staffId, dk, payload);
+              const targetName =
+                accounts.find((a) => a.id === staffId)?.name || 'Staff';
+              onToast(
+                payload.commission > 0
+                  ? `${targetName} · Day Commission ${formatRs(payload.commission)} saved`
+                  : `${targetName} · Day Commission cleared`
+              );
+            }}
+            onSaveMonthly={
+              onSaveStaffMonthlyCommission
+                ? (staffId, targetYmKey, payload) => {
+                    onSaveStaffMonthlyCommission(staffId, targetYmKey, payload);
+                    const targetName =
+                      accounts.find((a) => a.id === staffId)?.name || 'Staff';
+                    onToast(
+                      payload.commission > 0
+                        ? `${targetName} · Monthly Commission ${formatRs(payload.commission)} saved`
+                        : payload.sales > 0
+                          ? `${targetName} · Monthly Sales ${formatRs(payload.sales)} saved`
+                          : `${targetName} · Monthly Commission cleared`
+                    );
+                  }
+                : undefined
+            }
+          />
+        )}
+
+      {!readOnlyFinance && onSaveStaffTargetBonus && (
+        <SalesTargetBonusModal
+          open={targetModalOpen}
+          accounts={accounts}
+          initialStaffId={null}
+          initialMode={targetModalMode}
+          year={year}
+          monthIndex={monthIndex}
+          upToDate={upToDate}
+          onClose={() => setTargetModalOpen(false)}
+          onSave={(payload) => {
+            onSaveStaffTargetBonus(payload);
+            const targetName =
+              accounts.find((a) => a.id === payload.targetAccountId)?.name ||
+              'Staff';
+            if (payload.mode === 'festival') {
+              onToast(
+                payload.festivalBonusAmount && payload.festivalBonusAmount > 0
+                  ? `${payload.applyToAllStaff ? 'All Staff' : targetName} · ${payload.festivalBonusLabel || 'Bonus'} ${formatRs(payload.festivalBonusAmount)} saved`
+                  : 'Festival bonus cleared'
+              );
+            } else {
+              onToast(
+                payload.salesTarget && payload.salesTarget > 0
+                  ? `${targetName} · Sales Target ${formatRs(payload.salesTarget)} saved`
+                  : `${targetName} · Sales Target cleared`
+              );
+            }
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -547,12 +962,55 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
     defaultSalaryRule,
     businessProfile,
     domain: incomingDomain,
+    isRetailShop,
+    shopTradeTypeLabel,
+    readOnlyFinance,
     onPrevMonth,
     onNextMonth,
     onOpenMonthPicker,
     onSelectStaff,
     onOpenStaffSlip,
+    onSaveStaffCommission,
+    onSaveStaffMonthlyCommission,
+    onSaveStaffTargetBonus,
+    onChangeShopSalaryRule,
+    onToast,
   } = props;
+  const [rulePickerOpen, setRulePickerOpen] = useState(false);
+  const [commModalOpen, setCommModalOpen] = useState(false);
+  const [commModalStaffId, setCommModalStaffId] = useState<string | null>(null);
+  const [targetModalOpen, setTargetModalOpen] = useState(false);
+  const [targetModalStaffId, setTargetModalStaffId] = useState<string | null>(null);
+  const [targetModalMode, setTargetModalMode] = useState<'target' | 'festival'>(
+    'target'
+  );
+
+  const daysInMonth = useMemo(
+    () => new Date(year, monthIndex + 1, 0).getDate(),
+    [year, monthIndex]
+  );
+  const totalWorkingDays = useMemo(() => {
+    let working = 0;
+    for (let d = 1; d <= daysInMonth; d++) {
+      if (new Date(year, monthIndex, d).getDay() !== 0) working++;
+    }
+    return working;
+  }, [year, monthIndex, daysInMonth]);
+
+  const activeRule: SalaryRule =
+    defaultSalaryRule || NEW_INSTALL_DEFAULT_SALARY_RULE;
+  const activeRuleLabel = useMemo(
+    () => formatSalaryRuleLabel(activeRule, totalWorkingDays, daysInMonth),
+    [activeRule, totalWorkingDays, daysInMonth]
+  );
+
+  const applyShopRule = (nextRule: SalaryRule, label: string) => {
+    if (!onChangeShopSalaryRule) return;
+    onChangeShopSalaryRule(nextRule);
+    setRulePickerOpen(false);
+    onToast(`Salary rule set: ${label}`);
+  };
+
   const domain = useMemo(
     () => incomingDomain || getDomainConfigById(businessProfile?.businessTypeId),
     [incomingDomain, businessProfile?.businessTypeId]
@@ -572,17 +1030,23 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
     () =>
       rows.map((r) => {
         const dailyTa = getMonthDailyTaSummary(r.account, ymKey, upToDate);
+        const commission = getMonthCommissionSummary(r.account, ymKey, upToDate);
         const statutory = calculateStaffStatutoryPayroll(
           r.calc.salary,
           r.calc.grossEarned,
           businessProfile,
           r.account,
           dailyTa.total,
-          dailyTa.daysCount
+          dailyTa.daysCount,
+          commission.total,
+          commission.daysCount,
+          commission.totalSales,
+          ymKey
         );
         return {
           ...r,
           dailyTa,
+          commission,
           statutory,
           adjustedNetBalance: r.calc.netBalance + statutory.netAdjustment,
         };
@@ -597,6 +1061,10 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
         earned: acc.earned + r.calc.grossEarned,
         advance: acc.advance + r.calc.totalAdvance + r.calc.totalLoanEmi,
         paid: acc.paid + r.calc.totalPayment,
+        taDa: acc.taDa + r.statutory.taAmount + r.statutory.daAmount,
+        commission: acc.commission + r.statutory.commissionAmount,
+        bonus: acc.bonus + r.statutory.totalBonusAmount,
+        totalSales: acc.totalSales + r.statutory.totalSalesAmount,
         allowances: acc.allowances + r.statutory.totalAllowances,
         statutoryDeductions:
           acc.statutoryDeductions + r.statutory.totalStatutoryDeductions,
@@ -606,10 +1074,32 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
         earned: 0,
         advance: 0,
         paid: 0,
+        taDa: 0,
+        commission: 0,
+        bonus: 0,
+        totalSales: 0,
         allowances: 0,
         statutoryDeductions: 0,
       }
     );
+  }, [enrichedRows]);
+
+  const leaderboardRows = useMemo(() => {
+    const active = enrichedRows.filter(
+      (r) =>
+        r.statutory.totalSalesAmount > 0 ||
+        r.statutory.salesTarget > 0 ||
+        r.statutory.totalBonusAmount > 0
+    );
+    return [...active].sort((a, b) => {
+      if (b.statutory.totalSalesAmount !== a.statutory.totalSalesAmount) {
+        return b.statutory.totalSalesAmount - a.statutory.totalSalesAmount;
+      }
+      if (b.statutory.targetProgressPct !== a.statutory.targetProgressPct) {
+        return b.statutory.targetProgressPct - a.statutory.targetProgressPct;
+      }
+      return b.statutory.totalBonusAmount - a.statutory.totalBonusAmount;
+    });
   }, [enrichedRows]);
 
   // Landlord (Rent) & Coaching (Fees) use dedicated Collection-Model Overview
@@ -649,10 +1139,17 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-              {activeShopName
-                ? `${activeShopName} · ${domain.tabs.salary}`
-                : domain.copy.financeTitle}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+              <span>
+                {activeShopName
+                  ? `${activeShopName} · ${domain.tabs.salary}`
+                  : domain.copy.financeTitle}
+              </span>
+              {isRetailShop && shopTradeTypeLabel && (
+                <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-extrabold tracking-normal text-emerald-800 normal-case dark:bg-emerald-950/70 dark:text-emerald-300">
+                  {shopTradeTypeLabel}
+                </span>
+              )}
             </div>
             <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               All {rows.length} {domain.entityPlural.toLowerCase()} combined
@@ -721,11 +1218,24 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
             </div>
           </div>
         </div>
-        {(totals.allowances > 0 || totals.statutoryDeductions > 0) && (
+        {(totals.taDa > 0 ||
+          totals.commission > 0 ||
+          totals.bonus > 0 ||
+          totals.statutoryDeductions > 0) && (
           <div className="mt-2.5 flex flex-wrap items-center justify-center gap-3 rounded-xl border border-indigo-100/80 bg-indigo-50/50 px-3 py-1.5 text-[11px] font-semibold dark:border-indigo-900/50 dark:bg-indigo-950/30">
-            {totals.allowances > 0 && (
+            {totals.taDa > 0 && (
               <span className="text-emerald-700 dark:text-emerald-300">
-                TA/DA: + {formatRs(totals.allowances)}
+                TA/DA: + {formatRs(totals.taDa)}
+              </span>
+            )}
+            {totals.commission > 0 && (
+              <span className="text-teal-700 dark:text-teal-300">
+                Sales Comm: + {formatRs(totals.commission)}
+              </span>
+            )}
+            {totals.bonus > 0 && (
+              <span className="text-amber-700 dark:text-amber-300">
+                Bonus: + {formatRs(totals.bonus)}
               </span>
             )}
             {totals.statutoryDeductions > 0 && (
@@ -735,7 +1245,276 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
             )}
           </div>
         )}
+
+        {/* Sales Commission + Targets & Bonus (Special Retail Cards for Retailers; compact neutral buttons for Wholesale/Other) */}
+        {!readOnlyFinance &&
+          (onSaveStaffMonthlyCommission ||
+            onSaveStaffCommission ||
+            onSaveStaffTargetBonus) &&
+          rows.length > 0 && (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {(onSaveStaffMonthlyCommission || onSaveStaffCommission) &&
+                (isRetailShop ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommModalStaffId(null);
+                      setCommModalOpen(true);
+                    }}
+                    className={`touch-manipulation flex min-h-[54px] items-center gap-2.5 rounded-xl border border-teal-200/90 bg-gradient-to-br from-teal-50/90 to-white px-3 py-2 text-left transition-all hover:border-teal-300 active:scale-[0.985] dark:border-teal-800/80 dark:from-teal-950/50 dark:to-slate-900 ${
+                      !onSaveStaffTargetBonus ? 'col-span-2' : ''
+                    }`}
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-600 text-white shadow-2xs">
+                      <BadgePercent className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[10.5px] font-extrabold text-teal-700 uppercase dark:text-teal-300">
+                        Commission
+                      </span>
+                      <span className="font-mono-num block truncate text-xs font-extrabold text-slate-900 tabular-nums dark:text-white">
+                        {totals.commission > 0
+                          ? formatRs(totals.commission)
+                          : '+ Add Monthly'}
+                      </span>
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommModalStaffId(null);
+                      setCommModalOpen(true);
+                    }}
+                    className={`touch-manipulation flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-all hover:bg-slate-100 active:scale-[0.985] dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 ${
+                      !onSaveStaffTargetBonus ? 'col-span-2' : ''
+                    }`}
+                  >
+                    <BadgePercent className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                    <span className="truncate">
+                      {totals.commission > 0
+                        ? `Commission (${formatRs(totals.commission)})`
+                        : '+ Commission'}
+                    </span>
+                  </button>
+                ))}
+              {onSaveStaffTargetBonus &&
+                (isRetailShop ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetModalStaffId(null);
+                      setTargetModalMode('target');
+                      setTargetModalOpen(true);
+                    }}
+                    className={`touch-manipulation flex min-h-[54px] items-center gap-2.5 rounded-xl border border-amber-200/90 bg-gradient-to-br from-amber-50/95 to-white px-3 py-2 text-left transition-all hover:border-amber-300 active:scale-[0.985] dark:border-amber-800/80 dark:from-amber-950/50 dark:to-slate-900 ${
+                      !(onSaveStaffMonthlyCommission || onSaveStaffCommission)
+                        ? 'col-span-2'
+                        : ''
+                    }`}
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-2xs">
+                      <Gift className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[10.5px] font-extrabold text-amber-700 uppercase dark:text-amber-300">
+                        Target &amp; Bonus
+                      </span>
+                      <span className="font-mono-num block truncate text-xs font-extrabold text-slate-900 tabular-nums dark:text-white">
+                        {totals.bonus > 0 ? formatRs(totals.bonus) : '+ Set Target'}
+                      </span>
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetModalStaffId(null);
+                      setTargetModalMode('target');
+                      setTargetModalOpen(true);
+                    }}
+                    className={`touch-manipulation flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 transition-all hover:bg-slate-100 active:scale-[0.985] dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 ${
+                      !(onSaveStaffMonthlyCommission || onSaveStaffCommission)
+                        ? 'col-span-2'
+                        : ''
+                    }`}
+                  >
+                    <Gift className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                    <span className="truncate">
+                      {totals.bonus > 0
+                        ? `Bonus (${formatRs(totals.bonus)})`
+                        : 'Targets & Bonus'}
+                    </span>
+                  </button>
+                ))}
+            </div>
+          )}
+
+        {/* Compact Shop Salary Rule Trigger -> Opens Full-Page Salary Rule Screen */}
+        <div className="mt-3 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 text-[11.5px]">
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+              <span className="text-slate-500 dark:text-slate-400">
+                Salary Rule:
+              </span>
+              <span className="truncate font-bold text-slate-900 dark:text-white">
+                {activeRuleLabel}
+              </span>
+            </div>
+            {onChangeShopSalaryRule && (
+              <button
+                type="button"
+                onClick={() => setRulePickerOpen(true)}
+                className="touch-manipulation inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+              >
+                <span>Change</span>
+                <ChevronRight className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {onChangeShopSalaryRule && (
+          <ShopSalaryRuleModal
+            open={rulePickerOpen}
+            shopName={activeShopName}
+            year={year}
+            monthIndex={monthIndex}
+            daysInMonth={daysInMonth}
+            totalWorkingDays={totalWorkingDays}
+            sampleSalary={
+              enrichedRows.find((r) => r.calc.salary > 0)?.calc.salary || 10000
+            }
+            activeRule={activeRule}
+            onClose={() => setRulePickerOpen(false)}
+            onApplyRule={applyShopRule}
+            onToast={onToast}
+          />
+        )}
       </section>
+
+      {/* Sales Target & Top Performer Leaderboard */}
+      {leaderboardRows.length > 0 && (
+        <section className="overflow-hidden rounded-2xl border border-amber-200/80 bg-white shadow-2xs dark:border-amber-900/50 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2 border-b border-amber-100 bg-amber-50/60 px-4 py-2.5 dark:border-amber-900/40 dark:bg-amber-950/25">
+            <div className="flex min-w-0 items-center gap-2">
+              <Trophy className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-extrabold text-slate-900 dark:text-white">
+                  Sales Targets & Top Sellers
+                </div>
+                <div className="font-mono-num text-[10.5px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                  {totals.totalSales > 0
+                    ? `Month Sales ${formatRs(totals.totalSales)}`
+                    : `${MONTH_NAMES[monthIndex].slice(0, 3)} ${year}`}
+                  {totals.bonus > 0 ? ` · Total Bonus ${formatRs(totals.bonus)}` : ''}
+                </div>
+              </div>
+            </div>
+            {!readOnlyFinance && onSaveStaffTargetBonus && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetModalStaffId(null);
+                  setTargetModalMode('festival');
+                  setTargetModalOpen(true);
+                }}
+                className="touch-manipulation inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-amber-800 transition-colors hover:bg-amber-50 dark:border-amber-800/70 dark:bg-slate-900 dark:text-amber-300"
+              >
+                <Gift className="h-3.5 w-3.5" />
+                <span>Festival Bonus</span>
+              </button>
+            )}
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {leaderboardRows.map(({ account, index, statutory }, rankIdx) => {
+              const isTopSeller = rankIdx === 0 && statutory.totalSalesAmount > 0;
+              const barPct = Math.min(100, Math.max(0, statutory.targetProgressPct));
+              return (
+                <div key={account.id} className="px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="relative shrink-0">
+                        <Avatar account={account} index={index} size="sm" />
+                        {isTopSeller && (
+                          <span
+                            title="Top Seller"
+                            className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-[9px] font-black text-white shadow-xs"
+                          >
+                            1
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                            {account.name}
+                          </span>
+                          {isTopSeller && (
+                            <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                              #1 Top Seller
+                            </span>
+                          )}
+                          {statutory.targetAchieved && (
+                            <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                              Target Hit
+                              {statutory.targetBonusAmount > 0
+                                ? ` +${formatRs(statutory.targetBonusAmount)}`
+                                : ' ✓'}
+                            </span>
+                          )}
+                          {statutory.festivalBonusAmount > 0 && (
+                            <span className="rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300">
+                              {statutory.festivalBonusLabel} +
+                              {formatRs(statutory.festivalBonusAmount)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono-num mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                          Sales {formatRs(statutory.totalSalesAmount)}
+                          {statutory.salesTarget > 0
+                            ? ` / Target ${formatRs(statutory.salesTarget)} (${statutory.targetProgressPct}%)`
+                            : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    {!readOnlyFinance && onSaveStaffTargetBonus && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetModalStaffId(account.id);
+                          setTargetModalMode('target');
+                          setTargetModalOpen(true);
+                        }}
+                        aria-label={`Edit target and bonus for ${account.name}`}
+                        className="touch-manipulation flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-amber-50 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      >
+                        <Target className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {statutory.salesTarget > 0 && (
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          statutory.targetAchieved
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-500'
+                        }`}
+                        style={{ width: `${barPct}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Member-Wise Payroll Breakdown */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
@@ -760,9 +1539,20 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
                     <span className="truncate text-sm font-bold text-slate-900 dark:text-white">
                       {account.name}
                     </span>
+                    {calc.salaryRule.customDailyRate &&
+                    calc.salaryRule.customDailyRate > 0 ? (
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                        दिहाड़ी
+                      </span>
+                    ) : null}
                     {account.post && (
                       <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
                         {account.post}
+                      </span>
+                    )}
+                    {statutory.targetAchieved && (
+                      <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                        Target Hit
                       </span>
                     )}
                   </div>
@@ -771,12 +1561,18 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
                     {calc.counts.H > 0 ? ` · ${calc.counts.H}H` : ''}
                     {calc.salaryRule.customDailyRate &&
                     calc.salaryRule.customDailyRate > 0
-                      ? ` · ${formatRs(calc.salaryRule.customDailyRate)}/day`
+                      ? ` · ${formatRs(calc.salaryRule.customDailyRate)}/दिन`
                       : calc.salary > 0
                         ? ` · Base ${formatRs(calc.salary)}`
                         : ' · Tap to set salary'}
                     {statutory.taAmount > 0
                       ? ` · TA +${formatRs(statutory.taAmount)}`
+                      : ''}
+                    {statutory.commissionAmount > 0
+                      ? ` · Comm +${formatRs(statutory.commissionAmount)}`
+                      : ''}
+                    {statutory.totalBonusAmount > 0
+                      ? ` · Bonus +${formatRs(statutory.totalBonusAmount)}`
                       : ''}
                     {statutory.totalStatutoryDeductions > 0
                       ? ` · Ded ${formatRs(statutory.totalStatutoryDeductions)}`
@@ -805,6 +1601,21 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
                   </div>
                 </button>
 
+                {!readOnlyFinance && onSaveStaffCommission && (
+                  <button
+                    type="button"
+                    aria-label={`Add commission for ${account.name}`}
+                    title={`Add Sales Commission for ${account.name}`}
+                    onClick={() => {
+                      setCommModalStaffId(account.id);
+                      setCommModalOpen(true);
+                    }}
+                    className="touch-manipulation flex h-9 w-9 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-700 transition-colors hover:bg-teal-100 dark:border-teal-900/60 dark:bg-teal-950/50 dark:text-teal-300"
+                  >
+                    <BadgePercent className="h-4 w-4" />
+                  </button>
+                )}
+
                 <button
                   type="button"
                   aria-label={`Salary slip for ${account.name}`}
@@ -818,6 +1629,84 @@ export const ShopkeeperSalaryOverview: React.FC<ShopkeeperCommonProps> = (props)
           ))}
         </div>
       </section>
+
+      {!readOnlyFinance &&
+        (onSaveStaffMonthlyCommission || onSaveStaffCommission) && (
+          <SalesCommissionQuickModal
+            open={commModalOpen}
+            accounts={accounts}
+            initialStaffId={commModalStaffId}
+            initialMode="monthly"
+            year={year}
+            monthIndex={monthIndex}
+            todayKey={todayKey}
+            onClose={() => setCommModalOpen(false)}
+            onSave={(staffId, dk, payload) => {
+              onSaveStaffCommission?.(staffId, dk, payload);
+              const targetName =
+                accounts.find((a) => a.id === staffId)?.name || 'Staff';
+              onToast(
+                payload.commission > 0
+                  ? `${targetName} · Day Commission ${formatRs(payload.commission)} saved`
+                  : `${targetName} · Day Commission cleared`
+              );
+            }}
+            onSaveMonthly={
+              onSaveStaffMonthlyCommission
+                ? (staffId, targetYmKey, payload) => {
+                    onSaveStaffMonthlyCommission(staffId, targetYmKey, payload);
+                    const targetName =
+                      accounts.find((a) => a.id === staffId)?.name || 'Staff';
+                    onToast(
+                      payload.commission > 0
+                        ? `${targetName} · Monthly Commission ${formatRs(payload.commission)} saved`
+                        : payload.sales > 0
+                          ? `${targetName} · Monthly Sales ${formatRs(payload.sales)} saved`
+                          : `${targetName} · Monthly Commission cleared`
+                    );
+                  }
+                : undefined
+            }
+          />
+        )}
+
+      {!readOnlyFinance && onSaveStaffTargetBonus && (
+        <SalesTargetBonusModal
+          open={targetModalOpen}
+          accounts={accounts}
+          initialStaffId={targetModalStaffId}
+          initialMode={targetModalMode}
+          year={year}
+          monthIndex={monthIndex}
+          upToDate={upToDate}
+          onClose={() => setTargetModalOpen(false)}
+          onSave={(payload) => {
+            onSaveStaffTargetBonus(payload);
+            const targetName =
+              accounts.find((a) => a.id === payload.targetAccountId)?.name ||
+              'Staff';
+            if (payload.mode === 'target') {
+              onToast(
+                (payload.salesTarget || 0) > 0
+                  ? `${targetName} · Monthly target ${formatRs(payload.salesTarget || 0)} saved`
+                  : `${targetName} · Monthly target cleared`
+              );
+            } else if (payload.applyToAllStaff) {
+              onToast(
+                (payload.festivalBonusAmount || 0) > 0
+                  ? `${payload.festivalBonusLabel || 'Bonus'} ${formatRs(payload.festivalBonusAmount || 0)} added to all staff`
+                  : `Month bonus cleared for all staff`
+              );
+            } else {
+              onToast(
+                (payload.festivalBonusAmount || 0) > 0
+                  ? `${targetName} · ${payload.festivalBonusLabel || 'Bonus'} ${formatRs(payload.festivalBonusAmount || 0)} saved`
+                  : `${targetName} · Month bonus cleared`
+              );
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronRight,
   Crown,
   ImagePlus,
   IndianRupee,
@@ -14,6 +15,7 @@ import {
   Phone,
   Plus,
   ShieldCheck,
+  SlidersHorizontal,
   Smile,
   Sparkles,
   Store,
@@ -23,11 +25,23 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { Account, LocalShop, ShopRole, UserAccountType } from '../types';
 import {
+  Account,
+  LocalShop,
+  SalaryRule,
+  ShopRole,
+  ShopTradeType,
+  UserAccountType,
+} from '../types';
+import {
+  DEFAULT_26_SALARY_RULE,
   EMOJI_PRESETS,
+  buildFixedDaysSalaryRule,
   formatRs,
+  formatSalaryRuleLabel,
+  isShopSalaryRuleConfirmed,
   isValidMobileNumber,
+  markShopSalaryRuleConfirmed,
   normalizeMobileNumber,
   readStaffSalaryInputFromSalMap,
   resizeSquareAvatar,
@@ -36,7 +50,9 @@ import {
   BusinessDomainConfig,
   getDomainConfigById,
 } from '../utils/businessDomain';
+import { SHOP_TRADE_TYPE_OPTIONS } from '../utils/businessCatalog';
 import { Avatar } from './Avatar';
+import { ShopSalaryRuleModal } from './ShopSalaryRuleModal';
 import {
   FloatingHeaderRow,
   FloatingPopupOverlay,
@@ -78,6 +94,8 @@ interface AccountModalProps {
       taMode?: 'monthly' | 'per_day';
       daEnabled?: boolean;
       daPercent?: number;
+      commissionEnabled?: boolean;
+      commissionRate?: number;
     }
   ) => Promise<void> | void;
   onDeleteAccount: (id: string) => void;
@@ -86,7 +104,16 @@ interface AccountModalProps {
     shopName: string;
     ownerName: string;
     ownerPhone: string;
+    defaultSalaryRule?: SalaryRule;
+    tradeType?: ShopTradeType;
   }) => void;
+  onDeleteLocalShop?: (shopId: string) => void;
+  salaryRuleShopKey?: string;
+  shopDefaultSalaryRule?: SalaryRule;
+  onChangeShopDefaultSalaryRule?: (
+    rule: SalaryRule,
+    options?: { setAsDefault?: boolean; applyToAllStaff?: boolean }
+  ) => void;
   onOpenStoryComposer: () => void;
   onOpenStoryViewer: (accountId: string) => void;
   onOpenShopTeam?: () => void;
@@ -96,6 +123,7 @@ interface AccountModalProps {
 
 const POST_SUGGESTIONS_BY_DOMAIN: Record<string, string[]> = {
   factory: ['Machine Operator', 'Helper', 'Driver', 'Supervisor', 'Packer', 'Loader'],
+  transport: ['Delivery Rider', 'Truck / Van Driver', 'Booking Clerk', 'Loader / Helper', 'Hub Supervisor', 'Dispatcher'],
   office: ['Computer Operator', 'Accountant', 'Receptionist', 'Sales Executive', 'Driver', 'Manager'],
   company: ['Computer Operator', 'Accountant', 'Sales Executive', 'Manager', 'Technician', 'Driver'],
   clinic: ['Compounder', 'Nurse', 'Receptionist', 'Lab Technician', 'Driver', 'Helper'],
@@ -122,6 +150,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onDeleteAccount,
   onSwitchLocalShop,
   onCreateLocalShop,
+  onDeleteLocalShop,
+  salaryRuleShopKey = '',
+  shopDefaultSalaryRule,
+  onChangeShopDefaultSalaryRule,
   onOpenStoryComposer,
   onOpenStoryViewer,
   onOpenShopTeam,
@@ -162,16 +194,32 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [photo, setPhoto] = useState('');
   const [emo, setEmo] = useState('');
 
-  // Per-staff TA / DA controls (blank by default; never auto-filled)
+  // Per-staff TA / DA / Sales Commission controls (blank by default; never auto-filled)
   const [enableTa, setEnableTa] = useState(false);
   const [taMode, setTaMode] = useState<'monthly' | 'per_day'>('monthly');
   const [taAmount, setTaAmount] = useState('');
   const [enableDa, setEnableDa] = useState(false);
   const [daPercent, setDaPercent] = useState('');
+  const [enableCommission, setEnableCommission] = useState(false);
+  const [commissionRate, setCommissionRate] = useState('');
 
   const [newShopName, setNewShopName] = useState('');
   const [newShopOwnerName, setNewShopOwnerName] = useState('');
   const [newShopOwnerPhone, setNewShopOwnerPhone] = useState('');
+  const [newShopTradeType, setNewShopTradeType] =
+    useState<ShopTradeType>('retailer');
+  const [newShopSalaryRule, setNewShopSalaryRule] = useState<SalaryRule>(
+    DEFAULT_26_SALARY_RULE
+  );
+  const [salaryRulePickerTarget, setSalaryRulePickerTarget] = useState<
+    null | 'newShop' | 'firstStaff'
+  >(null);
+  const [showFirstTimeRuleStep, setShowFirstTimeRuleStep] = useState(false);
+  const [quickPreset, setQuickPreset] = useState<
+    'calendar_days' | 'working_days' | 'fixed_30' | 'fixed_26'
+  >('fixed_26');
+  const [quickSundayPaid, setQuickSundayPaid] = useState(false);
+  const [confirmDeleteShopId, setConfirmDeleteShopId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [photoHint, setPhotoHint] = useState('');
@@ -202,6 +250,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setDaPercent(
         acct.daEnabled && (acct.daPercent || 0) > 0 ? String(acct.daPercent) : ''
       );
+      setEnableCommission(Boolean(acct.commissionEnabled));
+      setCommissionRate(
+        acct.commissionEnabled && (acct.commissionRate || 0) > 0
+          ? String(acct.commissionRate)
+          : ''
+      );
     } else {
       setName('');
       setPost('');
@@ -216,6 +270,37 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setTaAmount('');
       setEnableDa(false);
       setDaPercent('');
+      setEnableCommission(false);
+      setCommissionRate('');
+    }
+  };
+
+  const resolvedShopRuleKey = salaryRuleShopKey || activeShopId || '';
+  const nonOwnerStaffCount = accounts.filter(
+    (a) => a.roleLabel !== 'owner'
+  ).length;
+
+  const shouldPromptFirstTimeSalaryRule = () =>
+    activeDomain.mode === 'payroll' &&
+    allowManageStaff &&
+    Boolean(onChangeShopDefaultSalaryRule) &&
+    Boolean(resolvedShopRuleKey) &&
+    nonOwnerStaffCount === 0 &&
+    !isShopSalaryRuleConfirmed(resolvedShopRuleKey);
+
+  const initQuickRuleDraft = (rule: SalaryRule) => {
+    if (rule.basis === 'calendar_days') {
+      setQuickPreset('calendar_days');
+      setQuickSundayPaid(rule.sundayPaid !== false);
+    } else if (rule.basis === 'working_days') {
+      setQuickPreset('working_days');
+      setQuickSundayPaid(false);
+    } else if (rule.customDays === 30) {
+      setQuickPreset('fixed_30');
+      setQuickSundayPaid(Boolean(rule.sundayPaid));
+    } else {
+      setQuickPreset('fixed_26');
+      setQuickSundayPaid(Boolean(rule.sundayPaid));
     }
   };
 
@@ -226,12 +311,23 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setMode(effectiveMode);
     setConfirmDeleteId(null);
     setFormError('');
+    setNewShopTradeType('retailer');
+    setNewShopSalaryRule(DEFAULT_26_SALARY_RULE);
+    setSalaryRulePickerTarget(null);
     if (effectiveMode === 'edit') {
+      setShowFirstTimeRuleStep(false);
       populateForm(currentAccount);
     } else if (effectiveMode === 'add') {
       populateForm(null);
+      const needsPrompt = shouldPromptFirstTimeSalaryRule();
+      setShowFirstTimeRuleStep(needsPrompt);
+      if (needsPrompt) {
+        initQuickRuleDraft(shopDefaultSalaryRule || DEFAULT_26_SALARY_RULE);
+      }
+    } else {
+      setShowFirstTimeRuleStep(false);
     }
-  }, [isOpen, initialMode, currentAccount, allowManageStaff]);
+  }, [isOpen, initialMode, currentAccount, allowManageStaff, resolvedShopRuleKey]);
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -242,11 +338,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !salaryRulePickerTarget) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, salaryRulePickerTarget]);
 
   if (!isOpen) return null;
 
@@ -311,6 +407,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     const parsedDa = enableDa
       ? Math.max(0, Math.min(100, Number(daPercent) || 0))
       : 0;
+    const parsedCommRate = enableCommission
+      ? Math.max(0, Math.min(100, Number(commissionRate) || 0))
+      : 0;
     const parsedSalary = Math.max(0, Math.round(Number(salaryAmount) || 0));
 
     setSaving(true);
@@ -332,6 +431,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               taMode: enableTa ? taMode : 'monthly',
               daEnabled: enableDa,
               daPercent: parsedDa,
+              commissionEnabled: enableCommission,
+              commissionRate: parsedCommRate,
             }
           : {}),
       });
@@ -365,12 +466,29 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       shopName: sName,
       ownerName: oName,
       ownerPhone: oPhone,
+      defaultSalaryRule: newShopSalaryRule,
+      tradeType: newShopTradeType,
     });
     setNewShopName('');
     setNewShopOwnerName('');
     setNewShopOwnerPhone('');
+    setNewShopTradeType('retailer');
+    setNewShopSalaryRule(DEFAULT_26_SALARY_RULE);
     setMode('list');
   };
+
+  const resolvedDateParts = resolvedYM.split('-');
+  const ruleYear = Number(resolvedDateParts[0]) || new Date().getFullYear();
+  const ruleMonthIndex = Math.max(
+    0,
+    Math.min(11, (Number(resolvedDateParts[1]) || new Date().getMonth() + 1) - 1)
+  );
+  const ruleDaysInMonth = new Date(ruleYear, ruleMonthIndex + 1, 0).getDate();
+  let ruleWorkingDays = 0;
+  for (let d = 1; d <= ruleDaysInMonth; d++) {
+    if (new Date(ruleYear, ruleMonthIndex, d).getDay() !== 0) ruleWorkingDays++;
+  }
+  const effectiveShopRule = shopDefaultSalaryRule || DEFAULT_26_SALARY_RULE;
 
   const previewInitial = (name.trim().charAt(0) || '+').toUpperCase();
 
@@ -475,6 +593,64 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </span>
             </label>
 
+            {/* Trade / Shop Business Type Selector */}
+            <div className="w-full rounded-[24px] border border-white/90 bg-white/94 p-3 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+              <div className="mb-2 flex items-center justify-between px-1">
+                <span className="text-[10.5px] font-bold tracking-wide text-slate-500 uppercase">
+                  Shop / Trade Type
+                </span>
+                <span className="text-[10.5px] font-bold text-[#ff2b7a]">
+                  Cash Galla & Retail Hub
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {SHOP_TRADE_TYPE_OPTIONS.map((opt) => {
+                  const active = newShopTradeType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setNewShopTradeType(opt.id)}
+                      className={`touch-manipulation min-h-[36px] rounded-full border px-3 py-1 text-[11.5px] font-bold transition-all active:scale-95 ${
+                        active
+                          ? 'border-[#ff2b7a] bg-[#ff2b7a] text-white shadow-sm'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Independent Default Salary Rule for New Shop */}
+            <button
+              type="button"
+              onClick={() => setSalaryRulePickerTarget('newShop')}
+              className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 text-left shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-colors hover:bg-white"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                <SlidersHorizontal className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                  {activeDomain.placeSingular} Default Salary Rule
+                </span>
+                <span className="block truncate text-[13px] font-bold text-slate-900">
+                  {formatSalaryRuleLabel(
+                    newShopSalaryRule,
+                    ruleWorkingDays,
+                    ruleDaysInMonth
+                  )}
+                </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700">
+                <span>Change</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </span>
+            </button>
+
             {formError && (
               <p className="w-full rounded-full border border-rose-200 bg-rose-50/95 px-4 py-2 text-center text-xs font-semibold text-rose-700 shadow-sm">
                 {formError}
@@ -500,6 +676,162 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               Cancel
             </button>
           </form>
+        ) : mode === 'add' && showFirstTimeRuleStep ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="my-auto flex w-full max-w-[368px] flex-col items-center gap-3"
+          >
+            {/* Row 1: Floating Back + Compact 1-Time Title Pill */}
+            <div className="flex w-full items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/85 bg-white/92 text-slate-900 shadow-[0_14px_32px_-12px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-transform active:scale-95"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <div className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-white/85 bg-white/90 px-4 text-[13px] font-bold text-slate-900 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Default Salary Rule</span>
+              </div>
+            </div>
+
+            {/* Compact 1-Screen Quick Rule Card (No scrolling, zero friction) */}
+            <div className="w-full space-y-3 rounded-[28px] border border-white/90 bg-white/94 p-4 shadow-[0_18px_44px_-14px_rgba(15,23,42,0.26)] backdrop-blur-2xl">
+              <div>
+                <div className="text-[14px] font-extrabold text-slate-900">
+                  Set a default salary rule before adding staff
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                  {activeShopName
+                    ? `${activeShopName} के लिए सिर्फ 1 बार चुनें — बाद में Salary टैब से बदल सकते हैं।`
+                    : 'सिर्फ 1 बार चुनें — बाद में Salary टैब से कभी भी बदल सकते हैं।'}
+                </p>
+              </div>
+
+              {/* Quick Sunday Toggle (only when not Working Days) */}
+              {quickPreset !== 'working_days' && (
+                <div className="grid grid-cols-2 gap-1 rounded-full bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setQuickSundayPaid(false)}
+                    className={`touch-manipulation rounded-full py-1.5 text-[11.5px] font-bold transition-all ${
+                      !quickSundayPaid
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Sunday Unpaid
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickSundayPaid(true)}
+                    className={`touch-manipulation rounded-full py-1.5 text-[11.5px] font-bold transition-all ${
+                      quickSundayPaid
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Sunday Paid
+                  </button>
+                </div>
+              )}
+
+              {/* 4 Quick Presets in exact user sequence: 31, 27, 30, 26 */}
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    {
+                      key: 'calendar_days',
+                      title: `${ruleDaysInMonth} दिन (Month)`,
+                      sub: 'महीने के असली दिन',
+                    },
+                    {
+                      key: 'working_days',
+                      title: `${ruleWorkingDays} दिन (Working)`,
+                      sub: 'रविवार छोड़कर',
+                    },
+                    {
+                      key: 'fixed_30',
+                      title: '30 Days Fixed',
+                      sub: 'हर महीने 30 दिन',
+                    },
+                    {
+                      key: 'fixed_26',
+                      title: '26 Days Fixed',
+                      sub: 'दुकान के लिए आम',
+                    },
+                  ] as const
+                ).map((item) => {
+                  const active = quickPreset === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setQuickPreset(item.key)}
+                      className={`touch-manipulation flex flex-col items-start rounded-2xl border px-3 py-2.5 text-left transition-all active:scale-[0.97] ${
+                        active
+                          ? 'border-indigo-600 bg-indigo-600 text-white shadow-[0_10px_22px_-8px_rgba(79,70,229,0.55)]'
+                          : 'border-slate-200 bg-slate-50/90 text-slate-800 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="text-[12.5px] font-extrabold leading-tight">
+                          {item.title}
+                        </span>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0 stroke-[3]" />}
+                      </div>
+                      <span
+                        className={`mt-0.5 text-[10px] font-medium ${
+                          active ? 'text-indigo-100' : 'text-slate-500'
+                        }`}
+                      >
+                        {item.sub}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Compact link for Custom / Daily Wages (only if needed) */}
+              <button
+                type="button"
+                onClick={() => setSalaryRulePickerTarget('firstStaff')}
+                className="touch-manipulation flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 text-[11.5px] font-bold text-slate-700 transition-colors hover:bg-slate-100"
+              >
+                <span>Custom Days / Daily Wages (दिहाड़ी)</span>
+                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+              </button>
+            </div>
+
+            {/* 1-Tap Save & Continue to Add Staff */}
+            <button
+              type="button"
+              onClick={() => {
+                const chosenRule: SalaryRule =
+                  quickPreset === 'calendar_days'
+                    ? { basis: 'calendar_days', sundayPaid: quickSundayPaid }
+                    : quickPreset === 'working_days'
+                      ? { basis: 'working_days' }
+                      : quickPreset === 'fixed_30'
+                        ? buildFixedDaysSalaryRule(30, quickSundayPaid)
+                        : buildFixedDaysSalaryRule(26, quickSundayPaid);
+                onChangeShopDefaultSalaryRule?.(chosenRule, {
+                  setAsDefault: true,
+                  applyToAllStaff: true,
+                });
+                if (resolvedShopRuleKey) {
+                  markShopSalaryRuleConfirmed(resolvedShopRuleKey);
+                }
+                setShowFirstTimeRuleStep(false);
+              }}
+              className="touch-manipulation flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[14.5px] font-bold text-white shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)] transition-transform active:scale-[0.98]"
+            >
+              <Check className="h-4.5 w-4.5" />
+              <span>Save &amp; Continue to Add Staff</span>
+            </button>
+          </div>
         ) : (
           <form
             onSubmit={handleSubmit}
@@ -815,24 +1147,32 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 <div className="rounded-full border border-white/85 bg-white/88 px-4 py-2 text-center text-[12px] font-semibold text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-xl">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5 text-[#ff2b7a]" />
-                    Sirf {name.trim() || 'is staff'} ke liye TA / DA
+                    Allowances &amp; Commission for {name.trim() || 'this staff'}
                   </span>
                 </div>
 
                 <div className="flex w-full flex-wrap items-center justify-center gap-2">
                   {(
                     [
-                      ['TA Allowance', enableTa, () => setEnableTa((v) => !v)],
-                      ['DA Allowance', enableDa, () => setEnableDa((v) => !v)],
-                    ] as Array<[string, boolean, () => void]>
-                  ).map(([label, isOn, toggle]) => (
+                      ['TA Allowance', enableTa, () => setEnableTa((v) => !v), 'pink'],
+                      ['DA Allowance', enableDa, () => setEnableDa((v) => !v), 'pink'],
+                      [
+                        'Sales Commission',
+                        enableCommission,
+                        () => setEnableCommission((v) => !v),
+                        'teal',
+                      ],
+                    ] as Array<[string, boolean, () => void, 'pink' | 'teal']>
+                  ).map(([label, isOn, toggle, tone]) => (
                     <button
                       key={label}
                       type="button"
                       onClick={toggle}
                       className={`touch-manipulation inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition-all active:scale-95 ${
                         isOn
-                          ? 'bg-[#ff2b7a] text-white shadow-[0_12px_26px_-8px_rgba(255,43,122,0.58)]'
+                          ? tone === 'teal'
+                            ? 'bg-teal-600 text-white shadow-[0_12px_26px_-8px_rgba(13,148,136,0.58)]'
+                            : 'bg-[#ff2b7a] text-white shadow-[0_12px_26px_-8px_rgba(255,43,122,0.58)]'
                           : 'border border-white/90 bg-white/92 text-slate-800 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl hover:bg-white'
                       }`}
                     >
@@ -890,7 +1230,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             onChange={(e) => setTaAmount(e.target.value)}
                             placeholder={
                               taMode === 'per_day'
-                                ? 'e.g. 200 (ya khali chhodein)'
+                                ? 'e.g. 200 (or leave blank)'
                                 : 'Enter amount (e.g. 500)'
                             }
                             className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
@@ -920,9 +1260,35 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 )}
 
+                {enableCommission && (
+                  <div className="w-full space-y-1.5">
+                    <label className="flex min-h-[54px] items-center rounded-full border border-teal-200/90 bg-white/94 px-5 py-1.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/20">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-semibold text-teal-700">
+                          Default Sales Commission (% of Sales, Optional)
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={100}
+                          step="any"
+                          value={commissionRate}
+                          onChange={(e) => setCommissionRate(e.target.value)}
+                          placeholder="e.g. 2% (or enter direct ₹ daily)"
+                          className="font-mono-num w-full bg-transparent text-[14px] font-bold text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </span>
+                    </label>
+                    <p className="rounded-2xl border border-teal-200/90 bg-teal-50/90 px-3.5 py-2 text-center text-[11px] font-semibold text-teal-900 backdrop-blur-xl">
+                      Tap any calendar date to enter daily sales or direct commission (₹) — auto-added to monthly salary.
+                    </p>
+                  </div>
+                )}
+
                 {enableTa && taMode === 'per_day' && (
                   <p className="rounded-2xl border border-amber-200/90 bg-amber-50/90 px-3.5 py-2 text-center text-[11px] font-semibold text-amber-900 backdrop-blur-xl">
-                    Driver को जिस दिन trip हो, calendar date पर tap करके TA / Trip (₹) डालें — महीने के अंत में salary में अपने आप जुड़ जाएगा।
+                    Tap any calendar date to add Trip TA (₹) — auto-added to monthly salary.
                   </p>
                 )}
               </div>
@@ -975,6 +1341,63 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             </div>
           </form>
         )}
+
+        {salaryRulePickerTarget && (
+          <ShopSalaryRuleModal
+            open={Boolean(salaryRulePickerTarget)}
+            shopName={
+              salaryRulePickerTarget === 'newShop'
+                ? newShopName.trim() || `New ${activeDomain.placeSingular}`
+                : activeShopName || activeDomain.placeSingular
+            }
+            year={ruleYear}
+            monthIndex={ruleMonthIndex}
+            daysInMonth={ruleDaysInMonth}
+            totalWorkingDays={ruleWorkingDays}
+            sampleSalary={
+              salaryType === 'monthly' && Number(salaryAmount) > 0
+                ? Number(salaryAmount)
+                : 10000
+            }
+            activeRule={
+              salaryRulePickerTarget === 'newShop'
+                ? newShopSalaryRule
+                : effectiveShopRule
+            }
+            confirmLabel={
+              salaryRulePickerTarget === 'newShop'
+                ? `Set for New ${activeDomain.placeSingular}`
+                : `Save for ${activeShopName || activeDomain.placeSingular}`
+            }
+            onClose={() => setSalaryRulePickerTarget(null)}
+            onApplyRule={(nextRule) => {
+              if (salaryRulePickerTarget === 'newShop') {
+                setNewShopSalaryRule(nextRule);
+              } else {
+                if (nextRule.customDailyRate && nextRule.customDailyRate > 0) {
+                  setSalaryType('daily');
+                  setSalaryAmount(String(nextRule.customDailyRate));
+                  onChangeShopDefaultSalaryRule?.(nextRule, {
+                    setAsDefault: true,
+                    applyToAllStaff: false,
+                  });
+                } else {
+                  setSalaryType('monthly');
+                  onChangeShopDefaultSalaryRule?.(nextRule, {
+                    setAsDefault: true,
+                    applyToAllStaff: true,
+                  });
+                }
+                if (resolvedShopRuleKey) {
+                  markShopSalaryRuleConfirmed(resolvedShopRuleKey);
+                }
+                setShowFirstTimeRuleStep(false);
+              }
+              setSalaryRulePickerTarget(null);
+            }}
+            onToast={(msg) => setFormError(msg)}
+          />
+        )}
       </div>
     );
   }
@@ -1006,36 +1429,90 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
       {/* Local Multi-Place Switcher */}
       {!isCloudMode && !isStaffRole && localShops.length > 0 && (
-        <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
-          {localShops.map((sh) => {
-            const isActive = sh.id === activeShopId;
-            return (
+        <div className="flex w-full flex-col items-center gap-2">
+          <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
+            {localShops.map((sh) => {
+              const isActive = sh.id === activeShopId;
+              return (
+                <div key={sh.id} className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteShopId(null);
+                      onSwitchLocalShop?.(sh.id);
+                    }}
+                    className={floatingPillToggleClass(isActive)}
+                  >
+                    <Store className="h-3.5 w-3.5 shrink-0" />
+                    <span className="max-w-[120px] truncate">{sh.name}</span>
+                  </button>
+                  {onDeleteLocalShop && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDeleteShopId((prev) =>
+                          prev === sh.id ? null : sh.id
+                        )
+                      }
+                      title={`Delete ${sh.name}`}
+                      aria-label={`Delete ${sh.name}`}
+                      className={`touch-manipulation flex h-9 w-9 shrink-0 items-center justify-center rounded-full border shadow-sm transition-colors ${
+                        confirmDeleteShopId === sh.id
+                          ? 'border-rose-600 bg-rose-600 text-white'
+                          : 'border-white/90 bg-white/94 text-rose-600 hover:bg-rose-50'
+                      }`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {onCreateLocalShop && (
               <button
-                key={sh.id}
                 type="button"
-                onClick={() => onSwitchLocalShop?.(sh.id)}
-                className={floatingPillToggleClass(isActive)}
+                onClick={() => {
+                  setFormError('');
+                  setConfirmDeleteShopId(null);
+                  setNewShopName('');
+                  setNewShopOwnerName(currentAccount.name || '');
+                  setNewShopOwnerPhone(ownerPhone || '');
+                  setMode('newShop');
+                }}
+                className="touch-manipulation inline-flex h-10 items-center gap-1 rounded-full border border-white/90 bg-white/94 px-3.5 text-[12px] font-bold text-[#ff2b7a] shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl transition-transform active:scale-95"
               >
-                <Store className="h-3.5 w-3.5 shrink-0" />
-                <span className="max-w-[130px] truncate">{sh.name}</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add {activeDomain.placeSingular}</span>
               </button>
-            );
-          })}
-          {onCreateLocalShop && (
-            <button
-              type="button"
-              onClick={() => {
-                setFormError('');
-                setNewShopName('');
-                setNewShopOwnerName(currentAccount.name || '');
-                setNewShopOwnerPhone(ownerPhone || '');
-                setMode('newShop');
-              }}
-              className="touch-manipulation inline-flex h-10 items-center gap-1 rounded-full border border-white/90 bg-white/94 px-3.5 text-[12px] font-bold text-[#ff2b7a] shadow-[0_10px_24px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl transition-transform active:scale-95"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add {activeDomain.placeSingular}</span>
-            </button>
+            )}
+          </div>
+
+          {confirmDeleteShopId && onDeleteLocalShop && (
+            <div className="flex w-full items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/95 px-3.5 py-2.5 shadow-sm backdrop-blur-xl">
+              <p className="min-w-0 flex-1 text-[11.5px] font-bold leading-snug text-rose-800">
+                "{localShops.find((s) => s.id === confirmDeleteShopId)?.name || activeDomain.placeSingular}" को हमेशा के लिए Delete करें?
+              </p>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteShopId(null)}
+                  className="touch-manipulation rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = confirmDeleteShopId;
+                    setConfirmDeleteShopId(null);
+                    onDeleteLocalShop(targetId);
+                  }}
+                  className="touch-manipulation rounded-full bg-rose-600 px-3 py-1 text-[11px] font-extrabold text-white hover:bg-rose-700"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -1217,6 +1694,19 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             : `TA ₹${acct.taAmount}`}
                         </span>
                       )}
+                    {!isOwnerAcct && acct.commissionEnabled && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isCurrent
+                            ? 'bg-white/20 text-white'
+                            : 'bg-teal-50 text-teal-800'
+                        }`}
+                      >
+                        {(acct.commissionRate || 0) > 0
+                          ? `Comm ${acct.commissionRate}%`
+                          : 'Commission'}
+                      </span>
+                    )}
                   </div>
                   <div
                     className={`mt-0.5 flex flex-wrap items-center gap-1.5 truncate text-[11px] font-medium ${
@@ -1295,6 +1785,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           type="button"
           onClick={() => {
             populateForm(null);
+            const needsPrompt = shouldPromptFirstTimeSalaryRule();
+            setShowFirstTimeRuleStep(needsPrompt);
+            if (needsPrompt) {
+              initQuickRuleDraft(effectiveShopRule);
+            }
             setMode('add');
           }}
           className="touch-manipulation mt-1 flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] px-5 text-[14.5px] font-bold text-white shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)] transition-transform active:scale-[0.98]"

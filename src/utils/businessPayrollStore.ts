@@ -111,11 +111,16 @@ export function shouldIsolateFromLegacyCloudShop(
     id === 'landlord' ||
     id === 'coaching' ||
     id === 'service' ||
-    id === 'contractor'
+    id === 'contractor' ||
+    id === 'transport'
   ) {
     return false; // handled by dedicated full workspaces in workspaceStore.ts
   }
-  if (id === 'office' || id === 'company' || id === 'factory') {
+  if (
+    id === 'office' ||
+    id === 'company' ||
+    id === 'factory'
+  ) {
     return true;
   }
   if (
@@ -141,7 +146,8 @@ export function getBusinessWorkspaceKey(
     id === 'landlord' ||
     id === 'coaching' ||
     id === 'service' ||
-    id === 'contractor'
+    id === 'contractor' ||
+    id === 'transport'
   ) {
     return null;
   }
@@ -189,6 +195,7 @@ export function createFreshBusinessPayrollRoot(
         name: displayName,
         ownerPhone: '',
         ownerAccountId: ownerAccount.id,
+        defaultSalaryRule,
       },
     ],
     accts: [ownerAccount],

@@ -151,6 +151,16 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
               )
             )
           );
+          const dayComm = Math.max(
+            0,
+            Math.round(
+              (Number(
+                account.days[cell.key]?.comm ||
+                  account.selfDays?.[cell.key]?.comm ||
+                  0
+              ) || 0) * 100
+            ) / 100
+          );
           const holiday = getHolidayName(cell.key);
           const hasNote = Boolean(
             account.days[cell.key]?.n || account.selfDays?.[cell.key]?.n
@@ -176,11 +186,13 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
                   ? '❌ Data mismatch — send correction review to Owner'
                   : isLockedDay
                     ? '🔒 This day is locked'
-                    : dayTa > 0
-                      ? `Trip TA ₹${dayTa}${account.days[cell.key]?.taNote ? ` · ${account.days[cell.key]?.taNote}` : ''}`
-                      : isSelfPending
-                        ? 'Self-marked by Staff'
-                        : holiday || undefined
+                    : dayComm > 0
+                      ? `Sales Commission ₹${dayComm}${account.days[cell.key]?.commNote ? ` · ${account.days[cell.key]?.commNote}` : ''}`
+                      : dayTa > 0
+                        ? `Trip TA ₹${dayTa}${account.days[cell.key]?.taNote ? ` · ${account.days[cell.key]?.taNote}` : ''}`
+                        : isSelfPending
+                          ? 'Self-marked by Staff'
+                          : holiday || undefined
               }
               className={`relative flex aspect-square min-h-[44px] flex-col items-center justify-center rounded-xl border p-1 transition-all duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-indigo-600 ${tileStyle} ${
                 isToday
@@ -218,6 +230,18 @@ export const CalendarCard: React.FC<CalendarCardProps> = ({
                   }`}
                 >
                   TA
+                </span>
+              )}
+              {!isMismatched && dayComm > 0 && (
+                <span
+                  aria-label={`Commission ₹${dayComm}`}
+                  className={`absolute bottom-0.5 right-1 rounded px-1 text-[8px] font-black leading-tight ${
+                    status && !isSelfPending
+                      ? 'bg-teal-200/95 text-teal-950'
+                      : 'bg-teal-100 text-teal-800 dark:bg-teal-900/70 dark:text-teal-200'
+                  }`}
+                >
+                  %
                 </span>
               )}
               {hasNote && dayTa <= 0 && (

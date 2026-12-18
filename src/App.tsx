@@ -38,16 +38,33 @@ import {
   InAppShareRecipient,
   LedgerShareModal,
 } from './components/LedgerShareModal';
-import { LegalInfoModal, LegalTab } from './components/LegalInfoModal';
+import {
+  LegalInfoModal,
+  LegalInquiryType,
+  LegalTab,
+} from './components/LegalInfoModal';
 import {
   OfflineIndicator,
   PWAUpdateToast,
 } from './components/PWAComponents';
 import { CloudShopDemoModal } from './components/CloudShopDemoModal';
+import { DeveloperStaffInspectorModal } from './components/DeveloperStaffInspectorModal';
 import { DataLockStatusCard } from './components/DataLockStatusCard';
 import { LoanEmiModal } from './components/LoanEmiSection';
 import { ShopTeamModal } from './components/ShopTeamModal';
 import { StaffBasedPreview } from './components/StaffBasedPreview';
+import { StaffTargetBonusSavePayload } from './components/SalesTargetBonusModal';
+import {
+  loadLocalCashCounter,
+  saveLocalCashCounter,
+  saveShopCashCounterDayInCloud,
+  subscribeShopCashCounter,
+} from './utils/cashCounterService';
+import {
+  accountsToInspectorEntries,
+  sanitizeDaysMap,
+  sanitizeMoneyEntries,
+} from './utils/staffInspectorAdapter';
 import { StaffSelfServiceCard } from './components/StaffSelfServiceCard';
 import { StoryComposerModal } from './components/StoryComposerModal';
 import { StoryViewerModal } from './components/StoryViewerModal';
@@ -62,11 +79,14 @@ import {
   PersonalStaffAccountDoc,
   RootState,
   SalaryRule,
+  ShopCashCounterDay,
   ShopDoc,
+  ShopExpenseAccount,
   ShopMemberDoc,
   ShopRequestDoc,
   ShopRole,
   ShopShareDoc,
+  ShopTradeType,
   StaffDirectoryCard,
   Story,
   StoryMediaType,
@@ -97,16 +117,21 @@ import { LandlordWorkspace } from './components/workspaces/LandlordWorkspace';
 import { CoachingWorkspace } from './components/workspaces/CoachingWorkspace';
 import { HospitalityWorkspace } from './components/workspaces/HospitalityWorkspace';
 import { ContractorWorkspace } from './components/workspaces/ContractorWorkspace';
+import { TransportWorkspace } from './components/workspaces/TransportWorkspace';
 import {
   syncCoachingWorkspaceFromWizard,
   syncContractorWorkspaceFromWizard,
   syncHospitalityWorkspaceFromWizard,
   syncLandlordWorkspaceFromWizard,
+  syncTransportWorkspaceFromWizard,
 } from './utils/workspaceStore';
 import {
   DEFAULT_26_SALARY_RULE,
   DEFAULT_SALARY_RULE_STORAGE_KEY,
   SAL_LOAN_DEFAULT_EMI_KEY,
+  SAL_RULE_BASIS_KEY,
+  SAL_RULE_DAYS_KEY,
+  SAL_RULE_RATE_KEY,
   STORAGE_KEY,
   THEME_KEY,
   applySalaryRuleToSalMap,
@@ -115,6 +140,7 @@ import {
   calculateMonthSummary,
   formatRs,
   formatTimeShort,
+  getAccountSalaryRule,
   getFallbackRoot,
   getLiveStories,
   hasRecordsBeforeFreshStart,
@@ -125,10 +151,12 @@ import {
   isValidMobileNumber,
   loadRootAsync,
   makeDateKey,
+  markShopSalaryRuleConfirmed,
   normalizeMobileNumber,
   pruneDaysBeforeDate,
   pruneMoneyBeforeYM,
   pruneSalBeforeYM,
+  readStaffSalaryInputFromSalMap,
   resolveEffectivePermissions,
   sanitizeSalaryRule,
   saveDefaultSalaryRule,
@@ -140,6 +168,7 @@ import {
   createPersonalStaffAccount,
   createShopWorkspace,
   deleteInAppShare,
+  deletePersonalStaffAccount,
   deleteShopRequest,
   deleteShopStaff,
   deleteShopWorkspace,
@@ -152,6 +181,7 @@ import {
   loadUserShops,
   lockShopDate,
   regenerateShopJoinCode,
+  removeJoinedShopFromUser,
   renameShopBranch,
   reviewShopRequest,
   saveOwnerStaffPatch,
@@ -173,8 +203,17 @@ import {
   updatePersonalStaffAccount,
   updateShopBusinessProfile,
   updateShopCloseTime,
+  updateShopDefaultSalaryRule,
   updateShopOwnerPhone,
 } from './utils/shopService';
+import {
+  createShopExpenseAccountCloud,
+  deleteShopExpenseAccountCloud,
+  loadLocalShopExpenses,
+  saveLocalShopExpenses,
+  subscribeShopExpenseAccounts,
+  updateShopExpenseAccountCloud,
+} from './utils/shopExpenseService';
 import { WorkspaceSwitcherModal } from './components/WorkspaceSwitcherModal';
 import { buildBusinessProfileFromWizard } from './utils/businessCompliance';
 import {
@@ -257,6 +296,23 @@ export default function App() {
   );
   const [root, setRoot] = useState<RootState>(() => getFallbackRoot());
   const [hydrated, setHydrated] = useState(false);
+  const [publicTrackConfig, setPublicTrackConfig] = useState<{
+    active: boolean;
+    centerId: string;
+    awb: string;
+  }>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const trackParam = (params.get('track') || '').trim();
+      const awbParam = (params.get('awb') || '').trim();
+      if (trackParam || awbParam) {
+        return { active: true, centerId: trackParam, awb: awbParam };
+      }
+    } catch {
+      // ignore
+    }
+    return { active: false, centerId: '', awb: '' };
+  });
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
     try {
       return (
@@ -298,7 +354,9 @@ export default function App() {
   >('owner');
   const [openDedicatedProfile, setOpenDedicatedProfile] = useState(false);
   const [targetTabRequest, setTargetTabRequest] = useState<{
-    tab: 'duty' | 'salary' | 'ledger' | 'profile';
+    tab: 'calendar' | 'duty' | 'salary' | 'ledger' | 'profile';
+    dateKey?: string;
+    openDaySheet?: boolean;
     seq: number;
   } | null>(null);
 
@@ -375,6 +433,19 @@ export default function App() {
               : item
           )
         );
+      } else if (mergedNext.shopTradeType) {
+        setRoot((prev) => {
+          if (!prev.shops || prev.shops.length === 0) return prev;
+          const targetId = prev.activeShopId || prev.shops[0]?.id;
+          return {
+            ...prev,
+            shops: prev.shops.map((s) =>
+              s.id === targetId
+                ? { ...s, tradeType: mergedNext.shopTradeType }
+                : s
+            ),
+          };
+        });
       }
 
       if (shouldIsolateFromLegacyCloudShop(mergedNext)) {
@@ -581,10 +652,15 @@ export default function App() {
       return false;
     }
   });
+  const [staffInspectorState, setStaffInspectorState] = useState<{
+    open: boolean;
+    staffId?: string;
+  }>({ open: false });
 
   useEffect(() => {
     if (!canAccessDeveloperSandbox) {
       setDevDemoOpen(false);
+      setStaffInspectorState({ open: false });
       return;
     }
     const onKeyDown = (e: KeyboardEvent) => {
@@ -594,7 +670,7 @@ export default function App() {
         e.key.toLowerCase() === 'd'
       ) {
         e.preventDefault();
-        setDevDemoOpen((v) => !v);
+        setStaffInspectorState((prev) => ({ open: !prev.open }));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -620,6 +696,15 @@ export default function App() {
   const [selectedCloudStaffId, setSelectedCloudStaffId] = useState<string>('');
   const [nowHHMM, setNowHHMM] = useState<string>(() => getNowHHMM());
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null);
+  const [legalInquiryType, setLegalInquiryType] =
+    useState<LegalInquiryType>('Suggestion');
+  const openLegalModal = useCallback(
+    (tab: LegalTab, inquiryType?: LegalInquiryType) => {
+      if (inquiryType) setLegalInquiryType(inquiryType);
+      setLegalTab(tab);
+    },
+    []
+  );
   const [staffPreviewMode, setStaffPreviewMode] = useState<boolean>(true);
 
   const setUiMode = (isStaff: boolean) => {
@@ -948,7 +1033,8 @@ export default function App() {
             (savedBizTypeId === 'landlord' ||
               savedBizTypeId === 'coaching' ||
               savedBizTypeId === 'service' ||
-              savedBizTypeId === 'contractor');
+              savedBizTypeId === 'contractor' ||
+              savedBizTypeId === 'transport');
           const isSavedIsolatedPayroll =
             effectiveCategory !== 'staff' &&
             shouldIsolateFromLegacyCloudShop(savedBiz);
@@ -1292,6 +1378,8 @@ export default function App() {
                 taMode: la.taMode,
                 daEnabled: la.daEnabled,
                 daPercent: la.daPercent,
+                commissionEnabled: la.commissionEnabled,
+                commissionRate: la.commissionRate,
               }).catch((syncErr) => {
                 syncedLocalStaffKeysRef.current.delete(
                   `${shop.shopId}::${la.id}`
@@ -1317,6 +1405,8 @@ export default function App() {
                   taMode: a.taMode,
                   daEnabled: a.daEnabled,
                   daPercent: a.daPercent,
+                  commissionEnabled: a.commissionEnabled,
+                  commissionRate: a.commissionRate,
                 })),
                 shopName: prev.shops?.[0]?.name || '',
                 userType: prev.userType,
@@ -1335,6 +1425,8 @@ export default function App() {
                   taMode: a.taMode,
                   daEnabled: a.daEnabled,
                   daPercent: a.daPercent,
+                  commissionEnabled: a.commissionEnabled,
+                  commissionRate: a.commissionRate,
                 })),
                 shopName: shop.name || '',
                 userType: 'shopkeeper',
@@ -1569,9 +1661,176 @@ export default function App() {
     return ownerAcct?.ph || '';
   }, [isCloudActive, shop, activeLocalShop, activeAccounts]);
 
+  // Strictly per-shop independent default salary rule (changing Shop A NEVER affects Shop B)
+  const activeShopDefaultSalaryRule = useMemo<SalaryRule>(() => {
+    if (isCloudActive && shop) {
+      if (shop.defaultSalaryRule) {
+        return sanitizeSalaryRule(shop.defaultSalaryRule, DEFAULT_26_SALARY_RULE);
+      }
+      const staffWithRule = shopAccounts.find(
+        (a) =>
+          a.roleLabel !== 'owner' &&
+          a.sal &&
+          (a.sal[SAL_RULE_BASIS_KEY] !== undefined ||
+            a.sal[SAL_RULE_DAYS_KEY] !== undefined ||
+            a.sal[SAL_RULE_RATE_KEY] !== undefined) &&
+          readStaffSalaryInputFromSalMap(a.sal, '').salaryType !== 'daily'
+      );
+      if (staffWithRule) {
+        return getAccountSalaryRule(staffWithRule, DEFAULT_26_SALARY_RULE);
+      }
+      return DEFAULT_26_SALARY_RULE;
+    }
+    if (effectiveUserType === 'shopkeeper' && activeLocalShop) {
+      if (activeLocalShop.defaultSalaryRule) {
+        return sanitizeSalaryRule(
+          activeLocalShop.defaultSalaryRule,
+          DEFAULT_26_SALARY_RULE
+        );
+      }
+      if (localShops.length === 1 && root.defaultSalaryRule) {
+        return sanitizeSalaryRule(
+          root.defaultSalaryRule,
+          DEFAULT_26_SALARY_RULE
+        );
+      }
+      return DEFAULT_26_SALARY_RULE;
+    }
+    return defaultSalaryRule;
+  }, [
+    isCloudActive,
+    shop,
+    shopAccounts,
+    effectiveUserType,
+    activeLocalShop,
+    localShops.length,
+    root.defaultSalaryRule,
+    defaultSalaryRule,
+  ]);
+
   const canCreateNewAccount = isCloudActive
     ? !isCloudStaff && effectivePermissions.canManageStaff
     : effectiveUserType === 'shopkeeper';
+
+  // Strictly per-shop daily expense & Chai Khata accounts (Shop A never leaks into Shop B)
+  const canUseShopExpenses = isCloudActive
+    ? Boolean(shop && !isCloudStaff)
+    : effectiveUserType === 'shopkeeper';
+
+  const activeShopExpenseStorageKey = useMemo(() => {
+    if (!canUseShopExpenses) return '';
+    if (isCloudActive && shop) return `cloud:${shop.shopId}`;
+    return `local:${activeLocalShop?.id || isolatedBizKey || 'default'}`;
+  }, [canUseShopExpenses, isCloudActive, shop, activeLocalShop?.id, isolatedBizKey]);
+
+  const [shopExpenses, setShopExpenses] = useState<ShopExpenseAccount[]>([]);
+
+  useEffect(() => {
+    if (!canUseShopExpenses || !activeShopExpenseStorageKey) {
+      setShopExpenses([]);
+      return;
+    }
+    if (isCloudActive && shop) {
+      setShopExpenses([]);
+      const unsub = subscribeShopExpenseAccounts(shop.shopId, (list) => {
+        setShopExpenses(list);
+      });
+      return () => unsub();
+    }
+    setShopExpenses(loadLocalShopExpenses(activeShopExpenseStorageKey));
+  }, [canUseShopExpenses, activeShopExpenseStorageKey, isCloudActive, shop]);
+
+  const handleCreateShopExpenseAccount = useCallback(
+    (newAccount: ShopExpenseAccount) => {
+      if (!canUseShopExpenses || !activeShopExpenseStorageKey) return;
+      setShopExpenses((prev) => {
+        const next = [...prev.filter((a) => a.id !== newAccount.id), newAccount];
+        if (!isCloudActive) {
+          saveLocalShopExpenses(activeShopExpenseStorageKey, next);
+        }
+        return next;
+      });
+      if (isCloudActive && shop) {
+        void createShopExpenseAccountCloud(
+          shop.shopId,
+          shop.ownerUid,
+          newAccount
+        );
+      }
+    },
+    [canUseShopExpenses, activeShopExpenseStorageKey, isCloudActive, shop]
+  );
+
+  const handleUpdateShopExpenseAccount = useCallback(
+    (updated: ShopExpenseAccount) => {
+      if (!canUseShopExpenses || !activeShopExpenseStorageKey) return;
+      setShopExpenses((prev) => {
+        const next = prev.map((a) => (a.id === updated.id ? updated : a));
+        if (!isCloudActive) {
+          saveLocalShopExpenses(activeShopExpenseStorageKey, next);
+        }
+        return next;
+      });
+      if (isCloudActive && shop) {
+        void updateShopExpenseAccountCloud(shop.shopId, updated);
+      }
+    },
+    [canUseShopExpenses, activeShopExpenseStorageKey, isCloudActive, shop]
+  );
+
+  const handleDeleteShopExpenseAccount = useCallback(
+    (accountId: string) => {
+      if (!canUseShopExpenses || !activeShopExpenseStorageKey) return;
+      setShopExpenses((prev) => {
+        const next = prev.filter((a) => a.id !== accountId);
+        if (!isCloudActive) {
+          saveLocalShopExpenses(activeShopExpenseStorageKey, next);
+        }
+        return next;
+      });
+      if (isCloudActive && shop) {
+        void deleteShopExpenseAccountCloud(shop.shopId, accountId);
+      }
+    },
+    [canUseShopExpenses, activeShopExpenseStorageKey, isCloudActive, shop]
+  );
+
+  // Daily Cash Counter / Galla Book (mirrors Shop Expenses scope & cloud sync)
+  const [cashCounterRecords, setCashCounterRecords] = useState<
+    Record<string, ShopCashCounterDay>
+  >({});
+
+  useEffect(() => {
+    if (!canUseShopExpenses || !activeShopExpenseStorageKey) {
+      setCashCounterRecords({});
+      return;
+    }
+    if (isCloudActive && shop) {
+      setCashCounterRecords({});
+      const unsub = subscribeShopCashCounter(shop.shopId, (map) => {
+        setCashCounterRecords(map);
+      });
+      return () => unsub();
+    }
+    setCashCounterRecords(loadLocalCashCounter(activeShopExpenseStorageKey));
+  }, [canUseShopExpenses, activeShopExpenseStorageKey, isCloudActive, shop]);
+
+  const handleSaveCashCounterDay = useCallback(
+    (day: ShopCashCounterDay) => {
+      if (!canUseShopExpenses || !activeShopExpenseStorageKey) return;
+      setCashCounterRecords((prev) => {
+        const next = { ...prev, [day.dateKey]: day };
+        if (!isCloudActive) {
+          saveLocalCashCounter(activeShopExpenseStorageKey, next);
+        }
+        return next;
+      });
+      if (isCloudActive && shop) {
+        void saveShopCashCounterDayInCloud(shop.shopId, shop.ownerUid, day);
+      }
+    },
+    [canUseShopExpenses, activeShopExpenseStorageKey, isCloudActive, shop]
+  );
 
   const currentAccountIndex = useMemo(() => {
     const idx = activeAccounts.findIndex((a) => a.id === currentAccount.id);
@@ -1815,7 +2074,7 @@ export default function App() {
         monthIndex,
         effectiveUpToDate,
         todayKey,
-        defaultSalaryRule
+        activeShopDefaultSalaryRule
       ),
     [
       displayAccount,
@@ -1823,7 +2082,7 @@ export default function App() {
       monthIndex,
       effectiveUpToDate,
       todayKey,
-      defaultSalaryRule,
+      activeShopDefaultSalaryRule,
     ]
   );
 
@@ -1901,7 +2160,10 @@ export default function App() {
   const applyTaFieldsToDayEntry = (
     base: DayEntry,
     dailyTa?: number,
-    dailyTaNote?: string
+    dailyTaNote?: string,
+    dailyComm?: number,
+    dailySales?: number,
+    dailyCommNote?: string
   ): DayEntry => {
     const next: DayEntry = { ...base };
     if (dailyTa !== undefined) {
@@ -1919,6 +2181,36 @@ export default function App() {
         delete next.taNote;
       }
     }
+    if (dailyComm !== undefined || dailySales !== undefined) {
+      const cleanComm = Math.max(
+        0,
+        Math.round((Number(dailyComm) || 0) * 100) / 100
+      );
+      const cleanSales = Math.max(
+        0,
+        Math.round((Number(dailySales) || 0) * 100) / 100
+      );
+      if (cleanComm > 0) {
+        next.comm = cleanComm;
+      } else {
+        delete next.comm;
+      }
+      if (cleanSales > 0) {
+        next.sales = cleanSales;
+      } else {
+        delete next.sales;
+      }
+      if (cleanComm > 0 || cleanSales > 0) {
+        const cleanCommNote = (dailyCommNote || '').trim().slice(0, 120);
+        if (cleanCommNote) {
+          next.commNote = cleanCommNote;
+        } else {
+          delete next.commNote;
+        }
+      } else {
+        delete next.commNote;
+      }
+    }
     return next;
   };
 
@@ -1931,7 +2223,10 @@ export default function App() {
     advNote?: string,
     payNote?: string,
     dailyTa?: number,
-    dailyTaNote?: string
+    dailyTaNote?: string,
+    dailyComm?: number,
+    dailySales?: number,
+    dailyCommNote?: string
   ) => {
     const resolvedAdvNote = advNote !== undefined ? advNote : note;
     const resolvedPayNote = payNote !== undefined ? payNote : note;
@@ -1954,7 +2249,10 @@ export default function App() {
               n: note,
             },
             dailyTa,
-            dailyTaNote
+            dailyTaNote,
+            dailyComm,
+            dailySales,
+            dailyCommNote
           ),
         };
         const nextSelfMoney = applyMoneyForDate(
@@ -1981,7 +2279,10 @@ export default function App() {
               n: note,
             },
             effectivePermissions.canManageMoney ? dailyTa : undefined,
-            effectivePermissions.canManageMoney ? dailyTaNote : undefined
+            effectivePermissions.canManageMoney ? dailyTaNote : undefined,
+            effectivePermissions.canManageMoney ? dailyComm : undefined,
+            effectivePermissions.canManageMoney ? dailySales : undefined,
+            effectivePermissions.canManageMoney ? dailyCommNote : undefined
           ),
         };
         const patch: {
@@ -2011,7 +2312,10 @@ export default function App() {
         [dateKey]: applyTaFieldsToDayEntry(
           { ...acct.days[dateKey], s: status, n: note },
           dailyTa,
-          dailyTaNote
+          dailyTaNote,
+          dailyComm,
+          dailySales,
+          dailyCommNote
         ),
       },
       money: applyMoneyForDate(
@@ -2034,11 +2338,15 @@ export default function App() {
     advNote?: string,
     payNote?: string,
     dailyTa?: number,
-    dailyTaNote?: string
+    dailyTaNote?: string,
+    dailyComm?: number,
+    dailySales?: number,
+    dailyCommNote?: string
   ) => {
     const resolvedAdvNote = advNote !== undefined ? advNote : note;
     const resolvedPayNote = payNote !== undefined ? payNote : note;
     const hasTaChange = dailyTa !== undefined;
+    const hasCommChange = dailyComm !== undefined || dailySales !== undefined;
     if (isCloudActive && shop) {
       if (isCloudStaff) {
         if (
@@ -2053,7 +2361,12 @@ export default function App() {
         if (
           existing?.s ||
           note ||
-          (hasTaChange && ((dailyTa || 0) > 0 || Boolean(existing?.ta)))
+          (hasTaChange && ((dailyTa || 0) > 0 || Boolean(existing?.ta))) ||
+          (hasCommChange &&
+            ((dailyComm || 0) > 0 ||
+              (dailySales || 0) > 0 ||
+              Boolean(existing?.comm) ||
+              Boolean(existing?.sales)))
         ) {
           nextSelfDays[dateKey] = applyTaFieldsToDayEntry(
             {
@@ -2062,7 +2375,10 @@ export default function App() {
               n: note,
             },
             dailyTa,
-            dailyTaNote
+            dailyTaNote,
+            dailyComm,
+            dailySales,
+            dailyCommNote
           );
         }
         const nextSelfMoney = applyMoneyForDate(
@@ -2092,13 +2408,20 @@ export default function App() {
         existing?.s ||
         note ||
         (effectivePermissions.canManageMoney &&
-          hasTaChange &&
-          ((dailyTa || 0) > 0 || Boolean(existing?.ta)))
+          ((hasTaChange && ((dailyTa || 0) > 0 || Boolean(existing?.ta))) ||
+            (hasCommChange &&
+              ((dailyComm || 0) > 0 ||
+                (dailySales || 0) > 0 ||
+                Boolean(existing?.comm) ||
+                Boolean(existing?.sales)))))
       ) {
         nextDays[dateKey] = applyTaFieldsToDayEntry(
           { ...existing, s: existing?.s || '', n: note },
           effectivePermissions.canManageMoney ? dailyTa : undefined,
-          effectivePermissions.canManageMoney ? dailyTaNote : undefined
+          effectivePermissions.canManageMoney ? dailyTaNote : undefined,
+          effectivePermissions.canManageMoney ? dailyComm : undefined,
+          effectivePermissions.canManageMoney ? dailySales : undefined,
+          effectivePermissions.canManageMoney ? dailyCommNote : undefined
         );
       }
       const patch: {
@@ -2126,12 +2449,20 @@ export default function App() {
       if (
         existing?.s ||
         note ||
-        (hasTaChange && ((dailyTa || 0) > 0 || Boolean(existing?.ta)))
+        (hasTaChange && ((dailyTa || 0) > 0 || Boolean(existing?.ta))) ||
+        (hasCommChange &&
+          ((dailyComm || 0) > 0 ||
+            (dailySales || 0) > 0 ||
+            Boolean(existing?.comm) ||
+            Boolean(existing?.sales)))
       ) {
         nextDays[dateKey] = applyTaFieldsToDayEntry(
           { ...existing, s: existing?.s || '', n: note },
           dailyTa,
-          dailyTaNote
+          dailyTaNote,
+          dailyComm,
+          dailySales,
+          dailyCommNote
         );
       }
       return {
@@ -2473,6 +2804,246 @@ export default function App() {
     handleMarkStaffDateStatus(targetAccountId, todayKey, status);
   };
 
+  const handleSaveStaffCommission = (
+    targetAccountId: string,
+    dateKey: string,
+    payload: {
+      commission: number;
+      sales: number;
+      note: string;
+      saveDefaultRate?: number;
+    }
+  ) => {
+    const cleanComm = Math.max(
+      0,
+      Math.round((Number(payload.commission) || 0) * 100) / 100
+    );
+    const cleanSales = Math.max(
+      0,
+      Math.round((Number(payload.sales) || 0) * 100) / 100
+    );
+    const cleanNote = (payload.note || '').trim().slice(0, 120);
+    const rateToSave =
+      payload.saveDefaultRate !== undefined && payload.saveDefaultRate > 0
+        ? Math.max(0, Math.min(100, Number(payload.saveDefaultRate) || 0))
+        : undefined;
+
+    const applyUpdate = (acct: Account): Account => {
+      const existing = acct.days?.[dateKey];
+      const nextEntry = applyTaFieldsToDayEntry(
+        { ...(existing || {}), s: existing?.s || '', n: existing?.n || '' },
+        undefined,
+        undefined,
+        cleanComm,
+        cleanSales,
+        cleanNote
+      );
+      const nextDays = { ...(acct.days || {}) };
+      if (
+        nextEntry.s ||
+        nextEntry.n ||
+        nextEntry.ta ||
+        nextEntry.comm ||
+        nextEntry.sales ||
+        nextEntry.inTime ||
+        nextEntry.outTime
+      ) {
+        nextDays[dateKey] = nextEntry;
+      } else {
+        delete nextDays[dateKey];
+      }
+      return {
+        ...acct,
+        days: nextDays,
+        ...(rateToSave !== undefined
+          ? { commissionEnabled: true, commissionRate: rateToSave }
+          : {}),
+      };
+    };
+
+    if (isCloudActive && shop) {
+      if (isCloudStaff || !effectivePermissions.canManageMoney) return;
+      const target = shopAccounts.find((a) => a.id === targetAccountId);
+      if (!target) return;
+      const updated = applyUpdate(target);
+      setShopAccounts((prev) =>
+        prev.map((a) => (a.id === targetAccountId ? updated : a))
+      );
+      void saveOwnerStaffPatch(shop.shopId, targetAccountId, {
+        days: updated.days,
+        ...(rateToSave !== undefined
+          ? { commissionEnabled: true, commissionRate: rateToSave }
+          : {}),
+      });
+      return;
+    }
+
+    setRoot((prev) => ({
+      ...prev,
+      accts: prev.accts.map((a) =>
+        a.id === targetAccountId ? applyUpdate(a) : a
+      ),
+    }));
+  };
+
+  const handleSaveStaffMonthlyCommission = (
+    targetAccountId: string,
+    targetYmKey: string,
+    payload: {
+      commission: number;
+      sales: number;
+      rate?: number;
+      note: string;
+      saveDefaultRate?: number;
+    }
+  ) => {
+    const cleanComm = Math.max(
+      0,
+      Math.min(10000000, Math.round((Number(payload.commission) || 0) * 100) / 100)
+    );
+    const cleanSales = Math.max(
+      0,
+      Math.min(100000000, Math.round(Number(payload.sales) || 0))
+    );
+    const cleanRate =
+      payload.rate !== undefined && payload.rate > 0
+        ? Math.max(0, Math.min(100, Math.round(Number(payload.rate) * 100) / 100))
+        : undefined;
+    const cleanNote = (payload.note || '').trim().slice(0, 120);
+    const rateToSave =
+      payload.saveDefaultRate !== undefined && payload.saveDefaultRate > 0
+        ? Math.max(0, Math.min(100, Number(payload.saveDefaultRate) || 0))
+        : undefined;
+
+    const applyMonthlyUpdate = (acct: Account): Account => {
+      const nextMonthly = { ...(acct.monthlyCommissions || {}) };
+      if (cleanComm > 0 || cleanSales > 0) {
+        nextMonthly[targetYmKey] = {
+          sales: cleanSales,
+          commission: cleanComm,
+          ...(cleanRate !== undefined ? { rate: cleanRate } : {}),
+          ...(cleanNote ? { note: cleanNote } : {}),
+          updatedAt: Date.now(),
+        };
+      } else {
+        delete nextMonthly[targetYmKey];
+      }
+      return {
+        ...acct,
+        monthlyCommissions: nextMonthly,
+        ...(rateToSave !== undefined
+          ? { commissionEnabled: true, commissionRate: rateToSave }
+          : {}),
+      };
+    };
+
+    if (isCloudActive && shop) {
+      if (isCloudStaff || !effectivePermissions.canManageMoney) return;
+      const target = shopAccounts.find((a) => a.id === targetAccountId);
+      if (!target) return;
+      const updated = applyMonthlyUpdate(target);
+      setShopAccounts((prev) =>
+        prev.map((a) => (a.id === targetAccountId ? updated : a))
+      );
+      void saveOwnerStaffPatch(shop.shopId, targetAccountId, {
+        monthlyCommissions: updated.monthlyCommissions || {},
+        ...(rateToSave !== undefined
+          ? { commissionEnabled: true, commissionRate: rateToSave }
+          : {}),
+      });
+      return;
+    }
+
+    setRoot((prev) => ({
+      ...prev,
+      accts: prev.accts.map((a) =>
+        a.id === targetAccountId ? applyMonthlyUpdate(a) : a
+      ),
+    }));
+  };
+
+  const handleSaveStaffTargetBonus = (payload: StaffTargetBonusSavePayload) => {
+    const applyBonusUpdate = (acct: Account): Account => {
+      if (payload.mode === 'target') {
+        const nextTarget = Math.max(
+          0,
+          Math.min(100000000, Math.round(Number(payload.salesTarget) || 0))
+        );
+        const nextTargetBonus = Math.max(
+          0,
+          Math.min(10000000, Math.round(Number(payload.targetBonusAmount) || 0))
+        );
+        return {
+          ...acct,
+          salesTarget: nextTarget,
+          targetBonusAmount: nextTargetBonus,
+        };
+      }
+
+      const amt = Math.max(
+        0,
+        Math.min(10000000, Math.round(Number(payload.festivalBonusAmount) || 0))
+      );
+      const lbl =
+        (payload.festivalBonusLabel || 'Festival Bonus').trim().slice(0, 60) ||
+        'Festival Bonus';
+      const nextBonuses = { ...(acct.monthlyBonuses || {}) };
+      if (amt > 0) {
+        nextBonuses[payload.ymKey] = {
+          amount: amt,
+          label: lbl,
+          updatedAt: Date.now(),
+        };
+      } else {
+        delete nextBonuses[payload.ymKey];
+      }
+      return {
+        ...acct,
+        monthlyBonuses: nextBonuses,
+      };
+    };
+
+    const matchesTarget = (acct: Account): boolean => {
+      if (payload.mode === 'festival' && payload.applyToAllStaff) {
+        return acct.roleLabel !== 'owner';
+      }
+      return acct.id === payload.targetAccountId;
+    };
+
+    if (isCloudActive && shop) {
+      if (isCloudStaff || !effectivePermissions.canManageMoney) return;
+      const targets = shopAccounts.filter(matchesTarget);
+      if (targets.length === 0) return;
+      const updatedMap = new Map<string, Account>();
+      targets.forEach((t) => {
+        updatedMap.set(t.id, applyBonusUpdate(t));
+      });
+      setShopAccounts((prev) =>
+        prev.map((a) => updatedMap.get(a.id) || a)
+      );
+      updatedMap.forEach((updated, id) => {
+        if (payload.mode === 'target') {
+          void saveOwnerStaffPatch(shop.shopId, id, {
+            salesTarget: updated.salesTarget ?? 0,
+            targetBonusAmount: updated.targetBonusAmount ?? 0,
+          });
+        } else {
+          void saveOwnerStaffPatch(shop.shopId, id, {
+            monthlyBonuses: updated.monthlyBonuses || {},
+          });
+        }
+      });
+      return;
+    }
+
+    setRoot((prev) => ({
+      ...prev,
+      accts: prev.accts.map((a) =>
+        matchesTarget(a) ? applyBonusUpdate(a) : a
+      ),
+    }));
+  };
+
   const handleMarkAllStaffPresent = (dateKey?: string) => {
     const targetDateKey = dateKey || todayKey;
     const nowTime = new Date().toLocaleTimeString('en-IN', {
@@ -2576,6 +3147,8 @@ export default function App() {
     taMode?: 'monthly' | 'per_day';
     daEnabled?: boolean;
     daPercent?: number;
+    commissionEnabled?: boolean;
+    commissionRate?: number;
   }) => {
     if (isCloudActive && shop) {
       if (isCloudStaff) {
@@ -2584,7 +3157,14 @@ export default function App() {
           shop.shopId,
           currentAccount.id,
           firebaseUser.uid,
-          { name: patch.name, ph: patch.ph }
+          {
+            name: patch.name,
+            post: patch.post,
+            ph: patch.ph,
+            staffAddress: patch.staffAddress,
+            workplaceType: patch.workplaceType,
+            workplaceLocation: patch.workplaceLocation,
+          }
         );
         return;
       }
@@ -2596,6 +3176,16 @@ export default function App() {
         {
           name: nextName,
           ph: nextPh,
+          ...(patch.post !== undefined ? { post: patch.post } : {}),
+          ...(patch.staffAddress !== undefined
+            ? { staffAddress: patch.staffAddress }
+            : {}),
+          ...(patch.workplaceType !== undefined
+            ? { workplaceType: patch.workplaceType }
+            : {}),
+          ...(patch.workplaceLocation !== undefined
+            ? { workplaceLocation: patch.workplaceLocation }
+            : {}),
           ...(patch.taEnabled !== undefined
             ? { taEnabled: patch.taEnabled }
             : {}),
@@ -2607,8 +3197,17 @@ export default function App() {
           ...(patch.daPercent !== undefined
             ? { daPercent: patch.daPercent }
             : {}),
+          ...(patch.commissionEnabled !== undefined
+            ? { commissionEnabled: patch.commissionEnabled }
+            : {}),
+          ...(patch.commissionRate !== undefined
+            ? { commissionRate: patch.commissionRate }
+            : {}),
         },
-        { name: nextName }
+        {
+          name: nextName,
+          ...(patch.post !== undefined ? { post: patch.post } : {}),
+        }
       );
       if (
         cloudRole === 'owner' &&
@@ -2661,6 +3260,12 @@ export default function App() {
                 : {}),
               ...(patch.daPercent !== undefined
                 ? { daPercent: patch.daPercent }
+                : {}),
+              ...(patch.commissionEnabled !== undefined
+                ? { commissionEnabled: patch.commissionEnabled }
+                : {}),
+              ...(patch.commissionRate !== undefined
+                ? { commissionRate: patch.commissionRate }
                 : {}),
             }
           : a
@@ -2778,30 +3383,113 @@ export default function App() {
 
   const handleChangeSalaryRule = (
     rule: SalaryRule,
-    options?: { setAsDefault?: boolean }
+    options?: { setAsDefault?: boolean; applyToAllStaff?: boolean }
   ) => {
     if (isCloudStaff || (isCloudActive && !effectivePermissions.canEditSalary)) {
       return;
     }
-    const cleanRule = sanitizeSalaryRule(rule, defaultSalaryRule);
-    const savedDefault = options?.setAsDefault
-      ? saveDefaultSalaryRule(cleanRule)
-      : null;
-    if (savedDefault) {
-      setDefaultSalaryRule(savedDefault);
-    }
+    const cleanRule = sanitizeSalaryRule(rule, activeShopDefaultSalaryRule);
+    const shouldSaveDefault = Boolean(
+      options?.setAsDefault || options?.applyToAllStaff
+    );
+
+    // 1. Cloud Shop: strictly scoped to THIS shopId in Firestore (never leaks to other shops)
     if (isCloudActive && shop) {
-      if (savedDefault) {
-        setRoot((prev) => ({
-          ...prev,
-          defaultSalaryRule: savedDefault,
-        }));
+      if (shouldSaveDefault) {
+        setShop((prev) =>
+          prev && prev.shopId === shop.shopId
+            ? { ...prev, defaultSalaryRule: cleanRule }
+            : prev
+        );
+        setUserShops((prev) =>
+          prev.map((item) =>
+            item.shop.shopId === shop.shopId
+              ? {
+                  ...item,
+                  shop: { ...item.shop, defaultSalaryRule: cleanRule },
+                }
+              : item
+          )
+        );
+        void updateShopDefaultSalaryRule(shop.shopId, cleanRule);
+        markShopSalaryRuleConfirmed(shop.shopId);
+      }
+      if (options?.applyToAllStaff) {
+        const isMonthlyRule = !cleanRule.customDailyRate;
+        const shouldUpdateAccount = (acct: Account) => {
+          if (!isMonthlyRule) return true;
+          return (
+            readStaffSalaryInputFromSalMap(acct.sal, '').salaryType !== 'daily'
+          );
+        };
+        const targets = shopAccounts.filter(shouldUpdateAccount);
+        setShopAccounts((prev) =>
+          prev.map((a) =>
+            shouldUpdateAccount(a)
+              ? {
+                  ...a,
+                  sal: applySalaryRuleToSalMap(a.sal, cleanRule),
+                }
+              : a
+          )
+        );
+        for (const staffAcct of targets) {
+          const nextSal = applySalaryRuleToSalMap(staffAcct.sal, cleanRule);
+          void saveOwnerStaffPatch(shop.shopId, staffAcct.id, {
+            sal: nextSal,
+          });
+        }
+        return;
       }
       const nextSal = applySalaryRuleToSalMap(currentAccount.sal, cleanRule);
       void saveOwnerStaffPatch(shop.shopId, currentAccount.id, {
         sal: nextSal,
       });
       return;
+    }
+
+    // 2. Local Shopkeeper: strictly scoped to activeLocalShop.id only (never affects other local shops)
+    if (effectiveUserType === 'shopkeeper' && activeLocalShop) {
+      const targetShopId = activeLocalShop.id;
+      if (shouldSaveDefault) {
+        markShopSalaryRuleConfirmed(targetShopId);
+      }
+      const isMonthlyRule = !cleanRule.customDailyRate;
+      setRoot((prev) => {
+        const shopsBase =
+          prev.shops && prev.shops.length > 0 ? prev.shops : localShops;
+        const firstShopId = shopsBase[0]?.id;
+        const nextShops = shouldSaveDefault
+          ? shopsBase.map((s) =>
+              s.id === targetShopId ? { ...s, defaultSalaryRule: cleanRule } : s
+            )
+          : prev.shops;
+        return {
+          ...prev,
+          ...(nextShops ? { shops: nextShops } : {}),
+          accts: prev.accts.map((a) => {
+            const belongsToTargetShop =
+              (a.shopId || firstShopId) === targetShopId;
+            if (!belongsToTargetShop) return a;
+            const isTarget = options?.applyToAllStaff
+              ? !isMonthlyRule ||
+                readStaffSalaryInputFromSalMap(a.sal, '').salaryType !== 'daily'
+              : a.id === currentAccount.id;
+            return isTarget
+              ? { ...a, sal: applySalaryRuleToSalMap(a.sal, cleanRule) }
+              : a;
+          }),
+        };
+      });
+      return;
+    }
+
+    // 3. Standalone Personal Staff (no shop)
+    const savedDefault = shouldSaveDefault
+      ? saveDefaultSalaryRule(cleanRule)
+      : null;
+    if (savedDefault) {
+      setDefaultSalaryRule(savedDefault);
     }
     setRoot((prev) => ({
       ...prev,
@@ -3290,14 +3978,23 @@ export default function App() {
     shopName,
     ownerName,
     ownerPhone,
+    defaultSalaryRule: incomingShopRule,
+    tradeType,
   }: {
     shopName: string;
     ownerName: string;
     ownerPhone: string;
+    defaultSalaryRule?: SalaryRule;
+    tradeType?: ShopTradeType;
   }) => {
     const newShopId = `shop_${Date.now()}`;
     const newOwnerId = `a_${Date.now()}`;
     const cleanPhone = normalizeMobileNumber(ownerPhone);
+    const shopRule = sanitizeSalaryRule(
+      incomingShopRule || DEFAULT_26_SALARY_RULE,
+      DEFAULT_26_SALARY_RULE
+    );
+    const resolvedTradeType: ShopTradeType = tradeType || 'retailer';
     const ownerAcct: Account = {
       id: newOwnerId,
       name: ownerName.trim(),
@@ -3308,7 +4005,7 @@ export default function App() {
       pin: '',
       days: {},
       money: [],
-      sal: {},
+      sal: applySalaryRuleToSalMap({}, shopRule),
       stories: [],
       shopId: newShopId,
       roleLabel: 'owner',
@@ -3318,6 +4015,8 @@ export default function App() {
       name: shopName.trim(),
       ownerPhone: cleanPhone,
       ownerAccountId: newOwnerId,
+      defaultSalaryRule: shopRule,
+      tradeType: resolvedTradeType,
     };
     setRoot((prev) => {
       const existingShops =
@@ -3331,7 +4030,168 @@ export default function App() {
         accts: [...prev.accts, ownerAcct],
       };
     });
+    if (businessProfile) {
+      const nextBiz: BusinessSetupProfile = {
+        ...businessProfile,
+        businessDisplayName: shopName.trim(),
+        shopTradeType: resolvedTradeType,
+        updatedAt: Date.now(),
+      };
+      saveBusinessProfile(nextBiz);
+      setBusinessProfile(nextBiz);
+    }
     setManualUpToDate(null);
+  };
+
+  const handleDeleteLocalShop = (shopId: string) => {
+    setRoot((prev) => {
+      const existingShops =
+        prev.shops && prev.shops.length > 0 ? prev.shops : localShops;
+      const remainingShops = existingShops.filter((s) => s.id !== shopId);
+      const remainingAccts = prev.accts.filter(
+        (a) => (a.shopId || existingShops[0]?.id) !== shopId
+      );
+
+      if (remainingShops.length > 0) {
+        const nextShop =
+          prev.activeShopId === shopId
+            ? remainingShops[0]
+            : remainingShops.find((s) => s.id === prev.activeShopId) ||
+              remainingShops[0];
+        const nextAcct =
+          remainingAccts.find((a) => a.id === nextShop.ownerAccountId) ||
+          remainingAccts.find((a) => a.shopId === nextShop.id) ||
+          remainingAccts[0];
+        if (nextAcct) {
+          return {
+            ...prev,
+            activeShopId: nextShop.id,
+            shops: remainingShops,
+            cur: nextAcct.id,
+            accts: remainingAccts,
+          };
+        }
+      }
+
+      // If the user deleted the very last local shop, reset cleanly to a blank shop
+      const freshShopId = `shop_${Date.now()}`;
+      const freshOwnerId = `a_${Date.now()}`;
+      const freshOwner: Account = {
+        id: freshOwnerId,
+        name: 'Owner',
+        ph: '',
+        em: '',
+        photo: '',
+        emo: '',
+        pin: '',
+        days: {},
+        money: [],
+        sal: {},
+        stories: [],
+        shopId: freshShopId,
+        roleLabel: 'owner',
+      };
+      const freshShop: LocalShop = {
+        id: freshShopId,
+        name: 'My Shop',
+        ownerPhone: '',
+        ownerAccountId: freshOwnerId,
+      };
+      return {
+        ...prev,
+        activeShopId: freshShopId,
+        shops: [freshShop],
+        cur: freshOwnerId,
+        accts: [freshOwner],
+      };
+    });
+    setShopViewMode('all');
+    setManualUpToDate(null);
+  };
+
+  const handleLeaveStaffShop = async (targetShopId: string) => {
+    const activeUser = firebaseUser || auth.currentUser;
+    if (!activeUser) return;
+    const isLeavingActive = shop?.shopId === targetShopId;
+
+    if (isLeavingActive) {
+      workspaceUnsubRef.current?.();
+      workspaceUnsubRef.current = null;
+      setShop(null);
+      setMember(null);
+      setShopDirectory([]);
+      setShopAccounts([]);
+      setFollowedStaffIds(new Set());
+      setShopShares([]);
+      setShopMembers([]);
+      setShopRequests([]);
+      setSelectedCloudStaffId('');
+      setSelectedDateKey(null);
+    }
+
+    await removeJoinedShopFromUser(activeUser, targetShopId);
+    const { shopIds } = await ensureUserDoc(activeUser);
+    const refreshedShops = await loadUserShops(activeUser, shopIds);
+    setUserShops(refreshedShops);
+
+    if (isLeavingActive) {
+      setWorkspaceSwitcherTab('staff');
+      setWorkspaceSwitcherOpen(true);
+    }
+  };
+
+  const handleDeleteStaffPersonalAccount = async (accountId: string) => {
+    const activeUser = firebaseUser || auth.currentUser;
+    const isDeletingActive =
+      activePersonalAccountId === accountId || currentAccount.id === accountId;
+    const isPersonalCloudAccount = personalStaffAccounts.some(
+      (p) => p.accountId === accountId
+    );
+
+    if (activeUser && isPersonalCloudAccount) {
+      await deletePersonalStaffAccount(activeUser, accountId);
+      setPersonalStaffAccounts((prev) =>
+        prev.filter((p) => p.accountId !== accountId)
+      );
+      if (activePersonalAccountId === accountId) {
+        setActivePersonalAccountId('');
+      }
+    }
+
+    setRoot((prev) => {
+      const remaining = prev.accts.filter((a) => a.id !== accountId);
+      if (remaining.length > 0) {
+        return {
+          ...prev,
+          accts: remaining,
+          cur: prev.cur === accountId ? remaining[0].id : prev.cur,
+        };
+      }
+      const freshId = `a_${Date.now()}`;
+      const freshAcct: Account = {
+        id: freshId,
+        name: activeUser?.displayName || 'My Account',
+        ph: '',
+        em: activeUser?.email || '',
+        photo: '',
+        emo: '',
+        pin: '',
+        days: {},
+        money: [],
+        sal: {},
+        stories: [],
+      };
+      return {
+        ...prev,
+        accts: [freshAcct],
+        cur: freshId,
+      };
+    });
+
+    if (isDeletingActive && activeUser) {
+      setWorkspaceSwitcherTab('staff');
+      setWorkspaceSwitcherOpen(true);
+    }
   };
 
   const handleSaveAccount = async (
@@ -3352,6 +4212,8 @@ export default function App() {
       taMode?: 'monthly' | 'per_day';
       daEnabled?: boolean;
       daPercent?: number;
+      commissionEnabled?: boolean;
+      commissionRate?: number;
     }
   ) => {
     const activeYmKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
@@ -3370,14 +4232,14 @@ export default function App() {
               payload.salaryType!,
               payload.salaryAmount!,
               activeYmKey,
-              defaultSalaryRule
+              activeShopDefaultSalaryRule
             )
-          : applySalaryRuleToSalMap({}, defaultSalaryRule);
+          : applySalaryRuleToSalMap({}, activeShopDefaultSalaryRule);
 
         const createdId = await addShopStaff(shop, {
           ...payload,
           post: cleanPost,
-          initialSalaryRule: defaultSalaryRule,
+          initialSalaryRule: activeShopDefaultSalaryRule,
           initialSalMap,
         });
         const cleanStaffPh = normalizeMobileNumber(payload.ph);
@@ -3412,6 +4274,12 @@ export default function App() {
           ...(payload.daPercent !== undefined
             ? { daPercent: payload.daPercent }
             : {}),
+          ...(payload.commissionEnabled !== undefined
+            ? { commissionEnabled: payload.commissionEnabled }
+            : {}),
+          ...(payload.commissionRate !== undefined
+            ? { commissionRate: payload.commissionRate }
+            : {}),
         };
         setShopAccounts((prev) =>
           prev.some((a) => a.id === createdId)
@@ -3439,7 +4307,7 @@ export default function App() {
                 payload.salaryType!,
                 payload.salaryAmount!,
                 activeYmKey,
-                defaultSalaryRule
+                activeShopDefaultSalaryRule
               )
             : undefined;
           await saveOwnerStaffPatch(
@@ -3465,6 +4333,12 @@ export default function App() {
                 : {}),
               ...(payload.daPercent !== undefined
                 ? { daPercent: payload.daPercent }
+                : {}),
+              ...(payload.commissionEnabled !== undefined
+                ? { commissionEnabled: payload.commissionEnabled }
+                : {}),
+              ...(payload.commissionRate !== undefined
+                ? { commissionRate: payload.commissionRate }
                 : {}),
             },
             {
@@ -3513,9 +4387,9 @@ export default function App() {
             payload.salaryType!,
             payload.salaryAmount!,
             activeYmKey,
-            defaultSalaryRule
+            activeShopDefaultSalaryRule
           )
-        : {};
+        : applySalaryRuleToSalMap({}, activeShopDefaultSalaryRule);
       const baseAcct: Account = {
         id: newId,
         name: payload.name,
@@ -3544,6 +4418,12 @@ export default function App() {
           : {}),
         ...(payload.daPercent !== undefined
           ? { daPercent: payload.daPercent }
+          : {}),
+        ...(payload.commissionEnabled !== undefined
+          ? { commissionEnabled: payload.commissionEnabled }
+          : {}),
+        ...(payload.commissionRate !== undefined
+          ? { commissionRate: payload.commissionRate }
           : {}),
       };
 
@@ -3594,13 +4474,16 @@ export default function App() {
                   em: baseAcct.em || '',
                   photo: baseAcct.photo || '',
                   emo: baseAcct.emo || '',
-                  initialSalaryRule: defaultSalaryRule,
+                  initialSalaryRule:
+                    ctx.shop.defaultSalaryRule || activeShopDefaultSalaryRule,
                   initialSalMap: initialLocalSal,
                   taEnabled: baseAcct.taEnabled,
                   taAmount: baseAcct.taAmount,
                   taMode: baseAcct.taMode,
                   daEnabled: baseAcct.daEnabled,
                   daPercent: baseAcct.daPercent,
+                  commissionEnabled: baseAcct.commissionEnabled,
+                  commissionRate: baseAcct.commissionRate,
                 });
                 setBusinessCloudShopId(bizTypeId, ctx.shop.shopId);
                 if (
@@ -3636,7 +4519,10 @@ export default function App() {
               shopTitle,
               seedAccts,
               activeOwnerPhone || '',
-              { allowEmptyPhone: true }
+              {
+                allowEmptyPhone: true,
+                defaultSalaryRule: activeShopDefaultSalaryRule,
+              }
             );
             seedAccts.forEach((a) => {
               syncedLocalStaffKeysRef.current.add(`${res.shop.shopId}::${a.id}`);
@@ -3683,7 +4569,7 @@ export default function App() {
                 payload.salaryType!,
                 payload.salaryAmount!,
                 activeYmKey,
-                defaultSalaryRule
+                activeShopDefaultSalaryRule
               )
             : a.sal;
           return {
@@ -3707,6 +4593,12 @@ export default function App() {
               : {}),
             ...(payload.daPercent !== undefined
               ? { daPercent: payload.daPercent }
+              : {}),
+            ...(payload.commissionEnabled !== undefined
+              ? { commissionEnabled: payload.commissionEnabled }
+              : {}),
+            ...(payload.commissionRate !== undefined
+              ? { commissionRate: payload.commissionRate }
               : {}),
           };
         }),
@@ -3990,7 +4882,8 @@ export default function App() {
         targetBiz.businessTypeId === 'landlord' ||
         targetBiz.businessTypeId === 'coaching' ||
         targetBiz.businessTypeId === 'service' ||
-        targetBiz.businessTypeId === 'contractor';
+        targetBiz.businessTypeId === 'contractor' ||
+        targetBiz.businessTypeId === 'transport';
 
       try {
         localStorage.setItem('meri_hazri_role_category_v1', 'shopkeeper');
@@ -4558,8 +5451,14 @@ export default function App() {
     defaultSalaryRule: SalaryRule;
     businessProfile?: BusinessSetupProfile;
   }) => {
-    const savedRule = saveDefaultSalaryRule(selectedRule || DEFAULT_26_SALARY_RULE);
-    setDefaultSalaryRule(savedRule);
+    const savedRule = sanitizeSalaryRule(
+      selectedRule || DEFAULT_26_SALARY_RULE,
+      DEFAULT_26_SALARY_RULE
+    );
+    if (userType === 'staff') {
+      const persistedPersonalRule = saveDefaultSalaryRule(savedRule);
+      setDefaultSalaryRule(persistedPersonalRule);
+    }
     if (incomingBusinessProfile) {
       saveBusinessProfile(incomingBusinessProfile);
       setBusinessProfile(incomingBusinessProfile);
@@ -4572,7 +5471,8 @@ export default function App() {
       (bType === 'landlord' ||
         bType === 'coaching' ||
         bType === 'service' ||
-        bType === 'contractor');
+        bType === 'contractor' ||
+        bType === 'transport');
 
     if (isDedicatedWorkspace && incomingBusinessProfile) {
       const leakedShopNames = [
@@ -4588,6 +5488,8 @@ export default function App() {
         syncHospitalityWorkspaceFromWizard(incomingBusinessProfile, leakedShopNames);
       } else if (bType === 'contractor') {
         syncContractorWorkspaceFromWizard(incomingBusinessProfile, leakedShopNames);
+      } else if (bType === 'transport') {
+        syncTransportWorkspaceFromWizard(incomingBusinessProfile, leakedShopNames);
       }
 
       // Detach previous business cloud state, then re-attach this business's own saved cloud shop if it exists
@@ -4683,13 +5585,18 @@ export default function App() {
         const initialShopId = prev.activeShopId || 'shop_1';
         const nextShops: LocalShop[] | undefined = isShopkeeper
           ? prev.shops && prev.shops.length > 0
-            ? prev.shops
+            ? prev.shops.map((s) =>
+                s.id === initialShopId
+                  ? { ...s, defaultSalaryRule: savedRule }
+                  : s
+              )
             : [
                 {
                   id: initialShopId,
                   name: workplace.trim() || 'My Shop',
                   ownerPhone: cleanPhone,
                   ownerAccountId: firstId,
+                  defaultSalaryRule: savedRule,
                 },
               ]
           : undefined;
@@ -4774,8 +5681,13 @@ export default function App() {
     joinCode,
     businessProfile: incomingBusinessProfile,
     staffProfile,
+    defaultSalaryRule: incomingDefaultSalaryRule,
     createNewBusiness = false,
   }: OnboardingGooglePayload) => {
+    const chosenShopSalaryRule = sanitizeSalaryRule(
+      incomingDefaultSalaryRule || DEFAULT_26_SALARY_RULE,
+      DEFAULT_26_SALARY_RULE
+    );
     onboardingInFlightRef.current = true;
     setOnboardingBusy(true);
     try {
@@ -4886,7 +5798,8 @@ export default function App() {
         (bType === 'landlord' ||
           bType === 'coaching' ||
           bType === 'service' ||
-          bType === 'contractor');
+          bType === 'contractor' ||
+          bType === 'transport');
 
       // BRAND-NEW BUSINESS CREATION (from Pic 2 for a new Owner OR "+ नया Business जोड़ें" for an existing Owner)
       // Always creates a dedicated, 100% isolated online Shop/Business in Firestore with its OWN Shop Code & businessProfile!
@@ -4918,7 +5831,11 @@ export default function App() {
           newBizName,
           [ownerSeed],
           cleanPhone,
-          { allowEmptyPhone: true, businessProfile: effectiveBiz }
+          {
+            allowEmptyPhone: true,
+            businessProfile: effectiveBiz,
+            defaultSalaryRule: chosenShopSalaryRule,
+          }
         );
 
         const finalBiz: BusinessSetupProfile = {
@@ -4947,6 +5864,8 @@ export default function App() {
             syncHospitalityWorkspaceFromWizard(finalBiz, leakedShopNames);
           } else if (bType === 'contractor') {
             syncContractorWorkspaceFromWizard(finalBiz, leakedShopNames);
+          } else if (bType === 'transport') {
+            syncTransportWorkspaceFromWizard(finalBiz, leakedShopNames);
           }
           setIsolatedBizKey(null);
           setRoot((prev) => ({
@@ -4956,7 +5875,7 @@ export default function App() {
           }));
           setOpenDedicatedProfile(true);
         } else {
-          activateIsolatedPayrollWorkspace(finalBiz, defaultSalaryRule);
+          activateIsolatedPayrollWorkspace(finalBiz, chosenShopSalaryRule);
           setOpenDedicatedProfile(false);
         }
 
@@ -5000,6 +5919,8 @@ export default function App() {
             syncHospitalityWorkspaceFromWizard(effectiveBiz, leakedShopNames);
           } else if (bType === 'contractor') {
             syncContractorWorkspaceFromWizard(effectiveBiz, leakedShopNames);
+          } else if (bType === 'transport') {
+            syncTransportWorkspaceFromWizard(effectiveBiz, leakedShopNames);
           }
         }
         // Strictly detach prior cloud shop, then restore THIS business's own saved cloud shop if it was put online before
@@ -5226,7 +6147,10 @@ export default function App() {
             autoShopName,
             [ownerSeed],
             cleanPhone,
-            { allowEmptyPhone: true }
+            {
+              allowEmptyPhone: true,
+              defaultSalaryRule: chosenShopSalaryRule,
+            }
           );
           setShop(res.shop);
           setMember(res.member);
@@ -5456,6 +6380,7 @@ export default function App() {
     setShopTeamOpen(false);
     setWorkspaceSwitcherOpen(false);
     setBusinessSwitcherMode(false);
+    setPublicTrackConfig({ active: false, centerId: '', awb: '' });
     setShowWelcome(true);
   };
 
@@ -5493,9 +6418,36 @@ export default function App() {
           cloudRole === 'owner' ? handleUpdateShopCloseTime : undefined
         }
         onResolveMismatch={canLockShopData ? handleResolveMismatch : undefined}
-        onSelectStaff={(staffId) => {
+        onSelectStaff={(staffId, options) => {
+          setShopViewMode('single');
           setSelectedCloudStaffId(staffId);
+          setManualUpToDate(null);
           setShopTeamOpen(false);
+          setMobileTab('calendar');
+
+          const targetYm = options?.dateKey
+            ? options.dateKey.slice(0, 7)
+            : options?.ymKey;
+          if (targetYm && /^\d{4}-\d{2}$/.test(targetYm)) {
+            const [yStr, mStr] = targetYm.split('-');
+            const parsedYear = Number(yStr);
+            const parsedMonthIdx = Number(mStr) - 1;
+            if (
+              Number.isFinite(parsedYear) &&
+              parsedMonthIdx >= 0 &&
+              parsedMonthIdx <= 11
+            ) {
+              setYear(parsedYear);
+              setMonthIndex(parsedMonthIdx);
+            }
+          }
+
+          setTargetTabRequest({
+            tab: 'calendar',
+            dateKey: options?.dateKey,
+            openDaySheet: Boolean(options?.openDaySheet && options?.dateKey),
+            seq: Date.now(),
+          });
         }}
       />
     ) : null;
@@ -5529,8 +6481,14 @@ export default function App() {
       await signInWithPopup(auth, googleProvider);
     },
     onGoogleLogout: handleSignOut,
-    onCreateShop: async (shopName, syncLocal, ownerPhone) => {
+    onCreateShop: async (shopName, syncLocal, ownerPhone, salaryRule, tradeType) => {
       if (!firebaseUser) return;
+      const newShopRule = sanitizeSalaryRule(
+        salaryRule || DEFAULT_26_SALARY_RULE,
+        DEFAULT_26_SALARY_RULE
+      );
+      const resolvedTradeType: ShopTradeType =
+        tradeType || businessProfile?.shopTradeType || 'retailer';
       const ownerSeed: Account = {
         id: 'a1',
         name: firebaseUser.displayName || currentAccount.name || 'Shop Owner',
@@ -5540,15 +6498,48 @@ export default function App() {
         emo: currentAccount.emo || '',
         days: {},
         money: [],
-        sal: {},
+        sal: applySalaryRuleToSalMap({}, newShopRule),
         stories: [],
       };
       const seedList = syncLocal ? activeAccounts : [ownerSeed];
+      const seedBizProfile: BusinessSetupProfile | undefined = businessProfile
+        ? {
+            ...businessProfile,
+            businessDisplayName: shopName,
+            shopTradeType: resolvedTradeType,
+            updatedAt: Date.now(),
+          }
+        : {
+            businessTypeId: 'shopkeeper',
+            businessTypeLabel: 'Shop / Store',
+            staffRangeId: '1_9',
+            maxStaffCount: 5,
+            salaryRangeId: 'up_to_10k',
+            maxStaffSalary: 10000,
+            stateCode: 'BR',
+            stateName: 'Bihar',
+            district: '',
+            enableEsic: false,
+            enablePf: false,
+            enablePt: false,
+            enableTds: false,
+            enableTa: false,
+            enableDa: false,
+            defaultTaAmount: 0,
+            defaultDaPercent: 0,
+            shopTradeType: resolvedTradeType,
+            businessDisplayName: shopName,
+            updatedAt: Date.now(),
+          };
       const res = await createShopWorkspace(
         firebaseUser,
         shopName,
         seedList,
-        ownerPhone
+        ownerPhone,
+        {
+          defaultSalaryRule: newShopRule,
+          businessProfile: seedBizProfile,
+        }
       );
       try {
         localStorage.setItem('meri_hazri_shopkeeper_active_v1', '1');
@@ -5556,19 +6547,17 @@ export default function App() {
         // ignore
       }
       setBusinessCloudShopId(
-        businessProfile?.businessTypeId || 'shopkeeper',
+        seedBizProfile.businessTypeId || 'shopkeeper',
         res.shop.shopId
       );
-      if (businessProfile) {
-        const nextBiz: BusinessSetupProfile = {
-          ...businessProfile,
-          cloudShopId: res.shop.shopId,
-          updatedAt: Date.now(),
-        };
-        saveBusinessProfile(nextBiz);
-        setBusinessProfile(nextBiz);
-        void saveUserBusinessProfile(firebaseUser, nextBiz);
-      }
+      const nextBiz: BusinessSetupProfile = {
+        ...seedBizProfile,
+        cloudShopId: res.shop.shopId,
+        updatedAt: Date.now(),
+      };
+      saveBusinessProfile(nextBiz);
+      setBusinessProfile(nextBiz);
+      void saveUserBusinessProfile(firebaseUser, nextBiz);
       // Seed optimistic cloud accounts immediately so existing local staff never flash to 0 while snapshot attaches
       const optimisticSeed: Account[] = seedList.map((acct, idx) => ({
         ...acct,
@@ -5727,35 +6716,53 @@ export default function App() {
       setShopTeamOpen(false);
     },
     onDeleteShop: async (targetShop) => {
-      if (!firebaseUser) return;
-      workspaceUnsubRef.current?.();
-      workspaceUnsubRef.current = null;
+      const activeUser = firebaseUser || auth.currentUser;
+      if (!activeUser) return;
+      const isDeletingActive = shop?.shopId === targetShop.shopId;
       clearCloudShopFromAllBusinesses(targetShop.shopId);
-      setShop(null);
-      setMember(null);
-      setShopDirectory([]);
-      setShopAccounts([]);
-      setFollowedStaffIds(new Set());
-      setShopShares([]);
-      setShopMembers([]);
-      setShopRequests([]);
-      setSelectedCloudStaffId('');
-      setSelectedDateKey(null);
-      setLedgerShareOpen(false);
-      setStoryViewerAccountId(null);
 
-      await deleteShopWorkspace(firebaseUser, targetShop);
+      if (isDeletingActive) {
+        workspaceUnsubRef.current?.();
+        workspaceUnsubRef.current = null;
+        setShop(null);
+        setMember(null);
+        setShopDirectory([]);
+        setShopAccounts([]);
+        setFollowedStaffIds(new Set());
+        setShopShares([]);
+        setShopMembers([]);
+        setShopRequests([]);
+        setSelectedCloudStaffId('');
+        setSelectedDateKey(null);
+        setLedgerShareOpen(false);
+        setStoryViewerAccountId(null);
+      }
 
-      const { activeShopId, shopIds } = await ensureUserDoc(firebaseUser);
-      const refreshedShops = await loadUserShops(firebaseUser, shopIds);
+      await deleteShopWorkspace(activeUser, targetShop);
+
+      const { activeShopId: nextActiveId, shopIds } =
+        await ensureUserDoc(activeUser);
+      const refreshedShops = await loadUserShops(activeUser, shopIds);
       setUserShops(refreshedShops);
-      if (activeShopId) {
-        const nextCtx = await loadActiveShopContext(firebaseUser, activeShopId);
-        if (nextCtx) {
-          setShop(nextCtx.shop);
-          setMember(nextCtx.member);
-          setSelectedCloudStaffId(nextCtx.member.staffId || '');
+
+      if (isDeletingActive) {
+        if (nextActiveId) {
+          const nextCtx = await loadActiveShopContext(activeUser, nextActiveId);
+          if (nextCtx) {
+            setShop(nextCtx.shop);
+            setMember(nextCtx.member);
+            setSelectedCloudStaffId(nextCtx.member.staffId || '');
+            if (nextCtx.shop.businessProfile) {
+              setBusinessProfile(nextCtx.shop.businessProfile);
+            }
+            return;
+          }
         }
+        setBusinessProfile(null);
+        setIsolatedBizKey(null);
+        setOpenDedicatedProfile(false);
+        setWorkspaceSwitcherTab('owner');
+        setWorkspaceSwitcherOpen(true);
       }
     },
     onDeleteShopkeeperAccount: async () => {
@@ -5857,15 +6864,22 @@ export default function App() {
     dataLockPanel: ownerDataLockPanel,
   };
 
-  const dedicatedWorkspaceId =
-    effectiveUserType === 'shopkeeper' &&
-    !isCloudStaff &&
-    (businessProfile?.businessTypeId === 'landlord' ||
-      businessProfile?.businessTypeId === 'coaching' ||
-      businessProfile?.businessTypeId === 'service' ||
-      businessProfile?.businessTypeId === 'contractor')
-      ? businessProfile.businessTypeId
-      : null;
+  const isTransportCloudStaff =
+    isCloudStaff && shop?.businessProfile?.businessTypeId === 'transport';
+
+  const dedicatedWorkspaceId = publicTrackConfig.active
+    ? 'transport'
+    : isTransportCloudStaff
+      ? 'transport'
+      : effectiveUserType === 'shopkeeper' &&
+          !isCloudStaff &&
+          (businessProfile?.businessTypeId === 'landlord' ||
+            businessProfile?.businessTypeId === 'coaching' ||
+            businessProfile?.businessTypeId === 'service' ||
+            businessProfile?.businessTypeId === 'contractor' ||
+            businessProfile?.businessTypeId === 'transport')
+        ? businessProfile.businessTypeId
+        : null;
 
   const leakedShopNames = [
     firebaseUser?.displayName || '',
@@ -5930,6 +6944,10 @@ export default function App() {
           onSignOut={handleSignOut}
           onUpdateBusinessProfile={handleUpdateBusinessProfile}
           cloudProfileBridge={unifiedCloudProfileBridge}
+          canInspectStaff={canAccessDeveloperSandbox}
+          onOpenSyncSandbox={
+            canAccessDeveloperSandbox ? () => setDevDemoOpen(true) : undefined
+          }
         />
       ) : dedicatedWorkspaceId === 'coaching' ? (
         <CoachingWorkspace
@@ -5943,6 +6961,10 @@ export default function App() {
           onSignOut={handleSignOut}
           onUpdateBusinessProfile={handleUpdateBusinessProfile}
           cloudProfileBridge={unifiedCloudProfileBridge}
+          canInspectStaff={canAccessDeveloperSandbox}
+          onOpenSyncSandbox={
+            canAccessDeveloperSandbox ? () => setDevDemoOpen(true) : undefined
+          }
         />
       ) : dedicatedWorkspaceId === 'service' ? (
         <HospitalityWorkspace
@@ -5956,6 +6978,10 @@ export default function App() {
           onSignOut={handleSignOut}
           onUpdateBusinessProfile={handleUpdateBusinessProfile}
           cloudProfileBridge={unifiedCloudProfileBridge}
+          canInspectStaff={canAccessDeveloperSandbox}
+          onOpenSyncSandbox={
+            canAccessDeveloperSandbox ? () => setDevDemoOpen(true) : undefined
+          }
         />
       ) : dedicatedWorkspaceId === 'contractor' ? (
         <ContractorWorkspace
@@ -5969,6 +6995,43 @@ export default function App() {
           onSignOut={handleSignOut}
           onUpdateBusinessProfile={handleUpdateBusinessProfile}
           cloudProfileBridge={unifiedCloudProfileBridge}
+          canInspectStaff={canAccessDeveloperSandbox}
+          onOpenSyncSandbox={
+            canAccessDeveloperSandbox ? () => setDevDemoOpen(true) : undefined
+          }
+        />
+      ) : dedicatedWorkspaceId === 'transport' ? (
+        <TransportWorkspace
+          key={`${workspaceRenderKey}_${publicTrackConfig.active ? 'pub' : isTransportCloudStaff ? 'stf' : 'adm'}`}
+          businessProfile={
+            isTransportCloudStaff ? shop?.businessProfile || null : businessProfile
+          }
+          leakedShopNames={leakedShopNames}
+          initialTab={openDedicatedProfile ? 'profile' : undefined}
+          theme={theme}
+          onToggleTheme={toggleAppTheme}
+          onSwitchBusiness={openBusinessSwitcher}
+          onSignOut={handleSignOut}
+          onUpdateBusinessProfile={handleUpdateBusinessProfile}
+          cloudProfileBridge={unifiedCloudProfileBridge}
+          canInspectStaff={canAccessDeveloperSandbox}
+          onOpenSyncSandbox={
+            canAccessDeveloperSandbox ? () => setDevDemoOpen(true) : undefined
+          }
+          firebaseUser={firebaseUser}
+          activeCloudShopId={shop?.shopId || null}
+          isAppStaff={isTransportCloudStaff}
+          initialPublicTrackMode={publicTrackConfig.active}
+          initialTrackAwb={publicTrackConfig.awb}
+          initialCenterId={publicTrackConfig.centerId}
+          onExitPublicTrack={
+            publicTrackConfig.active
+              ? () => {
+                  setPublicTrackConfig({ active: false, centerId: '', awb: '' });
+                  setShowWelcome(true);
+                }
+              : undefined
+          }
         />
       ) : staffPreviewMode ? (
         <StaffBasedPreview
@@ -5980,7 +7043,7 @@ export default function App() {
           monthStart={monthStart}
           monthEnd={monthEnd}
           calculation={calculation}
-          defaultSalaryRule={defaultSalaryRule}
+          defaultSalaryRule={activeShopDefaultSalaryRule}
           cloudRole={cloudRole}
           readOnlyFinance={
             isCloudStaff
@@ -6036,6 +7099,12 @@ export default function App() {
           onOpenDeveloperDemo={
             canAccessDeveloperSandbox ? () => setDevDemoOpen(true) : undefined
           }
+          onOpenStaffLiveView={
+            canAccessDeveloperSandbox
+              ? (staffId?: string) =>
+                  setStaffInspectorState({ open: true, staffId })
+              : undefined
+          }
           onOpenLoanAccount={() => setLoanModalOpen(true)}
           onSaveDefaultLoanEmi={handleSaveDefaultLoanEmi}
           accountsCount={activeAccounts.length}
@@ -6070,12 +7139,31 @@ export default function App() {
           onMarkStaffDateStatus={handleMarkStaffDateStatus}
           onMarkAllStaffPresent={handleMarkAllStaffPresent}
           onAddStaffLedgerEntry={handleAddStaffLedgerEntry}
+          onSaveStaffCommission={handleSaveStaffCommission}
+          onSaveStaffMonthlyCommission={handleSaveStaffMonthlyCommission}
+          onSaveStaffTargetBonus={handleSaveStaffTargetBonus}
+          shopExpenses={canUseShopExpenses ? shopExpenses : undefined}
+          onCreateShopExpenseAccount={
+            canUseShopExpenses ? handleCreateShopExpenseAccount : undefined
+          }
+          onUpdateShopExpenseAccount={
+            canUseShopExpenses ? handleUpdateShopExpenseAccount : undefined
+          }
+          onDeleteShopExpenseAccount={
+            canUseShopExpenses ? handleDeleteShopExpenseAccount : undefined
+          }
+          cashCounterRecords={
+            canUseShopExpenses ? cashCounterRecords : undefined
+          }
+          onSaveCashCounterDay={
+            canUseShopExpenses ? handleSaveCashCounterDay : undefined
+          }
           onOpenCreateAccount={() => setAccountModal({ open: true, mode: 'add' })}
           onOpenEditProfile={() => setAccountModal({ open: true, mode: 'edit' })}
           accountIndex={currentAccountIndex}
           onOpenStoryComposer={(mode) => openStoryComposer(mode)}
           onOpenStoryViewer={() => setStoryViewerAccountId(currentAccount.id)}
-          onOpenLegal={(tab) => setLegalTab(tab)}
+          onOpenLegal={openLegalModal}
           dataLockBanner={dataLockBannerNode}
           ownerDataLockPanel={ownerDataLockPanel}
           accountMismatches={currentAccountMismatches}
@@ -6086,7 +7174,64 @@ export default function App() {
           ownerPhone={activeOwnerPhone}
           onSendMismatchReview={isCloudStaff ? handleSendMismatchReview : undefined}
           onSignOut={handleSignOut}
-          businessProfile={businessProfile}
+          onDeleteActiveShop={
+            isCloudActive && shop && member?.role === 'owner'
+              ? async () => {
+                  await sharedShopTeamProps.onDeleteShop(shop);
+                }
+              : !isCloudActive && effectiveUserType === 'shopkeeper' && activeLocalShop
+                ? () => {
+                    handleDeleteLocalShop(activeLocalShop.id);
+                  }
+                : undefined
+          }
+          onLeaveActiveStaffShop={
+            isCloudActive && shop && isCloudStaff
+              ? async () => {
+                  await handleLeaveStaffShop(shop.shopId);
+                }
+              : undefined
+          }
+          onDeleteActiveStaffAccount={
+            !isCloudActive && effectiveUserType === 'staff'
+              ? async () => {
+                  await handleDeleteStaffPersonalAccount(
+                    activePersonalAccountId || currentAccount.id
+                  );
+                }
+              : undefined
+          }
+          businessProfile={
+            !isCloudActive && activeLocalShop?.tradeType
+              ? businessProfile
+                ? {
+                    ...businessProfile,
+                    shopTradeType: activeLocalShop.tradeType,
+                  }
+                : {
+                    businessTypeId: 'shopkeeper',
+                    businessTypeLabel: 'Shop / Store',
+                    staffRangeId: '1_9',
+                    maxStaffCount: 5,
+                    salaryRangeId: 'up_to_10k',
+                    maxStaffSalary: 10000,
+                    stateCode: 'BR',
+                    stateName: 'Bihar',
+                    district: '',
+                    enableEsic: false,
+                    enablePf: false,
+                    enablePt: false,
+                    enableTds: false,
+                    enableTa: false,
+                    enableDa: false,
+                    defaultTaAmount: 0,
+                    defaultDaPercent: 0,
+                    shopTradeType: activeLocalShop.tradeType,
+                    businessDisplayName: activeLocalShop.name,
+                    updatedAt: Date.now(),
+                  }
+              : businessProfile
+          }
           onUpdateBusinessProfile={handleUpdateBusinessProfile}
           onSwitchBusiness={openBusinessSwitcher}
           targetTabRequest={targetTabRequest}
@@ -6389,7 +7534,7 @@ export default function App() {
                 monthStart={monthStart}
                 monthEnd={monthEnd}
                 calculation={calculation}
-                defaultSalaryRule={defaultSalaryRule}
+                defaultSalaryRule={activeShopDefaultSalaryRule}
                 businessProfile={
                   effectiveUserType === 'shopkeeper' && !isCloudStaff
                     ? businessProfile
@@ -6606,6 +7751,7 @@ export default function App() {
         isOpen={
           hydrated &&
           !authLoading &&
+          !publicTrackConfig.active &&
           (businessSwitcherMode || showWelcome)
         }
         startAtBusinessType={businessSwitcherMode}
@@ -6617,6 +7763,11 @@ export default function App() {
               }
             : undefined
         }
+        onOpenPublicTrack={() => {
+          setBusinessSwitcherMode(false);
+          setShowWelcome(false);
+          setPublicTrackConfig({ active: true, centerId: '', awb: '' });
+        }}
         onComplete={handleCompleteWelcome}
         onBeforeGoogleAuth={() => {
           onboardingInFlightRef.current = true;
@@ -6746,6 +7897,15 @@ export default function App() {
           setUserShops(refreshedShops);
           setWorkspaceSwitcherOpen(false);
         }}
+        onDeleteBusiness={async (summary) => {
+          await sharedShopTeamProps.onDeleteShop(summary.shop);
+        }}
+        onLeaveStaffShop={async (summary) => {
+          await handleLeaveStaffShop(summary.shop.shopId);
+        }}
+        onDeletePersonalStaffAccount={async (item) => {
+          await handleDeleteStaffPersonalAccount(item.accountId);
+        }}
         onSignOut={() => void handleSignOut()}
       />
       <DaySheetModal
@@ -6852,6 +8012,12 @@ export default function App() {
         onDeleteAccount={handleDeleteAccount}
         onSwitchLocalShop={handleSwitchLocalShop}
         onCreateLocalShop={handleCreateLocalShop}
+        onDeleteLocalShop={handleDeleteLocalShop}
+        salaryRuleShopKey={
+          isCloudActive ? shop?.shopId || '' : activeLocalShop?.id || ''
+        }
+        shopDefaultSalaryRule={activeShopDefaultSalaryRule}
+        onChangeShopDefaultSalaryRule={handleChangeSalaryRule}
         onOpenStoryComposer={() => setStoryComposerOpen(true)}
         onOpenStoryViewer={(accountId) => {
           const acct = storyViewerAccounts.find((a) => a.id === accountId);
@@ -6883,6 +8049,231 @@ export default function App() {
           }}
           currentAppRole={effectiveUserType}
           onSwitchRealAppRole={!isCloudActive ? handleChangeUserType : undefined}
+        />
+      )}
+
+      {canAccessDeveloperSandbox && !dedicatedWorkspaceId && staffInspectorState.open && (
+        <DeveloperStaffInspectorModal
+          isOpen={staffInspectorState.open}
+          onClose={() => setStaffInspectorState({ open: false })}
+          businessName={
+            isCloudActive
+              ? shop?.name || ''
+              : activeLocalShop?.name ||
+                businessProfile?.businessDisplayName ||
+                businessProfile?.businessSubType ||
+                businessProfile?.businessTypeLabel ||
+                'Business'
+          }
+          businessCategoryLabel={
+            businessProfile?.businessSubType ||
+            businessProfile?.businessTypeLabel ||
+            'Shop / Business'
+          }
+          businessProfile={businessProfile}
+          entries={accountsToInspectorEntries(
+            activeAccounts,
+            isCloudActive
+              ? shop?.name || ''
+              : activeLocalShop?.name ||
+                businessProfile?.businessDisplayName ||
+                businessProfile?.businessTypeLabel ||
+                '',
+            businessProfile,
+            year,
+            monthIndex,
+            todayKey,
+            effectiveUpToDate,
+            { useStaffSelfRecords: isCloudActive && Boolean(shop) }
+          )}
+          initialStaffId={staffInspectorState.staffId}
+          theme={theme}
+          onToggleTheme={toggleAppTheme}
+          onOpenCreateStaff={() => setAccountModal({ open: true, mode: 'add' })}
+          onOpenSyncSandbox={() => setDevDemoOpen(true)}
+          onCommitAccountChange={(staffId, updatedAccount, options) => {
+            const cleanDays = sanitizeDaysMap(updatedAccount.days);
+            const cleanMoney = sanitizeMoneyEntries(updatedAccount.money);
+            const nextSal = options?.salaryRule
+              ? applySalaryRuleToSalMap(
+                  updatedAccount.sal || {},
+                  sanitizeSalaryRule(
+                    options.salaryRule,
+                    activeShopDefaultSalaryRule
+                  )
+                )
+              : { ...(updatedAccount.sal || {}) };
+            const fields = new Set(
+              options?.changedFields || ['days', 'money', 'sal', 'profile']
+            );
+
+            if (isCloudActive && shop) {
+              setShopAccounts((prev) =>
+                prev.map((a) =>
+                  a.id === staffId
+                    ? {
+                        ...a,
+                        ...(fields.has('profile')
+                          ? {
+                              name: updatedAccount.name || a.name,
+                              post: updatedAccount.post ?? a.post,
+                              ph: updatedAccount.ph ?? a.ph,
+                              staffAddress:
+                                updatedAccount.staffAddress ?? a.staffAddress,
+                              workplaceType:
+                                updatedAccount.workplaceType ?? a.workplaceType,
+                              workplaceLocation:
+                                updatedAccount.workplaceLocation ??
+                                a.workplaceLocation,
+                              taEnabled: updatedAccount.taEnabled,
+                              taAmount: updatedAccount.taAmount,
+                              taMode: updatedAccount.taMode,
+                              daEnabled: updatedAccount.daEnabled,
+                              daPercent: updatedAccount.daPercent,
+                              commissionEnabled: updatedAccount.commissionEnabled,
+                              commissionRate: updatedAccount.commissionRate,
+                            }
+                          : {}),
+                        ...(fields.has('days') ? { selfDays: cleanDays } : {}),
+                        ...(fields.has('money') ? { selfMoney: cleanMoney } : {}),
+                        ...(fields.has('sal') || fields.has('salaryRule')
+                          ? { selfSal: nextSal }
+                          : {}),
+                      }
+                    : a
+                )
+              );
+
+              const privatePatch: Parameters<typeof saveOwnerStaffPatch>[2] = {};
+              const directoryPatch: Parameters<typeof saveOwnerStaffPatch>[3] = {};
+              if (fields.has('days')) privatePatch.selfDays = cleanDays;
+              if (fields.has('money')) privatePatch.selfMoney = cleanMoney;
+              if (fields.has('sal') || fields.has('salaryRule')) {
+                privatePatch.selfSal = nextSal;
+              }
+              if (fields.has('profile')) {
+                if (updatedAccount.name?.trim()) {
+                  privatePatch.name = updatedAccount.name.trim();
+                  directoryPatch.name = updatedAccount.name.trim();
+                }
+                if (updatedAccount.post !== undefined) {
+                  privatePatch.post = updatedAccount.post;
+                  directoryPatch.post = updatedAccount.post;
+                }
+                if (updatedAccount.ph !== undefined) {
+                  privatePatch.ph = updatedAccount.ph;
+                }
+                if (updatedAccount.staffAddress !== undefined) {
+                  privatePatch.staffAddress = updatedAccount.staffAddress;
+                }
+                if (updatedAccount.workplaceType !== undefined) {
+                  privatePatch.workplaceType = updatedAccount.workplaceType;
+                }
+                if (updatedAccount.workplaceLocation !== undefined) {
+                  privatePatch.workplaceLocation = updatedAccount.workplaceLocation;
+                }
+                if (updatedAccount.taEnabled !== undefined) {
+                  privatePatch.taEnabled = updatedAccount.taEnabled;
+                }
+                if (updatedAccount.taAmount !== undefined) {
+                  privatePatch.taAmount = updatedAccount.taAmount;
+                }
+                if (updatedAccount.taMode !== undefined) {
+                  privatePatch.taMode = updatedAccount.taMode;
+                }
+                if (updatedAccount.daEnabled !== undefined) {
+                  privatePatch.daEnabled = updatedAccount.daEnabled;
+                }
+                if (updatedAccount.daPercent !== undefined) {
+                  privatePatch.daPercent = updatedAccount.daPercent;
+                }
+                if (updatedAccount.commissionEnabled !== undefined) {
+                  privatePatch.commissionEnabled =
+                    updatedAccount.commissionEnabled;
+                }
+                if (updatedAccount.commissionRate !== undefined) {
+                  privatePatch.commissionRate = updatedAccount.commissionRate;
+                }
+              }
+
+              void saveOwnerStaffPatch(
+                shop.shopId,
+                staffId,
+                privatePatch,
+                Object.keys(directoryPatch).length > 0
+                  ? directoryPatch
+                  : undefined
+              );
+              return;
+            }
+
+            setRoot((prev) => ({
+              ...prev,
+              accts: prev.accts.map((a) =>
+                a.id === staffId
+                  ? {
+                      ...a,
+                      ...(fields.has('profile')
+                        ? {
+                            name: updatedAccount.name || a.name,
+                            post: updatedAccount.post ?? a.post,
+                            ph: updatedAccount.ph ?? a.ph,
+                            staffAddress:
+                              updatedAccount.staffAddress ?? a.staffAddress,
+                            workplaceType:
+                              updatedAccount.workplaceType ?? a.workplaceType,
+                            workplaceLocation:
+                              updatedAccount.workplaceLocation ??
+                              a.workplaceLocation,
+                            taEnabled: updatedAccount.taEnabled,
+                            taAmount: updatedAccount.taAmount,
+                            taMode: updatedAccount.taMode,
+                            daEnabled: updatedAccount.daEnabled,
+                            daPercent: updatedAccount.daPercent,
+                            commissionEnabled: updatedAccount.commissionEnabled,
+                            commissionRate: updatedAccount.commissionRate,
+                          }
+                        : {}),
+                      ...(fields.has('days') ? { days: cleanDays } : {}),
+                      ...(fields.has('money') ? { money: cleanMoney } : {}),
+                      ...(fields.has('sal') || fields.has('salaryRule')
+                        ? { sal: nextSal }
+                        : {}),
+                    }
+                  : a
+              ),
+            }));
+          }}
+          cloudJoinCode={isCloudActive ? shop?.joinCode || '' : ''}
+          isCloudConnected={isCloudActive}
+          ownerPhone={activeOwnerPhone}
+          defaultSalaryRule={activeShopDefaultSalaryRule}
+          shop={isCloudActive ? shop : null}
+          nowHHMM={nowHHMM}
+          rawCloudAccounts={isCloudActive ? shopAccounts : undefined}
+          shopRequests={isCloudActive ? shopRequests : undefined}
+          onSendMismatchReviewForStaff={
+            isCloudActive && shop && firebaseUser
+              ? async (staffAccount, mismatch, note) => {
+                  const targetDate =
+                    mismatch.dateKey || `${mismatch.ymKey}-01`;
+                  await submitShopRequest(shop, {
+                    staffId: staffAccount.id,
+                    staffUid: firebaseUser.uid,
+                    staffName: staffAccount.name || 'Staff',
+                    type: 'review',
+                    requestedStatus: mismatchToRequestStatus(mismatch),
+                    fromDate: targetDate,
+                    toDate: targetDate,
+                    reason:
+                      note.trim() ||
+                      `${mismatch.title}: Staff=${mismatch.staffDisplay}, Owner=${mismatch.ownerDisplay}`,
+                  });
+                }
+              : undefined
+          }
+          onContactDeveloper={() => openLegalModal('contact', 'Feedback')}
+          onOpenLegal={openLegalModal}
         />
       )}
 
@@ -6948,6 +8339,7 @@ export default function App() {
 
       <LegalInfoModal
         activeTab={legalTab}
+        initialInquiryType={legalInquiryType}
         onChangeTab={setLegalTab}
         onClose={() => setLegalTab(null)}
       />

@@ -972,6 +972,9 @@ export function evaluateBusinessCompliance(input: {
   if (input.businessTypeId === 'company') {
     taApplies = true;
     daApplies = true;
+  } else if (input.businessTypeId === 'transport') {
+    taApplies = true;
+    daApplies = staff >= 10;
   } else if (input.businessTypeId === 'office') {
     taApplies = true;
     daApplies = staff >= 10 || /ca|tax|finance|legal|it/i.test(sub);
@@ -1178,6 +1181,16 @@ export interface StaffStatutoryPayrollBreakdown {
   fixedTaAmount: number;
   dailyTaAmount: number;
   dailyTaDays: number;
+  commissionAmount: number;
+  commissionDays: number;
+  totalSalesAmount: number;
+  salesTarget: number;
+  targetProgressPct: number;
+  targetAchieved: boolean;
+  targetBonusAmount: number;
+  festivalBonusAmount: number;
+  festivalBonusLabel: string;
+  totalBonusAmount: number;
   daAmount: number;
   totalAllowances: number;
   esicEmployee: number;
@@ -1197,12 +1210,16 @@ export interface StaffAllowanceOverride {
   taMode?: 'monthly' | 'per_day';
   daEnabled?: boolean;
   daPercent?: number;
+  commissionEnabled?: boolean;
+  commissionRate?: number;
+  salesTarget?: number;
+  targetBonusAmount?: number;
+  monthlyBonuses?: Record<string, { amount: number; label?: string }>;
 }
 
 /**
- * Computes individual staff monthly allowances (TA/DA + per-day Trip TA) and statutory deductions
- * (ESIC, EPF, PT, TDS) based on the active BusinessSetupProfile plus any
- * per-staff TA/DA override set specifically for that employee.
+ * Computes individual staff monthly allowances (TA/DA + per-day Trip TA + Retail Sales Commission
+ * + Auto Sales Target Bonus + Festival/Special Bonus) and statutory deductions (ESIC, EPF, PT, TDS).
  */
 export function calculateStaffStatutoryPayroll(
   monthlySalary: number,
@@ -1210,19 +1227,66 @@ export function calculateStaffStatutoryPayroll(
   profile?: BusinessSetupProfile | null,
   staffOverride?: StaffAllowanceOverride | null,
   dailyTaTotal = 0,
-  dailyTaDays = 0
+  dailyTaDays = 0,
+  dailyCommissionTotal = 0,
+  dailyCommissionDays = 0,
+  dailySalesTotal = 0,
+  ymKey?: string
 ): StaffStatutoryPayrollBreakdown {
   const safeDailyTa = Math.max(0, Math.round(Number(dailyTaTotal) || 0));
   const safeDailyTaDays = Math.max(0, Math.round(Number(dailyTaDays) || 0));
+  const safeCommission = Math.max(
+    0,
+    Math.round((Number(dailyCommissionTotal) || 0) * 100) / 100
+  );
+  const safeCommissionDays = Math.max(
+    0,
+    Math.round(Number(dailyCommissionDays) || 0)
+  );
+  const safeSalesTotal = Math.max(0, Math.round(Number(dailySalesTotal) || 0));
+
+  const salesTarget = Math.max(
+    0,
+    Math.round(Number(staffOverride?.salesTarget) || 0)
+  );
+  const configuredTargetBonus = Math.max(
+    0,
+    Math.round(Number(staffOverride?.targetBonusAmount) || 0)
+  );
+  const targetProgressPct =
+    salesTarget > 0
+      ? Math.min(999, Math.round((safeSalesTotal / salesTarget) * 100))
+      : 0;
+  const targetAchieved = salesTarget > 0 && safeSalesTotal >= salesTarget;
+  const targetBonusAmount = targetAchieved ? configuredTargetBonus : 0;
+
+  const monthBonusRec =
+    ymKey && staffOverride?.monthlyBonuses
+      ? staffOverride.monthlyBonuses[ymKey]
+      : undefined;
+  const festivalBonusAmount = Math.max(
+    0,
+    Math.round(Number(monthBonusRec?.amount) || 0)
+  );
+  const festivalBonusLabel =
+    (monthBonusRec?.label || '').trim() || 'Festival Bonus';
+  const totalBonusAmount = targetBonusAmount + festivalBonusAmount;
+
   const hasStaffAllowance = Boolean(
     safeDailyTa > 0 ||
+      safeCommission > 0 ||
+      totalBonusAmount > 0 ||
       (staffOverride?.taEnabled &&
         staffOverride.taMode !== 'per_day' &&
         (staffOverride.taAmount || 0) > 0) ||
       (staffOverride?.daEnabled && (staffOverride.daPercent || 0) > 0)
   );
   const hasBasePayOrTa =
-    monthlySalary > 0 || earnedGross > 0 || safeDailyTa > 0;
+    monthlySalary > 0 ||
+    earnedGross > 0 ||
+    safeDailyTa > 0 ||
+    safeCommission > 0 ||
+    totalBonusAmount > 0;
   if (
     (!profile && !hasStaffAllowance) ||
     !hasBasePayOrTa ||
@@ -1235,6 +1299,16 @@ export function calculateStaffStatutoryPayroll(
       fixedTaAmount: 0,
       dailyTaAmount: 0,
       dailyTaDays: 0,
+      commissionAmount: 0,
+      commissionDays: 0,
+      totalSalesAmount: safeSalesTotal,
+      salesTarget,
+      targetProgressPct,
+      targetAchieved,
+      targetBonusAmount: 0,
+      festivalBonusAmount: 0,
+      festivalBonusLabel,
+      totalBonusAmount: 0,
       daAmount: 0,
       totalAllowances: 0,
       esicEmployee: 0,
@@ -1288,9 +1362,11 @@ export function calculateStaffStatutoryPayroll(
     effectiveDaEnabled && effectiveDaPercent > 0 && earnedGross > 0
       ? Math.round((earnedGross * effectiveDaPercent) / 100)
       : 0;
-  const totalAllowances = taAmount + daAmount;
+  const commissionAmount = safeCommission;
+  const totalAllowances =
+    taAmount + daAmount + commissionAmount + totalBonusAmount;
 
-  const grossForStatutory = Math.max(0, earnedGross + totalAllowances);
+  const grossForStatutory = Math.max(0, earnedGross + taAmount + daAmount);
   const effectiveMonthlyRef = monthlySalary > 0 ? monthlySalary : earnedGross;
 
   // ESIC: Applies only to employees whose monthly salary <= ₹21,000
@@ -1338,6 +1414,16 @@ export function calculateStaffStatutoryPayroll(
     fixedTaAmount,
     dailyTaAmount,
     dailyTaDays: safeDailyTaDays,
+    commissionAmount,
+    commissionDays: safeCommissionDays,
+    totalSalesAmount: safeSalesTotal,
+    salesTarget,
+    targetProgressPct,
+    targetAchieved,
+    targetBonusAmount,
+    festivalBonusAmount,
+    festivalBonusLabel,
+    totalBonusAmount,
     daAmount,
     totalAllowances,
     esicEmployee,

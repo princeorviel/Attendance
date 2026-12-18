@@ -111,4 +111,28 @@ export const DIRTY_DOZEN_SECURITY_TESTS: SecurityTestCase[] = [
     operation: 'create',
     expectedOutcome: 'PERMISSION_DENIED',
   },
+  {
+    name: '13. Public visitor cannot list/enumerate transportTracking AWB list',
+    actorUid: '',
+    actorEmailVerified: false,
+    targetPath: 'transportTracking',
+    operation: 'list',
+    expectedOutcome: 'PERMISSION_DENIED',
+  },
+  {
+    name: '14. Transport Staff cannot read private center Cash Galla / consignments',
+    actorUid: 'staff_a_uid',
+    actorEmailVerified: true,
+    targetPath: 'transportCenters/tr_center_1',
+    operation: 'get',
+    expectedOutcome: 'PERMISSION_DENIED',
+  },
+  {
+    name: '15. Transport Staff B cannot read Staff A payroll record',
+    actorUid: 'staff_b_uid',
+    actorEmailVerified: true,
+    targetPath: 'transportCenters/tr_center_1/staffPrivate/staff_a',
+    operation: 'get',
+    expectedOutcome: 'PERMISSION_DENIED',
+  },
 ];

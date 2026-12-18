@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertCircle,
   ArrowDownRight,
   ArrowUpRight,
+  BadgePercent,
+  Banknote,
   Bluetooth,
   CalendarDays,
   Camera,
@@ -21,6 +24,7 @@ import {
   LogOut,
   Mail,
   MessageSquare,
+  MonitorSmartphone,
   Moon,
   Pencil,
   Plus,
@@ -46,14 +50,16 @@ import {
   DataMismatchItem,
   MoneyEntry,
   SalaryRule,
+  ShopCashCounterDay,
+  ShopExpenseAccount,
   ShopRole,
+  ShopTradeType,
   StoryMediaType,
   ThemeMode,
   UserAccountType,
 } from '../types';
 import { AdBanner } from './AdBanner';
 import { Avatar } from './Avatar';
-import { BusinessSystemPanel } from './BusinessSystemPanel';
 import { DaySheetModal } from './DaySheetModal';
 import {
   FloatingProfileEditPopup,
@@ -61,17 +67,28 @@ import {
   type UnifiedCloudProfileBridge,
 } from './FloatingProfileEditPopup';
 import { HisabCard } from './HisabCard';
-import { LegalTab } from './LegalInfoModal';
+import { LegalInquiryType, LegalTab } from './LegalInfoModal';
 import { MonthYearPickerModal } from './MonthYearPickerModal';
 import { InstallShareModal } from './PWAComponents';
 import {
+  RetailHomeGallaScreen,
   ShopkeeperAttendanceOverview,
   ShopkeeperCalendarOverview,
   ShopkeeperSalaryOverview,
   ShopkeeperTransactionsOverview,
   getShopStaffAccounts,
 } from './ShopkeeperAllStaffView';
+import { ShopExpensesPanel } from './ShopExpensesPanel';
+import { StaffPersonalExpensesPanel } from './StaffPersonalExpensesPanel';
+import { StaffTargetBonusSavePayload } from './SalesTargetBonusModal';
+import { auth } from '../firebase';
 import { resolveActiveDomain } from '../utils/businessDomain';
+import {
+  SHOP_TRADE_TYPE_OPTIONS,
+  formatShopBusinessLabel,
+  getShopTradeTypeLabel,
+  isRetailShopMode,
+} from '../utils/businessCatalog';
 import { calculateStaffStatutoryPayroll } from '../utils/businessCompliance';
 import { generateSalarySlipPdfBlob } from '../utils/pdfLedger';
 import {
@@ -101,6 +118,7 @@ import {
   getHolidayName,
   getLiveStories,
   getMoneyEntryNote,
+  getMonthCommissionSummary,
   getMonthDailyTaSummary,
   hasMoneyOnDate,
   makeDateKey,
@@ -108,10 +126,43 @@ import {
 } from '../utils/hazri';
 import { parseTimeToMinutes } from '../utils/dataLock';
 
-type StaffTab = 'duty' | 'salary' | 'ledger' | 'profile';
+type StaffTab = 'duty' | 'galla' | 'salary' | 'ledger' | 'expenses' | 'profile';
 type PagerSlide = 'calendar' | StaffTab;
 
 const STAFF_PREFS_KEY = 'meri_hazri_staff_prefs_v1';
+const ACTIVE_TAB_SESSION_KEY = 'meri_hazri_active_tab_v1';
+
+function readInitialTabFromSession(
+  isEmbedded: boolean,
+  defaultTab: StaffTab = 'duty'
+): StaffTab {
+  if (isEmbedded) return defaultTab;
+  try {
+    const saved = sessionStorage.getItem(ACTIVE_TAB_SESSION_KEY);
+    if (
+      saved === 'duty' ||
+      saved === 'galla' ||
+      saved === 'salary' ||
+      saved === 'ledger' ||
+      saved === 'expenses' ||
+      saved === 'profile'
+    ) {
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  return defaultTab;
+}
+
+function saveActiveTabToSession(tab: StaffTab, isEmbedded: boolean): void {
+  if (isEmbedded) return;
+  try {
+    sessionStorage.setItem(ACTIVE_TAB_SESSION_KEY, tab);
+  } catch {
+    // ignore
+  }
+}
 
 interface StaffPrefs {
   workplace: string;
@@ -181,7 +232,7 @@ interface StaffBasedPreviewProps {
   onChangeSalary: (amount: number) => void;
   onChangeSalaryRule: (
     rule: SalaryRule,
-    options?: { setAsDefault?: boolean }
+    options?: { setAsDefault?: boolean; applyToAllStaff?: boolean }
   ) => void;
   onMarkTodayPresent: () => void;
   onPunchOutToday: () => void;
@@ -195,7 +246,10 @@ interface StaffBasedPreviewProps {
     advNote?: string,
     payNote?: string,
     dailyTa?: number,
-    dailyTaNote?: string
+    dailyTaNote?: string,
+    dailyComm?: number,
+    dailySales?: number,
+    dailyCommNote?: string
   ) => void;
   onSaveNoteAndMoneyOnly: (
     dateKey: string,
@@ -205,7 +259,10 @@ interface StaffBasedPreviewProps {
     advNote?: string,
     payNote?: string,
     dailyTa?: number,
-    dailyTaNote?: string
+    dailyTaNote?: string,
+    dailyComm?: number,
+    dailySales?: number,
+    dailyCommNote?: string
   ) => void;
   onClearDayMoney: (dateKey: string) => void;
   onClearDayStatus: (dateKey: string) => void;
@@ -227,6 +284,8 @@ interface StaffBasedPreviewProps {
     taMode?: 'monthly' | 'per_day';
     daEnabled?: boolean;
     daPercent?: number;
+    commissionEnabled?: boolean;
+    commissionRate?: number;
   }) => void;
   onToggleTheme: () => void;
   onExitPreview: () => void;
@@ -256,11 +315,34 @@ interface StaffBasedPreviewProps {
     accountId: string,
     entry: Omit<MoneyEntry, 'id'>
   ) => { ok: boolean; error?: string };
+  onSaveStaffCommission?: (
+    accountId: string,
+    dateKey: string,
+    payload: {
+      commission: number;
+      sales: number;
+      rate?: number;
+      note: string;
+      saveDefaultRate?: number;
+    }
+  ) => void;
+  onSaveStaffMonthlyCommission?: (
+    accountId: string,
+    ymKey: string,
+    payload: {
+      commission: number;
+      sales: number;
+      rate?: number;
+      note: string;
+      saveDefaultRate?: number;
+    }
+  ) => void;
+  onSaveStaffTargetBonus?: (payload: StaffTargetBonusSavePayload) => void;
   onOpenCreateAccount: () => void;
   onOpenEditProfile?: () => void;
   onOpenStoryComposer?: (mode?: StoryMediaType) => void;
   onOpenStoryViewer?: () => void;
-  onOpenLegal?: (tab: LegalTab) => void;
+  onOpenLegal?: (tab: LegalTab, inquiryType?: LegalInquiryType) => void;
   /** Per-Day Data Lock & Mismatch Integration */
   dataLockBanner?: React.ReactNode;
   ownerDataLockPanel?: React.ReactNode;
@@ -279,7 +361,30 @@ interface StaffBasedPreviewProps {
   onUpdateBusinessProfile?: (next: BusinessSetupProfile) => void;
   onSwitchBusiness?: () => void;
   cloudProfileBridge?: UnifiedCloudProfileBridge | null;
-  targetTabRequest?: { tab: StaffTab; seq: number } | null;
+  targetTabRequest?: {
+    tab: 'calendar' | StaffTab;
+    dateKey?: string;
+    openDaySheet?: boolean;
+    seq: number;
+  } | null;
+  /** When rendered inside Developer Staff Inspector ('mobile' or 'desktop') */
+  embeddedDeviceMode?: 'mobile' | 'desktop';
+  /** Developer 1-tap Staff Live View trigger (opens Mobile/Desktop inspector) */
+  onOpenStaffLiveView?: (staffId?: string) => void;
+  /** Delete currently active Shop / Business (owner only) */
+  onDeleteActiveShop?: () => Promise<void> | void;
+  /** Delete currently active private Staff account (staff only) */
+  onDeleteActiveStaffAccount?: () => Promise<void> | void;
+  /** Remove / leave currently active synced Cloud Shop (staff only) */
+  onLeaveActiveStaffShop?: () => Promise<void> | void;
+  /** Per-shop daily expense & chai khata accounts (shopkeeper/manager) */
+  shopExpenses?: ShopExpenseAccount[];
+  onCreateShopExpenseAccount?: (account: ShopExpenseAccount) => void;
+  onUpdateShopExpenseAccount?: (account: ShopExpenseAccount) => void;
+  onDeleteShopExpenseAccount?: (accountId: string) => void;
+  /** Daily Cash Counter / Galla Book records (keyed by YYYY-MM-DD) */
+  cashCounterRecords?: Record<string, ShopCashCounterDay>;
+  onSaveCashCounterDay?: (day: ShopCashCounterDay) => void;
 }
 
 const TILE_STYLES: Record<Exclude<AttendanceStatus, ''>, string> = {
@@ -347,6 +452,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onMarkStaffDateStatus,
   onMarkAllStaffPresent,
   onAddStaffLedgerEntry,
+  onSaveStaffCommission,
+  onSaveStaffMonthlyCommission,
+  onSaveStaffTargetBonus,
   onOpenCreateAccount,
   onOpenEditProfile,
   onOpenStoryComposer,
@@ -367,22 +475,68 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   onSwitchBusiness,
   cloudProfileBridge = null,
   targetTabRequest = null,
+  embeddedDeviceMode,
+  onOpenStaffLiveView,
+  onDeleteActiveShop,
+  onDeleteActiveStaffAccount,
+  onLeaveActiveStaffShop,
+  shopExpenses = [],
+  onCreateShopExpenseAccount,
+  onUpdateShopExpenseAccount,
+  onDeleteShopExpenseAccount,
+  cashCounterRecords = {},
+  onSaveCashCounterDay,
 }) => {
+  const isEmbedded = Boolean(embeddedDeviceMode);
+  const isEmbeddedDesktop = embeddedDeviceMode === 'desktop';
   const [ledgerReviewSentIds, setLedgerReviewSentIds] = useState<
     Record<string, boolean>
   >({});
-  const [activeTab, setActiveTab] = useState<StaffTab>('duty');
-  const [currentSlide, setCurrentSlide] = useState<PagerSlide>('duty');
+  const initialDefaultHomeTab: StaffTab =
+    userType === 'shopkeeper' &&
+    cloudRole !== 'staff' &&
+    allAccounts.length > 0 &&
+    Boolean(
+      onCreateShopExpenseAccount &&
+        onUpdateShopExpenseAccount &&
+        onDeleteShopExpenseAccount &&
+        onSaveCashCounterDay
+    ) &&
+    isRetailShopMode(businessProfile, userType, cloudRole)
+      ? 'galla'
+      : 'duty';
+  const [activeTab, setActiveTab] = useState<StaffTab>(() =>
+    readInitialTabFromSession(Boolean(embeddedDeviceMode), initialDefaultHomeTab)
+  );
+  const [currentSlide, setCurrentSlide] = useState<PagerSlide>(() =>
+    readInitialTabFromSession(Boolean(embeddedDeviceMode), initialDefaultHomeTab)
+  );
+  const [expensesResetSeq, setExpensesResetSeq] = useState<number>(0);
+  const initialSlideRef = useRef<PagerSlide>(currentSlide);
   const pendingLedgerFilterRef = useRef<'all' | 'adv' | 'pay' | null>(null);
-  const [prefs, setPrefs] = useState<StaffPrefs>(() => loadStaffPrefs());
+  const [prefs, setPrefs] = useState<StaffPrefs>(() =>
+    embeddedDeviceMode
+      ? {
+          workplace: activeShopName || '',
+          workplaceType: account.workplaceType || '',
+          workplaceLocation: account.workplaceLocation || '',
+          staffAddress: account.staffAddress || '',
+          reminderEnabled: false,
+          reminderTime: '20:30',
+        }
+      : loadStaffPrefs()
+  );
   const [profileEditOpen, setProfileEditOpen] = useState(false);
   const [profileEditSegment, setProfileEditSegment] = useState<
     'details' | 'rules'
   >('details');
   const [profileEditExpandJoin, setProfileEditExpandJoin] = useState(false);
   const [moreInfoOpen, setMoreInfoOpen] = useState(false);
+  const [tradeSwitcherOpen, setTradeSwitcherOpen] = useState(false);
   const [signOutConfirm, setSignOutConfirm] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [deleteShopConfirm, setDeleteShopConfirm] = useState(false);
+  const [deletingShop, setDeletingShop] = useState(false);
   const [internalShopViewMode, setInternalShopViewMode] = useState<'all' | 'single'>('all');
   const shopViewMode = shopViewModeProp ?? internalShopViewMode;
   const setShopViewMode = (mode: 'all' | 'single') => {
@@ -392,6 +546,27 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
 
   const isShopkeeperMulti =
     userType === 'shopkeeper' && cloudRole !== 'staff' && allAccounts.length > 0;
+  const canShowShopExpenses = Boolean(
+    isShopkeeperMulti &&
+      onCreateShopExpenseAccount &&
+      onUpdateShopExpenseAccount &&
+      onDeleteShopExpenseAccount
+  );
+  const isRetailShop = useMemo(
+    () => isRetailShopMode(businessProfile, userType, cloudRole),
+    [businessProfile, userType, cloudRole]
+  );
+  const shopTradeTypeLabel = useMemo(
+    () => getShopTradeTypeLabel(businessProfile?.shopTradeType),
+    [businessProfile?.shopTradeType]
+  );
+  const showSeparateGalla = Boolean(
+    canShowShopExpenses && isRetailShop && onSaveCashCounterDay
+  );
+  const [gallaActiveDate, setGallaActiveDate] = useState<string>(todayKey);
+  useEffect(() => {
+    setGallaActiveDate(todayKey);
+  }, [todayKey]);
   const shopStaffList = useMemo(
     () => getShopStaffAccounts(allAccounts),
     [allAccounts]
@@ -442,13 +617,18 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         if (totalBilled > 0 && due <= 0) paidCount += 1;
       } else {
         const dailyTa = getMonthDailyTaSummary(st, ymStr, upToDate);
+        const commission = getMonthCommissionSummary(st, ymStr, upToDate);
         const stat = calculateStaffStatutoryPayroll(
           sCalc.salary,
           sCalc.grossEarned,
           businessProfile,
           st,
           dailyTa.total,
-          dailyTa.daysCount
+          dailyTa.daysCount,
+          commission.total,
+          commission.daysCount,
+          commission.totalSales,
+          ymStr
         );
         totalPayroll += sCalc.netBalance + stat.netAdjustment;
       }
@@ -525,20 +705,32 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   };
 
   useEffect(() => {
+    if (isEmbedded) return;
     try {
       localStorage.setItem(STAFF_PREFS_KEY, JSON.stringify(prefs));
     } catch {
       // ignore
     }
-  }, [prefs]);
+  }, [prefs, isEmbedded]);
 
   useEffect(() => {
-    setPrefs(loadStaffPrefs());
+    if (isEmbedded) {
+      setPrefs({
+        workplace: activeShopName || '',
+        workplaceType: account.workplaceType || '',
+        workplaceLocation: account.workplaceLocation || '',
+        staffAddress: account.staffAddress || '',
+        reminderEnabled: false,
+        reminderTime: '20:30',
+      });
+    } else {
+      setPrefs(loadStaffPrefs());
+    }
     setLedgerFilter('all');
     setLedgerFormOpen(false);
     setExpandedMoneyKey(null);
     setEditingMoneyId(null);
-  }, [account.id]);
+  }, [account.id, isEmbedded, account.workplaceType, account.workplaceLocation, account.staffAddress, activeShopName]);
 
   const [ledgerFormOpen, setLedgerFormOpen] = useState(false);
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'adv' | 'pay'>('all');
@@ -559,6 +751,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   const [editMoneyReason, setEditMoneyReason] = useState('');
 
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
+  const [selectedMoneyField, setSelectedMoneyField] = useState<
+    'adv' | 'pay' | 'ta' | 'comm' | null
+  >(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [slipTargetId, setSlipTargetId] = useState<string | number>(account.id);
   const [installShareOpen, setInstallShareOpen] = useState(false);
@@ -584,14 +779,17 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   }, [year, monthIndex, todayKey, monthEnd]);
 
   const resetToAttendanceHome = useCallback(() => {
-    setCurrentSlide('duty');
-    setActiveTab('duty');
+    const homeSlide: StaffTab = showSeparateGalla ? 'galla' : 'duty';
+    setCurrentSlide(homeSlide);
+    setActiveTab(homeSlide);
+    setExpensesResetSeq((n) => n + 1);
     setSelectedDateKey(null);
     setShareOpen(false);
     setMoreInfoOpen(false);
     setProfileEditOpen(false);
     setJumpPicker((p) => (p.open ? { ...p, open: false } : p));
     setQuickMoneyDate(todayKey);
+    setGallaActiveDate(todayKey);
     setLedgerFilter('all');
     setLedgerFormOpen(false);
     setExpandedMoneyKey(null);
@@ -606,13 +804,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           isProgrammaticSlideRef.current = false;
         }, 80);
       }
-      if ((slideScrollRefs.current[1]?.scrollTop || 0) > 0) {
-        slideScrollRefs.current[1]?.scrollTo({ top: 0, behavior: 'auto' });
+      if ((slideScrollRefs.current[homeSlide]?.scrollTop || 0) > 0) {
+        slideScrollRefs.current[homeSlide]?.scrollTo({ top: 0, behavior: 'auto' });
       }
     };
     snapHome();
     window.requestAnimationFrame(snapHome);
-  }, [todayKey]);
+  }, [todayKey, showSeparateGalla]);
 
   useEffect(() => {
     if (resumeTick > 0) {
@@ -620,15 +818,23 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     }
   }, [resumeTick, resetToAttendanceHome]);
 
-  // Reset back to Attendance home page & clear filters whenever user exits/minimizes the app or website
+  // Reset back to Attendance home when backgrounding other tabs, while keeping Expenses Home Screen ready on refresh
   useEffect(() => {
     const handleAppExit = () => {
       if (document.visibilityState === 'hidden') {
-        resetToAttendanceHome();
+        if (activeTab === 'expenses') {
+          setExpensesResetSeq((n) => n + 1);
+        } else {
+          resetToAttendanceHome();
+        }
       }
     };
     const handlePageHide = () => {
-      resetToAttendanceHome();
+      if (activeTab === 'expenses') {
+        setExpensesResetSeq((n) => n + 1);
+      } else {
+        resetToAttendanceHome();
+      }
     };
     document.addEventListener('visibilitychange', handleAppExit);
     window.addEventListener('pagehide', handlePageHide);
@@ -636,7 +842,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       document.removeEventListener('visibilitychange', handleAppExit);
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [resetToAttendanceHome]);
+  }, [activeTab, resetToAttendanceHome]);
   const [printerPanelOpen, setPrinterPanelOpen] = useState(false);
   const [addPrinterOpen, setAddPrinterOpen] = useState(false);
   const [newPrinterName, setNewPrinterName] = useState('');
@@ -668,39 +874,72 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   };
 
   const PAGER_SLIDES = useMemo<PagerSlide[]>(
-    () => ['calendar', 'duty', 'salary', 'ledger', 'profile'],
-    []
+    () =>
+      showSeparateGalla
+        ? ['calendar', 'galla', 'duty', 'salary', 'ledger', 'expenses', 'profile']
+        : ['calendar', 'duty', 'salary', 'ledger', 'expenses', 'profile'],
+    [showSeparateGalla]
   );
   const tabPagerRef = useRef<HTMLDivElement | null>(null);
-  const slideScrollRefs = useRef<Array<HTMLElement | null>>([
-    null,
-    null,
-    null,
-    null,
-    null,
-  ]);
+  const slideScrollRefs = useRef<Partial<Record<PagerSlide, HTMLElement | null>>>(
+    {}
+  );
   const isProgrammaticSlideRef = useRef(false);
   const programmaticSlideTimerRef = useRef<number | null>(null);
+  const prevShowSeparateGallaRef = useRef<boolean>(showSeparateGalla);
+  const currentSlideRef = useRef<PagerSlide>(currentSlide);
+  currentSlideRef.current = currentSlide;
 
   useLayoutEffect(() => {
     const pager = tabPagerRef.current;
     if (!pager) return;
-    const snapToDuty = () => {
+    const modeChanged = prevShowSeparateGallaRef.current !== showSeparateGalla;
+    prevShowSeparateGallaRef.current = showSeparateGalla;
+    const stayingOnProfile =
+      modeChanged && currentSlideRef.current === 'profile';
+    const targetSlide: PagerSlide = stayingOnProfile
+      ? 'profile'
+      : modeChanged
+        ? showSeparateGalla
+          ? 'galla'
+          : 'duty'
+        : initialSlideRef.current;
+    const foundIdx = PAGER_SLIDES.indexOf(targetSlide);
+    const fallbackHome: StaffTab = showSeparateGalla ? 'galla' : 'duty';
+    const fallbackIdx = Math.max(0, PAGER_SLIDES.indexOf(fallbackHome));
+    const initialIdx = foundIdx >= 0 ? foundIdx : fallbackIdx;
+    const resolvedSlide: PagerSlide =
+      foundIdx >= 0 ? targetSlide : fallbackHome;
+    const resolvedTab: StaffTab =
+      resolvedSlide === 'calendar' ? 'duty' : resolvedSlide;
+    if (modeChanged || foundIdx < 0) {
+      setCurrentSlide(resolvedSlide);
+      setActiveTab(resolvedTab);
+      initialSlideRef.current = resolvedSlide;
+      saveActiveTabToSession(resolvedTab, isEmbedded);
+    }
+    const snapToInitial = () => {
       if (pager.clientWidth > 0) {
-        pager.scrollLeft = 1 * pager.clientWidth;
+        isProgrammaticSlideRef.current = true;
+        pager.scrollLeft = initialIdx * pager.clientWidth;
+        window.setTimeout(() => {
+          isProgrammaticSlideRef.current = false;
+        }, 80);
       }
     };
-    snapToDuty();
-    const raf = window.requestAnimationFrame(snapToDuty);
+    snapToInitial();
+    const raf = window.requestAnimationFrame(snapToInitial);
     return () => window.cancelAnimationFrame(raf);
-  }, []);
+  }, [PAGER_SLIDES, showSeparateGalla, isEmbedded]);
 
   const goToSlide = useCallback(
     (slide: PagerSlide, scrollTop = false) => {
       const idx = PAGER_SLIDES.indexOf(slide);
       if (idx < 0) return;
+      const nextTab: StaffTab = slide === 'calendar' ? 'duty' : slide;
       setCurrentSlide(slide);
-      setActiveTab(slide === 'calendar' ? 'duty' : slide);
+      setActiveTab(nextTab);
+      saveActiveTabToSession(nextTab, isEmbedded);
       const pager = tabPagerRef.current;
       if (pager && pager.clientWidth > 0) {
         isProgrammaticSlideRef.current = true;
@@ -717,10 +956,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         }, 450);
       }
       if (scrollTop) {
-        slideScrollRefs.current[idx]?.scrollTo({ top: 0, behavior: 'smooth' });
+        slideScrollRefs.current[slide]?.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [PAGER_SLIDES]
+    [PAGER_SLIDES, isEmbedded]
   );
 
   const goToTab = useCallback(
@@ -733,10 +972,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   useEffect(() => {
     if (!targetTabRequest) return;
     const id = window.setTimeout(() => {
-      goToTab(targetTabRequest.tab, true);
-    }, 60);
+      goToSlide(targetTabRequest.tab, true);
+      if (targetTabRequest.openDaySheet && targetTabRequest.dateKey) {
+        setSelectedDateKey(targetTabRequest.dateKey);
+      }
+    }, 70);
     return () => window.clearTimeout(id);
-  }, [targetTabRequest, goToTab]);
+  }, [targetTabRequest, goToSlide]);
 
   const openCalendarView = useCallback(() => {
     goToSlide('calendar', true);
@@ -758,6 +1000,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setCurrentSlide((prev) => (prev === nextSlide ? prev : nextSlide));
     const nextTab: StaffTab = nextSlide === 'calendar' ? 'duty' : nextSlide;
     setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
+    saveActiveTabToSession(nextTab, isEmbedded);
   };
 
   useEffect(() => {
@@ -780,8 +1023,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
   }, [currentSlide, PAGER_SLIDES]);
 
   const getScrollTop = () => {
-    const idx = PAGER_SLIDES.indexOf(currentSlide);
-    return slideScrollRefs.current[idx]?.scrollTop || 0;
+    return slideScrollRefs.current[currentSlide]?.scrollTop || 0;
   };
 
   useEffect(() => {
@@ -806,9 +1048,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     setLedgerFormOpen(false);
     setLedgerFeedback(null);
     setQuickMoneyDate(todayKey);
-    const idx = PAGER_SLIDES.indexOf(currentSlide);
-    if ((slideScrollRefs.current[idx]?.scrollTop || 0) > 4) {
-      slideScrollRefs.current[idx]?.scrollTo({ top: 0, behavior: 'auto' });
+    if (currentSlide === 'expenses' || activeTab === 'expenses') {
+      setExpensesResetSeq((n) => n + 1);
+    }
+    if (currentSlide === 'galla' || activeTab === 'galla') {
+      setGallaActiveDate(todayKey);
+    }
+    if ((slideScrollRefs.current[currentSlide]?.scrollTop || 0) > 4) {
+      slideScrollRefs.current[currentSlide]?.scrollTo({ top: 0, behavior: 'auto' });
     }
 
     if (pullTimerRef.current !== null) {
@@ -1021,6 +1268,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     () => getMonthDailyTaSummary(slipAccount, slipYmKey, upToDate),
     [slipAccount, slipYmKey, upToDate]
   );
+  const slipCommission = useMemo(
+    () => getMonthCommissionSummary(slipAccount, slipYmKey, upToDate),
+    [slipAccount, slipYmKey, upToDate]
+  );
   const slipStatutory = useMemo(
     () =>
       calculateStaffStatutoryPayroll(
@@ -1029,9 +1280,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         businessProfile,
         slipAccount,
         slipDailyTa.total,
-        slipDailyTa.daysCount
+        slipDailyTa.daysCount,
+        slipCommission.total,
+        slipCommission.daysCount,
+        slipCommission.totalSales,
+        slipYmKey
       ),
-    [slipCalculation, businessProfile, slipAccount, slipDailyTa]
+    [slipCalculation, businessProfile, slipAccount, slipDailyTa, slipCommission, slipYmKey]
   );
   const slipNetPayable = slipCalculation.netBalance + slipStatutory.netAdjustment;
 
@@ -1084,6 +1339,54 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     if (slipStatutory.daAmount > 0) {
       lines.push(`DA Allowance: + ${formatRs(slipStatutory.daAmount)}`);
     }
+    if (slipStatutory.commissionAmount > 0) {
+      const commModeLabel =
+        slipCommission.monthlyEntry && slipCommission.entries.length === 0
+          ? 'Monthly'
+          : slipCommission.monthlyEntry
+            ? `Monthly + ${slipStatutory.commissionDays} ${
+                slipStatutory.commissionDays === 1 ? 'day' : 'days'
+              }`
+            : `${slipStatutory.commissionDays} ${
+                slipStatutory.commissionDays === 1 ? 'day' : 'days'
+              }`;
+      const commHeader = `Sales Commission (${commModeLabel}${
+        slipStatutory.totalSalesAmount > 0
+          ? ` · Sales ${formatRs(slipStatutory.totalSalesAmount)}`
+          : ''
+      })`;
+      lines.push(`${commHeader}: + ${formatRs(slipStatutory.commissionAmount)}`);
+      if (slipCommission.monthlyEntry && slipCommission.entries.length > 0) {
+        lines.push(
+          `  • Monthly Lump Sum${
+            slipCommission.monthlyEntry.sales > 0
+              ? ` (Sales ${formatRs(slipCommission.monthlyEntry.sales)})`
+              : ''
+          }${
+            slipCommission.monthlyEntry.note
+              ? ` · ${slipCommission.monthlyEntry.note}`
+              : ''
+          }: ${formatRs(slipCommission.monthlyEntry.commission)}`
+        );
+      }
+      slipCommission.entries.forEach((item) => {
+        lines.push(
+          `  • ${formatDisplayDate(item.date)}${
+            item.sales > 0 ? ` (Sales ${formatRs(item.sales)})` : ''
+          }${item.note ? ` · ${item.note}` : ''}: ${formatRs(item.amount)}`
+        );
+      });
+    }
+    if (slipStatutory.targetBonusAmount > 0) {
+      lines.push(
+        `Sales Target Bonus (Target ${formatRs(slipStatutory.salesTarget)} Achieved): + ${formatRs(slipStatutory.targetBonusAmount)}`
+      );
+    }
+    if (slipStatutory.festivalBonusAmount > 0) {
+      lines.push(
+        `${slipStatutory.festivalBonusLabel}: + ${formatRs(slipStatutory.festivalBonusAmount)}`
+      );
+    }
     if (slipStatutory.totalStatutoryDeductions > 0) {
       lines.push(
         `Statutory Deductions (PF/ESIC/Tax): − ${formatRs(slipStatutory.totalStatutoryDeductions)}`
@@ -1131,6 +1434,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     slipCalculation,
     slipStatutory,
     slipDailyTa,
+    slipCommission,
     slipNetPayable,
     monthIndex,
     year,
@@ -1160,6 +1464,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       todayKey,
       shopName: activeShopName,
       workplace: prefs.workplace,
+      statutory: slipStatutory,
     });
     return { blob, fileName };
   };
@@ -1362,19 +1667,129 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
     .join('')
     .toUpperCase();
 
+  const slideContainerClass = isEmbeddedDesktop
+    ? 'mx-auto flex w-full max-w-3xl flex-col px-6 pt-4 pb-8'
+    : isEmbedded
+      ? 'mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-4'
+      : 'mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]';
+
   return (
     <div
       onTouchStart={handlePullTouchStart}
       onTouchMove={handlePullTouchMove}
       onTouchEnd={handlePullTouchEnd}
       onTouchCancel={handlePullTouchEnd}
-      className="fixed inset-0 flex flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
+      className={`${
+        isEmbedded
+          ? `relative flex h-full w-full overflow-hidden ${isEmbeddedDesktop ? 'flex-row' : 'flex-col'}`
+          : 'fixed inset-0 flex flex-col overflow-hidden'
+      } bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100`}
     >
+      {/* Desktop Left Sidebar (shown in Developer Desktop Staff Preview) */}
+      {isEmbeddedDesktop && (
+        <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="border-b border-slate-100 p-4 dark:border-slate-800">
+            <div className="flex items-center gap-2.5">
+              <Avatar account={account} index={accountIndex} size="md" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-extrabold text-slate-900 dark:text-white">
+                  {account.name}
+                </div>
+                <div className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {account.post || 'Staff Member'}
+                </div>
+              </div>
+            </div>
+            {activeShopName && (
+              <div className="mt-2.5 truncate rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800/80 dark:text-slate-300">
+                {activeShopName}
+              </div>
+            )}
+          </div>
+
+          <nav className="flex-1 space-y-1 p-3" aria-label="Desktop staff navigation">
+            {(
+              [
+                ...(showSeparateGalla
+                  ? ([['galla', 'Cash Galla', Banknote]] as Array<
+                      [PagerSlide, string, React.ComponentType<{ className?: string }>]
+                    >)
+                  : []),
+                ['duty', activeDomain.tabs.duty, CalendarDays],
+                ['calendar', 'Monthly Calendar', CalendarDays],
+                ['salary', activeDomain.tabs.salary, IndianRupee],
+                ['ledger', activeDomain.tabs.ledger, Clock],
+                ['expenses', 'Expenses', Wallet],
+                ['profile', activeDomain.tabs.profile, UserCircle2],
+              ] as Array<[PagerSlide, string, React.ComponentType<{ className?: string }>]>
+            ).map(([slideKey, label, Icon]) => {
+              const isSelected = currentSlide === slideKey;
+              const isGallaNav = slideKey === 'galla';
+              return (
+                <button
+                  key={slideKey}
+                  type="button"
+                  onClick={() => goToSlide(slideKey, true)}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors ${
+                    isSelected
+                      ? isGallaNav
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : `${activeDomain.theme.accentSoftBg} ${activeDomain.theme.accentSoftText}`
+                      : isGallaNav
+                        ? 'text-emerald-700 hover:bg-emerald-50/70 dark:text-emerald-300 dark:hover:bg-emerald-950/40'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Compact Live Monthly Summary in Desktop Sidebar */}
+          <div className="border-t border-slate-100 p-3.5 dark:border-slate-800">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              {MONTH_NAMES[monthIndex]} {year}
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-lg bg-emerald-50 px-2.5 py-1.5 dark:bg-emerald-950/40">
+                <div className="font-mono-num text-sm font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">
+                  {calculation.counts.P}P
+                </div>
+                <div className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80">
+                  Present
+                </div>
+              </div>
+              <div className="rounded-lg bg-rose-50 px-2.5 py-1.5 dark:bg-rose-950/40">
+                <div className="font-mono-num text-sm font-extrabold text-rose-600 tabular-nums dark:text-rose-400">
+                  {calculation.counts.A}A
+                </div>
+                <div className="text-[10px] text-rose-700/80 dark:text-rose-300/80">
+                  Absent
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between text-xs font-bold">
+              <span className="text-slate-500 dark:text-slate-400">Balance</span>
+              <span className="font-mono-num text-slate-900 tabular-nums dark:text-white">
+                {formatRs(calculation.netBalance)}
+              </span>
+            </div>
+          </div>
+        </aside>
+      )}
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {/* Clean Single-Row Top Header */}
       <header
-        className={`pt-safe z-30 shrink-0 border-b bg-white/95 backdrop-blur-md dark:bg-slate-900/95 ${activeDomain.theme.headerBorder}`}
+        className={`${isEmbedded ? '' : 'pt-safe'} z-30 shrink-0 border-b bg-white/95 backdrop-blur-md dark:bg-slate-900/95 ${activeDomain.theme.headerBorder}`}
       >
-        <div className="mx-auto flex h-13 max-w-lg items-center justify-between gap-3 px-4">
+        <div
+          className={`mx-auto flex h-13 items-center justify-between gap-3 ${
+            isEmbeddedDesktop ? 'max-w-3xl px-6' : 'max-w-lg px-4'
+          }`}
+        >
           {onSwitchBusiness ? (
             <button
               type="button"
@@ -1453,6 +1868,20 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               </button>
             )}
 
+            {!isEmbedded && onOpenStaffLiveView && userType === 'shopkeeper' && cloudRole !== 'staff' && (
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenStaffLiveView(shopViewMode === 'single' ? account.id : undefined)
+                }
+                aria-label="Staff Live View (Mobile & Desktop)"
+                title="Staff Live View (Mobile & Desktop)"
+                className="touch-manipulation inline-flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-200/90 bg-emerald-50 text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+              >
+                <MonitorSmartphone className="h-4 w-4" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setInstallShareOpen(true)}
@@ -1528,11 +1957,11 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {/* SLIDE 0: CALENDAR (Swipe right from Attendance to open smoothly) */}
         <div
           ref={(el) => {
-            slideScrollRefs.current[0] = el;
+            slideScrollRefs.current.calendar = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
-          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+          <div className={slideContainerClass}>
             {dataLockBanner}
             {isShopkeeperMulti && shopViewMode === 'single' && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
@@ -1717,6 +2146,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         )
                       )
                     );
+                    const dayComm = Math.max(
+                      0,
+                      Math.round(
+                        (Number(
+                          account.days[cell.key]?.comm ||
+                            account.selfDays?.[cell.key]?.comm ||
+                            0
+                        ) || 0) * 100
+                      ) / 100
+                    );
                     const holiday = getHolidayName(cell.key);
                     const isMismatched = Boolean(mismatchedDates?.has(cell.key));
 
@@ -1733,11 +2172,16 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         title={
                           isMismatched
                             ? 'Data mismatch — tap to send review request'
-                            : dayTa > 0
-                              ? `Trip TA ₹${dayTa}${account.days[cell.key]?.taNote ? ` · ${account.days[cell.key]?.taNote}` : ''}`
-                              : holiday || undefined
+                            : dayComm > 0
+                              ? `Sales Commission ₹${dayComm}${account.days[cell.key]?.commNote ? ` · ${account.days[cell.key]?.commNote}` : ''}`
+                              : dayTa > 0
+                                ? `Trip TA ₹${dayTa}${account.days[cell.key]?.taNote ? ` · ${account.days[cell.key]?.taNote}` : ''}`
+                                : holiday || undefined
                         }
-                        onClick={() => setSelectedDateKey(cell.key)}
+                        onClick={() => {
+                          setSelectedMoneyField(null);
+                          setSelectedDateKey(cell.key);
+                        }}
                         className={`touch-manipulation relative flex h-[46px] flex-col items-center justify-center rounded-xl border p-0.5 transition-all active:scale-95 sm:h-auto sm:aspect-square sm:min-h-[48px] sm:p-1 ${styleClass} ${
                           isToday
                             ? 'ring-2 ring-indigo-600 ring-offset-1 ring-offset-white sm:ring-offset-2 dark:ring-indigo-400 dark:ring-offset-slate-900'
@@ -1775,6 +2219,18 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                             TA
                           </span>
                         )}
+                        {!isMismatched && dayComm > 0 && (
+                          <span
+                            aria-label={`Commission ₹${dayComm}`}
+                            className={`absolute bottom-0.5 right-0.5 rounded px-1 text-[7.5px] font-black leading-tight sm:text-[8px] ${
+                              status && status !== 'O'
+                                ? 'bg-teal-200/95 text-teal-950'
+                                : 'bg-teal-100 text-teal-800 dark:bg-teal-900/70 dark:text-teal-200'
+                            }`}
+                          >
+                            %
+                          </span>
+                        )}
                         <span className="font-mono-num text-xs font-semibold leading-none sm:text-sm">
                           {cell.day}
                         </span>
@@ -1807,7 +2263,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               </section>
             </div>
             )}
-            {currentSlide === 'calendar' && (
+            {!isEmbedded && currentSlide === 'calendar' && (
               <div className="mt-3">
                 <AdBanner variant="banner" format="horizontal" />
               </div>
@@ -1815,14 +2271,50 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           </div>
         </div>
 
+        {/* RETAIL HOME SCREEN SLIDE (Opens immediately on app launch ONLY for Retailers) */}
+        {showSeparateGalla && onSaveCashCounterDay && (
+          <div
+            ref={(el) => {
+              slideScrollRefs.current.galla = el;
+            }}
+            className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
+          >
+            <div className={slideContainerClass}>
+              {dataLockBanner}
+              <RetailHomeGallaScreen
+                accounts={allAccounts}
+                shopExpenses={shopExpenses}
+                cashCounterRecords={cashCounterRecords}
+                activeShopName={activeShopName}
+                tradeTypeLabel={shopTradeTypeLabel}
+                year={year}
+                monthIndex={monthIndex}
+                todayKey={todayKey}
+                upToDate={upToDate}
+                gallaActiveDate={gallaActiveDate}
+                onChangeGallaActiveDate={setGallaActiveDate}
+                defaultSalaryRule={defaultSalaryRule}
+                businessProfile={businessProfile}
+                readOnlyFinance={readOnlyFinance}
+                onSaveCashCounterDay={onSaveCashCounterDay}
+                onSaveStaffCommission={onSaveStaffCommission}
+                onSaveStaffMonthlyCommission={onSaveStaffMonthlyCommission}
+                onSaveStaffTargetBonus={onSaveStaffTargetBonus}
+                onOpenAttendance={() => goToTab('duty', true)}
+                onToast={showToast}
+              />
+            </div>
+          </div>
+        )}
+
         {/* SLIDE 1: ATTENDANCE */}
         <div
           ref={(el) => {
-            slideScrollRefs.current[1] = el;
+            slideScrollRefs.current.duty = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
-          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+          <div className={slideContainerClass}>
             {dataLockBanner}
             {isShopkeeperMulti && shopViewMode === 'single' && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
@@ -1834,9 +2326,21 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   <ChevronLeft className="h-3.5 w-3.5" />
                   <span>{activeDomain.allEntitiesLabel} Overview</span>
                 </button>
-                <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  {account.name}
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    {account.name}
+                  </span>
+                  {!isEmbedded && onOpenStaffLiveView && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenStaffLiveView(account.id)}
+                      className="touch-manipulation inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    >
+                      <MonitorSmartphone className="h-3 w-3" />
+                      <span>Live View</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             {showShopAllStaff ? (
@@ -1850,6 +2354,13 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 defaultSalaryRule={defaultSalaryRule}
                 businessProfile={businessProfile}
                 domain={activeDomain}
+                isRetailShop={isRetailShop}
+                shopTradeTypeLabel={shopTradeTypeLabel}
+                cashCounterRecords={cashCounterRecords}
+                shopExpenses={shopExpenses}
+                onOpenCashGalla={
+                  showSeparateGalla ? () => goToTab('galla', true) : undefined
+                }
                 readOnlyAttendance={readOnlyAttendance}
                 readOnlyFinance={readOnlyFinance}
                 canCreateAccount={canCreateAccount}
@@ -1858,11 +2369,15 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 onOpenMonthPicker={() => openJumpPicker('month')}
                 onOpenCalendar={() => goToSlide('calendar', true)}
                 onSelectStaff={handleDrillIntoStaff}
+                onInspectStaff={!isEmbedded ? onOpenStaffLiveView : undefined}
                 onOpenCreateAccount={onOpenCreateAccount}
                 onOpenStaffSlip={handleOpenStaffSalarySlip}
                 onMarkStaffToday={onMarkStaffTodayStatus}
                 onMarkAllPresent={onMarkAllStaffPresent}
                 onAddStaffLedgerEntry={onAddStaffLedgerEntry}
+                onSaveStaffCommission={onSaveStaffCommission}
+                onSaveStaffMonthlyCommission={onSaveStaffMonthlyCommission}
+                onSaveStaffTargetBonus={onSaveStaffTargetBonus}
                 onToast={showToast}
               />
             ) : (() => {
@@ -2030,17 +2545,67 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 )}
               </div>
 
-              {/* Compact WhatsApp Salary Button (Between Mark Present and Net Payable) */}
-              <button
-                type="button"
-                onClick={() => openSalarySlipModal()}
-                className="touch-manipulation mt-2 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/75 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100/80 active:scale-[0.99] dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
-              >
-                <Share2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>WhatsApp Salary</span>
-              </button>
+              {/* Quick Commission + WhatsApp Salary Row */}
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {!readOnlyFinance && !todayDisabledForStaff ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMoneyField('comm');
+                      setSelectedDateKey(todayKey);
+                    }}
+                    className="touch-manipulation flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-teal-200/90 bg-teal-50/80 px-2.5 py-1.5 text-xs font-semibold text-teal-800 transition-colors hover:bg-teal-100/80 active:scale-[0.99] dark:border-teal-900/70 dark:bg-teal-950/45 dark:text-teal-300 dark:hover:bg-teal-950/70"
+                  >
+                    <BadgePercent className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                    <span className="truncate">
+                      {(todayRecord?.comm || 0) > 0
+                        ? `Comm ₹${todayRecord?.comm}`
+                        : '+ Commission'}
+                    </span>
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => openSalarySlipModal()}
+                  className={`touch-manipulation flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-200/90 bg-emerald-50/75 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100/80 active:scale-[0.99] dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70 ${
+                    readOnlyFinance || todayDisabledForStaff ? 'col-span-2' : ''
+                  }`}
+                >
+                  <Share2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span className="truncate">WhatsApp Salary</span>
+                </button>
+              </div>
             </section>
           );
+
+          const singleYmKey = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+          const singleDailyTa = getMonthDailyTaSummary(
+            account,
+            singleYmKey,
+            upToDate
+          );
+          const singleComm = getMonthCommissionSummary(
+            account,
+            singleYmKey,
+            upToDate
+          );
+          const singleStatutory = calculateStaffStatutoryPayroll(
+            calculation.salary,
+            calculation.grossEarned,
+            userType === 'shopkeeper' && cloudRole !== 'staff'
+              ? businessProfile
+              : null,
+            account,
+            singleDailyTa.total,
+            singleDailyTa.daysCount,
+            singleComm.total,
+            singleComm.daysCount,
+            singleComm.totalSales,
+            singleYmKey
+          );
+          const singleAdjustedNetBalance =
+            calculation.netBalance + singleStatutory.netAdjustment;
 
           const earningsCard = (
             <section className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
@@ -2064,13 +2629,29 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 <div className="mt-1.5 flex flex-col items-center text-center">
                   <div
                     className={`font-mono-num text-[36px] leading-none font-extrabold tracking-tight tabular-nums ${
-                      calculation.netBalance < 0
+                      singleAdjustedNetBalance < 0
                         ? 'text-rose-600 dark:text-rose-400'
                         : 'text-slate-900 dark:text-white'
                     }`}
                   >
-                    {formatRs(calculation.netBalance)}
+                    {formatRs(singleAdjustedNetBalance)}
                   </div>
+                  {(singleStatutory.commissionAmount > 0 ||
+                    singleStatutory.totalBonusAmount > 0) && (
+                    <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+                      {singleStatutory.commissionAmount > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-0.5 font-mono-num text-[11px] font-bold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                          Sales Comm +
+                          {formatRs(singleStatutory.commissionAmount)}
+                        </span>
+                      )}
+                      {singleStatutory.totalBonusAmount > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-mono-num text-[11px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                          Bonus +{formatRs(singleStatutory.totalBonusAmount)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {calculation.salary > 0 ? (
                       <>
@@ -2175,7 +2756,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             </div>
           );
         })()}
-            {currentSlide === 'duty' && (
+            {!isEmbedded && currentSlide === 'duty' && (
               <div className="mt-3">
                 <AdBanner variant="banner" format="horizontal" />
               </div>
@@ -2186,21 +2767,12 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {/* SLIDE 2: SALARY */}
         <div
           ref={(el) => {
-            slideScrollRefs.current[2] = el;
+            slideScrollRefs.current.salary = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
-          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+          <div className={slideContainerClass}>
             {dataLockBanner}
-            {userType === 'shopkeeper' &&
-              cloudRole !== 'staff' &&
-              onUpdateBusinessProfile && (
-                <BusinessSystemPanel
-                  profile={businessProfile}
-                  onUpdateProfile={onUpdateBusinessProfile}
-                  onToast={showToast}
-                />
-              )}
             {isShopkeeperMulti && shopViewMode === 'single' && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
                 <button
@@ -2229,6 +2801,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 defaultSalaryRule={defaultSalaryRule}
                 businessProfile={businessProfile}
                 domain={activeDomain}
+                isRetailShop={isRetailShop}
+                shopTradeTypeLabel={shopTradeTypeLabel}
                 readOnlyAttendance={readOnlyAttendance}
                 readOnlyFinance={readOnlyFinance}
                 canCreateAccount={canCreateAccount}
@@ -2239,6 +2813,18 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 onOpenCreateAccount={onOpenCreateAccount}
                 onOpenStaffSlip={handleOpenStaffSalarySlip}
                 onAddStaffLedgerEntry={onAddStaffLedgerEntry}
+                onSaveStaffCommission={onSaveStaffCommission}
+                onSaveStaffMonthlyCommission={onSaveStaffMonthlyCommission}
+                onSaveStaffTargetBonus={onSaveStaffTargetBonus}
+                onChangeShopSalaryRule={
+                  !readOnlyFinance
+                    ? (rule) =>
+                        onChangeSalaryRule(rule, {
+                          setAsDefault: true,
+                          applyToAllStaff: true,
+                        })
+                    : undefined
+                }
                 onToast={showToast}
               />
             ) : (
@@ -2308,7 +2894,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               />
             </div>
             )}
-            {activeTab === 'salary' && (
+            {!isEmbedded && activeTab === 'salary' && (
               <div className="mt-3">
                 <AdBanner variant="banner" format="horizontal" />
               </div>
@@ -2319,11 +2905,11 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         {/* SLIDE 3: TRANSACTIONS */}
         <div
           ref={(el) => {
-            slideScrollRefs.current[3] = el;
+            slideScrollRefs.current.ledger = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
-          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+          <div className={slideContainerClass}>
             {dataLockBanner}
             {isShopkeeperMulti && shopViewMode === 'single' && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
@@ -2363,6 +2949,10 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 onOpenCreateAccount={onOpenCreateAccount}
                 onOpenStaffSlip={handleOpenStaffSalarySlip}
                 onAddStaffLedgerEntry={onAddStaffLedgerEntry}
+                shopExpenses={shopExpenses}
+                onCreateShopExpenseAccount={onCreateShopExpenseAccount}
+                onUpdateShopExpenseAccount={onUpdateShopExpenseAccount}
+                onDeleteShopExpenseAccount={onDeleteShopExpenseAccount}
                 onToast={showToast}
               />
             ) : (() => {
@@ -3011,7 +3601,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           </div>
           );
         })()}
-            {activeTab === 'ledger' && (
+            {!isEmbedded && activeTab === 'ledger' && (
               <div className="mt-3">
                 <AdBanner variant="banner" format="horizontal" />
               </div>
@@ -3019,14 +3609,69 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
           </div>
         </div>
 
-        {/* SLIDE 4: PROFILE */}
+        {/* SLIDE 4: EXPENSES (Shop Expenses for Shopkeeper, Private Personal Expenses & Udhar for Staff) */}
         <div
           ref={(el) => {
-            slideScrollRefs.current[4] = el;
+            slideScrollRefs.current.expenses = el;
           }}
           className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
         >
-          <div className="mx-auto flex w-full max-w-lg flex-col px-4 pt-2 pb-[76px]">
+          <div className={slideContainerClass}>
+            {dataLockBanner}
+            {canShowShopExpenses ? (
+              <ShopExpensesPanel
+                accounts={shopExpenses}
+                staffAccounts={allAccounts}
+                cashCounterRecords={cashCounterRecords}
+                onSaveCashCounterDay={onSaveCashCounterDay}
+                activeShopName={activeShopName}
+                todayKey={todayKey}
+                ymKey={`${year}-${String(monthIndex + 1).padStart(2, '0')}`}
+                readOnly={readOnlyFinance}
+                resetSignal={expensesResetSeq}
+                hideGallaTab={showSeparateGalla}
+                onOpenCashGalla={
+                  showSeparateGalla ? () => goToTab('galla', true) : undefined
+                }
+                onCreateAccount={onCreateShopExpenseAccount!}
+                onUpdateAccount={onUpdateShopExpenseAccount!}
+                onDeleteAccount={onDeleteShopExpenseAccount!}
+                onToast={showToast}
+              />
+            ) : (
+              <StaffPersonalExpensesPanel
+                scopeKey={
+                  !isEmbedded &&
+                  auth.currentUser?.uid &&
+                  auth.currentUser.emailVerified
+                    ? `uid_${auth.currentUser.uid}`
+                    : `acct_${account.id}`
+                }
+                cloudUid={
+                  !isEmbedded &&
+                  auth.currentUser?.uid &&
+                  auth.currentUser.emailVerified
+                    ? auth.currentUser.uid
+                    : null
+                }
+                staffName={account.name}
+                todayKey={todayKey}
+                ymKey={`${year}-${String(monthIndex + 1).padStart(2, '0')}`}
+                resetSignal={expensesResetSeq}
+                onToast={showToast}
+              />
+            )}
+          </div>
+        </div>
+
+        {/* SLIDE 5: PROFILE */}
+        <div
+          ref={(el) => {
+            slideScrollRefs.current.profile = el;
+          }}
+          className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain"
+        >
+          <div className={slideContainerClass}>
             {dataLockBanner}
             {isShopkeeperMulti && !showShopAllStaff && (
               <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
@@ -3083,13 +3728,25 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 ? `DA ${businessProfile.defaultDaPercent}%`
                 : 'DA'
             );
+          const isTradeShopProfile =
+            showShopAllStaff &&
+            (!businessProfile?.businessTypeId ||
+              businessProfile.businessTypeId === 'shopkeeper' ||
+              businessProfile.businessTypeId === 'company');
+          const formattedBusinessType = isTradeShopProfile
+            ? formatShopBusinessLabel(
+                businessSubLabel,
+                businessProfile?.shopTradeType,
+                businessProfile?.businessTypeId
+              )
+            : businessSubLabel || activeDomain.brandTitle;
           const roleText = isPersonalStaff
             ? prefs.workplace.trim()
               ? `${profileAcct.post ? `${profileAcct.post} · ` : 'Staff · '}${prefs.workplace.trim()}`
               : profileAcct.post || 'Staff Account'
             : showShopAllStaff
-              ? businessSubLabel
-                ? `${activeDomain.placeSingular} Profile · ${businessSubLabel}`
+              ? formattedBusinessType
+                ? `${activeDomain.placeSingular} Profile · ${formattedBusinessType}`
                 : activeShopName
                   ? `${activeDomain.placeSingular} Profile · ${activeShopName}`
                   : `${activeDomain.placeSingular} Profile`
@@ -3110,6 +3767,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   trimmedBizName || businessProfile.businessDisplayName,
                 businessSubType:
                   trimmedSubType || businessProfile.businessSubType,
+                shopTradeType:
+                  vals.shopTradeType ?? businessProfile.shopTradeType,
                 district: trimmedDistrict,
                 updatedAt: Date.now(),
               });
@@ -3141,6 +3800,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               taMode?: 'monthly' | 'per_day';
               daEnabled?: boolean;
               daPercent?: number;
+              commissionEnabled?: boolean;
+              commissionRate?: number;
             } = {};
             const trimmedName = vals.primaryName.trim();
             const trimmedPhone = (vals.phone || '').trim();
@@ -3174,6 +3835,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               patch.taMode = vals.staffAllowancePatch.taMode;
               patch.daEnabled = vals.staffAllowancePatch.daEnabled;
               patch.daPercent = vals.staffAllowancePatch.daPercent;
+              patch.commissionEnabled =
+                vals.staffAllowancePatch.commissionEnabled;
+              patch.commissionRate = vals.staffAllowancePatch.commissionRate;
             }
             if (
               typeof vals.workplace === 'string' ||
@@ -3237,9 +3901,25 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <h1 className="font-display truncate text-[20px] font-bold tracking-tight text-slate-900 dark:text-white">
-                      {displayBusinessTitle}
-                    </h1>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h1 className="font-display truncate text-[20px] font-bold tracking-tight text-slate-900 dark:text-white">
+                        {displayBusinessTitle}
+                      </h1>
+                      {showShopAllStaff &&
+                        (!businessProfile?.businessTypeId ||
+                          businessProfile.businessTypeId === 'shopkeeper' ||
+                          businessProfile.businessTypeId === 'company') && (
+                          <span
+                            className={`shrink-0 rounded-md px-2 py-0.5 text-[10.5px] font-extrabold ${
+                              isRetailShop
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            {shopTradeTypeLabel}
+                          </span>
+                        )}
+                    </div>
                     <p className="mt-0.5 truncate text-xs font-medium text-slate-500 dark:text-slate-400">
                       {metaParts.join(' · ')}
                     </p>
@@ -3283,44 +3963,48 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 </div>
 
                 {/* Clean Hairline Business Identity Summary (zero nested box clutter) */}
-                {showShopAllStaff && businessProfile && (
+                {showShopAllStaff && (
                   <div className="mt-4 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          Business Type
+                    {businessProfile && (
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Business Type
+                          </div>
+                          <div className="mt-0.5 truncate text-[13.5px] font-bold text-slate-900 dark:text-white">
+                            {formattedBusinessType}
+                          </div>
                         </div>
-                        <div className="mt-0.5 truncate text-[13.5px] font-bold text-slate-900 dark:text-white">
-                          {businessSubLabel || activeDomain.brandTitle}
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Location
+                          </div>
+                          <div className="mt-0.5 truncate text-[13.5px] font-bold text-slate-900 dark:text-white">
+                            {businessLocationText || 'Tap Edit to add city'}
+                          </div>
                         </div>
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          Location
-                        </div>
-                        <div className="mt-0.5 truncate text-[13.5px] font-bold text-slate-900 dark:text-white">
-                          {businessLocationText || 'Tap Edit to add city'}
-                        </div>
-                      </div>
-                    </div>
+                    )}
 
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800/80">
-                      <div className="min-w-0 truncate text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-                        {autoRuleTags.length > 0
-                          ? `Auto-Applied: ${autoRuleTags.join(' · ')}`
-                          : `Clean ${activeDomain.brandTitle} · No PF/ESIC/Tax`}
+                    {businessProfile && (
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800/80">
+                        <div className="min-w-0 truncate text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          {autoRuleTags.length > 0
+                            ? `Auto-Applied: ${autoRuleTags.join(' · ')}`
+                            : `Clean ${activeDomain.brandTitle} · No PF/ESIC/Tax`}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileEditSegment('rules');
+                            setProfileEditOpen(true);
+                          }}
+                          className="touch-manipulation shrink-0 text-[11.5px] font-bold text-[#ff2b7a] hover:underline"
+                        >
+                          Edit / Rules
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileEditSegment('rules');
-                          setProfileEditOpen(true);
-                        }}
-                        className="touch-manipulation shrink-0 text-[11.5px] font-bold text-[#ff2b7a] hover:underline"
-                      >
-                        Edit / Rules
-                      </button>
-                    </div>
+                    )}
                   </div>
                 )}
 
@@ -3399,25 +4083,40 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   );
                 })()}
 
-                {/* Per-Staff TA / DA Quick Strip when owner views an individual staff */}
+                {/* Per-Staff TA / DA / Commission Quick Strip when owner views an individual staff */}
                 {!showShopAllStaff && !isPersonalStaff && !readOnlyFinance && (
                   <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs dark:border-slate-800">
                     <div className="min-w-0 truncate text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-                      {account.taEnabled && account.taMode === 'per_day'
-                        ? `Trip TA${(account.taAmount || 0) > 0 ? ` ₹${account.taAmount}/trip` : ' (Per-Day)'}${
-                            account.daEnabled && (account.daPercent || 0) > 0
-                              ? ` · DA ${account.daPercent}%`
-                              : ''
-                          }`
-                        : account.taEnabled && (account.taAmount || 0) > 0
-                          ? `TA ₹${account.taAmount}/mo${
-                              account.daEnabled && (account.daPercent || 0) > 0
-                                ? ` · DA ${account.daPercent}%`
-                                : ''
+                      {(() => {
+                        const parts: string[] = [];
+                        if (account.taEnabled && account.taMode === 'per_day') {
+                          parts.push(
+                            `Trip TA${
+                              (account.taAmount || 0) > 0
+                                ? ` ₹${account.taAmount}/trip`
+                                : ' (Per-Day)'
                             }`
-                          : account.daEnabled && (account.daPercent || 0) > 0
-                            ? `DA ${account.daPercent}%`
-                            : 'No TA / DA on this staff'}
+                          );
+                        } else if (
+                          account.taEnabled &&
+                          (account.taAmount || 0) > 0
+                        ) {
+                          parts.push(`TA ₹${account.taAmount}/mo`);
+                        }
+                        if (account.daEnabled && (account.daPercent || 0) > 0) {
+                          parts.push(`DA ${account.daPercent}%`);
+                        }
+                        if (account.commissionEnabled) {
+                          parts.push(
+                            (account.commissionRate || 0) > 0
+                              ? `Comm ${account.commissionRate}%`
+                              : 'Commission ON'
+                          );
+                        }
+                        return parts.length > 0
+                          ? parts.join(' · ')
+                          : 'No TA / DA / Comm on this staff';
+                      })()}
                     </div>
                     <button
                       type="button"
@@ -3427,9 +4126,11 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       }}
                       className="touch-manipulation shrink-0 text-[11.5px] font-bold text-[#ff2b7a] hover:underline"
                     >
-                      {account.taEnabled || account.daEnabled
-                        ? 'Edit TA / DA'
-                        : '+ Set TA / DA'}
+                      {account.taEnabled ||
+                      account.daEnabled ||
+                      account.commissionEnabled
+                        ? 'Edit TA / Comm'
+                        : '+ Set TA / Comm'}
                     </button>
                   </div>
                 )}
@@ -3598,6 +4299,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         ? displayBusinessTitle
                         : account.name,
                       businessType: businessSubLabel,
+                      shopTradeType: businessProfile?.shopTradeType,
                       city: businessProfile?.district || '',
                       phone: profileAcct.ph || '',
                       workplace: prefs.workplace || '',
@@ -3623,6 +4325,8 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                             taMode: account.taMode,
                             daEnabled: account.daEnabled,
                             daPercent: account.daPercent,
+                            commissionEnabled: account.commissionEnabled,
+                            commissionRate: account.commissionRate,
                           }
                         : null
                     }
@@ -3765,9 +4469,271 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                       </button>
                     )}
+
+                    {Boolean(onOpenDeveloperDemo) &&
+                      isTradeShopProfile &&
+                      onUpdateBusinessProfile &&
+                      !readOnlyFinance && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setTradeSwitcherOpen((v) => !v)}
+                            className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                          >
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                              <Store className="h-4 w-4" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">
+                                {isRetailShop
+                                  ? 'Switch to Wholesaler / Trader'
+                                  : 'Switch to Retailer / Others'}
+                              </span>
+                              <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                                {formattedBusinessType} · Retailer, Wholesaler, Trader &amp; more
+                              </span>
+                            </span>
+                            <ChevronDown
+                              className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                                tradeSwitcherOpen ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+
+                          {tradeSwitcherOpen && (
+                            <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
+                              <div className="flex flex-wrap gap-1.5">
+                                {SHOP_TRADE_TYPE_OPTIONS.map((opt) => {
+                                  const currentTrade: ShopTradeType =
+                                    businessProfile?.shopTradeType || 'retailer';
+                                  const active = currentTrade === opt.id;
+                                  const optIsRetail =
+                                    opt.id === 'retailer' ||
+                                    opt.id === 'retail_wholesale';
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => {
+                                        if (
+                                          active &&
+                                          businessProfile?.shopTradeType
+                                        ) {
+                                          return;
+                                        }
+                                        const baseProfile: BusinessSetupProfile =
+                                          businessProfile || {
+                                            businessTypeId: 'shopkeeper',
+                                            businessTypeLabel: 'Shop / Store',
+                                            staffRangeId: '1_9',
+                                            maxStaffCount: Math.max(
+                                              1,
+                                              allAccounts.length
+                                            ),
+                                            salaryRangeId: 'up_to_10k',
+                                            maxStaffSalary: 10000,
+                                            stateCode: 'BR',
+                                            stateName: 'Bihar',
+                                            district: '',
+                                            enableEsic: false,
+                                            enablePf: false,
+                                            enablePt: false,
+                                            enableTds: false,
+                                            enableTa: false,
+                                            enableDa: false,
+                                            defaultTaAmount: 0,
+                                            defaultDaPercent: 0,
+                                            businessDisplayName:
+                                              displayBusinessTitle,
+                                            updatedAt: Date.now(),
+                                          };
+                                        onUpdateBusinessProfile({
+                                          ...baseProfile,
+                                          shopTradeType: opt.id,
+                                          updatedAt: Date.now(),
+                                        });
+                                        setTradeSwitcherOpen(false);
+                                        showToast(
+                                          `Switched to ${formatShopBusinessLabel(
+                                            businessSubLabel,
+                                            opt.id,
+                                            businessProfile?.businessTypeId
+                                          )}`
+                                        );
+                                      }}
+                                      className={`touch-manipulation min-h-[36px] rounded-full border px-3 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                                        active
+                                          ? optIsRetail
+                                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
+                                            : 'border-slate-900 bg-slate-900 text-white shadow-2xs dark:border-white dark:bg-white dark:text-slate-900'
+                                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                   </div>
                 </section>
               )}
+
+              {/* 2.75 Direct Delete Shop / Business (Owner only) */}
+              {!isEmbedded &&
+                onDeleteActiveShop &&
+                userType === 'shopkeeper' &&
+                cloudRole !== 'staff' && (
+                  <section className="overflow-hidden rounded-2xl border border-rose-200/80 bg-white dark:border-rose-900/60 dark:bg-slate-900">
+                    {deleteShopConfirm ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-rose-50/70 px-4 py-3 dark:bg-rose-950/30">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-rose-800 dark:text-rose-200">
+                            "{activeShopName || activeDomain.placeSingular}" को हमेशा के लिए Delete करें?
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-rose-700/80 dark:text-rose-300/80">
+                            इस Shop का सारा स्टाफ और हाज़िरी डेटा हट जाएगा।
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={deletingShop}
+                            onClick={() => setDeleteShopConfirm(false)}
+                            className="touch-manipulation rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingShop}
+                            onClick={async () => {
+                              setDeletingShop(true);
+                              try {
+                                await onDeleteActiveShop();
+                              } finally {
+                                setDeletingShop(false);
+                                setDeleteShopConfirm(false);
+                              }
+                            }}
+                            className="touch-manipulation inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>{deletingShop ? 'Deleting…' : 'Delete Shop'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteShopConfirm(true)}
+                        className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-rose-50/70 active:bg-rose-50 dark:hover:bg-rose-950/30"
+                      >
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                          <Trash2 className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-rose-600 dark:text-rose-400">
+                            Delete {activeDomain.placeSingular}
+                          </span>
+                          <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                            {activeShopName
+                              ? `"${activeShopName}" को हमेशा के लिए हटाएँ`
+                              : 'इस Shop और इसका डेटा हटाएँ'}
+                          </span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-rose-400" />
+                      </button>
+                    )}
+                  </section>
+                )}
+
+              {/* 2.76 Direct Delete / Remove Shop for Staff section (Profile Tab) */}
+              {!isEmbedded &&
+                (userType === 'staff' || cloudRole === 'staff') &&
+                (onLeaveActiveStaffShop || onDeleteActiveStaffAccount) && (
+                  <section className="overflow-hidden rounded-2xl border border-rose-200/80 bg-white dark:border-rose-900/60 dark:bg-slate-900">
+                    {deleteShopConfirm ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-rose-50/70 px-4 py-3 dark:bg-rose-950/30">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-rose-800 dark:text-rose-200">
+                            {onLeaveActiveStaffShop
+                              ? `"${activeShopName || 'इस Shop'}" को अपनी लिस्ट से हटाएँ?`
+                              : `"${activeShopName || prefs.workplace || account.name}" account को हमेशा के लिए Delete करें?`}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-rose-700/80 dark:text-rose-300/80">
+                            {onLeaveActiveStaffShop
+                              ? 'यह Shop आपके Staff Account की लिस्ट से हट जाएगा।'
+                              : 'इस Private Account की हाज़िरी और हिसाब हट जाएगा।'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={deletingShop}
+                            onClick={() => setDeleteShopConfirm(false)}
+                            className="touch-manipulation rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingShop}
+                            onClick={async () => {
+                              setDeletingShop(true);
+                              try {
+                                if (onLeaveActiveStaffShop) {
+                                  await onLeaveActiveStaffShop();
+                                } else if (onDeleteActiveStaffAccount) {
+                                  await onDeleteActiveStaffAccount();
+                                }
+                              } finally {
+                                setDeletingShop(false);
+                                setDeleteShopConfirm(false);
+                              }
+                            }}
+                            className="touch-manipulation inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>
+                              {deletingShop
+                                ? 'Removing…'
+                                : onLeaveActiveStaffShop
+                                  ? 'Remove Shop'
+                                  : 'Delete Account'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteShopConfirm(true)}
+                        className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-rose-50/70 active:bg-rose-50 dark:hover:bg-rose-950/30"
+                      >
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                          <Trash2 className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-rose-600 dark:text-rose-400">
+                            {onLeaveActiveStaffShop
+                              ? 'Remove / Leave Shop'
+                              : 'Delete Staff Account'}
+                          </span>
+                          <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                            {onLeaveActiveStaffShop
+                              ? `"${activeShopName || 'इस Shop'}" को अपनी Staff लिस्ट से हटाएँ`
+                              : `"${activeShopName || prefs.workplace || account.name}" को हमेशा के लिए हटाएँ`}
+                          </span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-rose-400" />
+                      </button>
+                    )}
+                  </section>
+                )}
 
               {/* 2.8 Direct Account Sign Out */}
               {onSignOut && (
@@ -3857,7 +4823,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                       <div className="divide-y divide-slate-100 dark:divide-slate-800">
                         <button
                           type="button"
-                          onClick={() => onOpenLegal('contact')}
+                          onClick={() => onOpenLegal('contact', 'Suggestion')}
                           className="touch-manipulation flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
                         >
                           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
@@ -3865,10 +4831,50 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
-                              Help &amp; Feedback
+                              Feedback &amp; Suggestions
                             </span>
                             <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
-                              Suggestion, report a problem &amp; screenshot
+                              Share ideas or experience to improve the app
+                            </span>
+                          </span>
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenLegal('contact', 'Report a Problem')
+                          }
+                          className="touch-manipulation flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                        >
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                            <AlertCircle className="h-4 w-4" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
+                              Report a Problem
+                            </span>
+                            <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              Report a bug or issue with screenshot
+                            </span>
+                          </span>
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onOpenLegal('contact', 'Feedback')}
+                          className="touch-manipulation flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/60"
+                        >
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+                            <Mail className="h-4 w-4" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">
+                              Developer Contact &amp; Support
+                            </span>
+                            <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              Direct email support &amp; help from developer
                             </span>
                           </span>
                           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -3917,7 +4923,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
             </div>
           );
         })()}
-            {activeTab === 'profile' && (
+            {!isEmbedded && activeTab === 'profile' && (
               <div className="mt-3">
                 <AdBanner variant="banner" format="horizontal" />
               </div>
@@ -3926,17 +4932,30 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         </div>
       </main>
 
-      {/* Always-On Mobile Staff-First Bottom Navigation (4 clean tabs, Desktop mode off) */}
+      {/* Always-On Mobile Staff-First Bottom Navigation (hidden in embedded Desktop mode) */}
+      {!isEmbeddedDesktop && (
       <nav
         aria-label="Primary navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md pb-safe dark:border-slate-800 dark:bg-slate-900/95"
+        className={`${
+          isEmbedded ? 'relative shrink-0' : 'fixed inset-x-0 bottom-0 pb-safe'
+        } z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95`}
       >
-        <div className="mx-auto grid h-14 max-w-lg grid-cols-4">
+        <div
+          className={`mx-auto grid h-14 max-w-lg ${
+            showSeparateGalla ? 'grid-cols-6' : 'grid-cols-5'
+          }`}
+        >
           {(
             [
+              ...(showSeparateGalla
+                ? ([['galla', 'Galla', Banknote]] as Array<
+                    [StaffTab, string, React.ComponentType<{ className?: string }>]
+                  >)
+                : []),
               ['duty', activeDomain.tabs.duty, CalendarDays],
               ['salary', activeDomain.tabs.salary, IndianRupee],
               ['ledger', activeDomain.tabs.ledger, Clock],
+              ['expenses', 'Expenses', Wallet],
               ['profile', activeDomain.tabs.profile, UserCircle2],
             ] as Array<[StaffTab, string, React.ComponentType<{ className?: string }>]>
           ).map(([tabKey, label, Icon]) => (
@@ -3952,10 +4971,14 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                   goToTab(tabKey, true);
                 }
               }}
-              className={`touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold tracking-tight transition-colors ${
+              className={`touch-manipulation flex flex-col items-center justify-center gap-0.5 px-0.5 text-[10px] font-semibold tracking-tight transition-colors sm:text-[11px] ${
                 activeTab === tabKey
-                  ? activeDomain.theme.accentText
-                  : 'text-slate-500 dark:text-slate-400'
+                  ? tabKey === 'galla'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : activeDomain.theme.accentText
+                  : tabKey === 'galla'
+                    ? 'text-emerald-700/80 dark:text-emerald-400/80'
+                    : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {tabKey === 'profile' && (account.photo || hasLiveStory) ? (
@@ -3982,15 +5005,18 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
               ) : (
                 <Icon className="h-5 w-5" />
               )}
-              <span>{label}</span>
+              <span className="max-w-full truncate whitespace-nowrap">{label}</span>
             </button>
           ))}
         </div>
       </nav>
+      )}
+      </div>
 
       {/* Full Animated Day Sheet Modal */}
       <DaySheetModal
         dateKey={selectedDateKey}
+        initialMoneyField={selectedMoneyField}
         account={account}
         cloudRole={cloudRole}
         canMarkAttendance={!readOnlyAttendance}
@@ -4004,31 +5030,96 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
         }
         ownerPhone={ownerPhone}
         onSendMismatchReview={isStaffCloud ? onSendMismatchReview : undefined}
-        onClose={() => setSelectedDateKey(null)}
-        onSaveStatus={(dk, st, nt, adv, pay, advNote, payNote, dailyTa, dailyTaNote) => {
-          onSaveDayStatus(dk, st, nt, adv, pay, advNote, payNote, dailyTa, dailyTaNote);
+        onClose={() => {
           setSelectedDateKey(null);
+          setSelectedMoneyField(null);
+        }}
+        onSaveStatus={(
+          dk,
+          st,
+          nt,
+          adv,
+          pay,
+          advNote,
+          payNote,
+          dailyTa,
+          dailyTaNote,
+          dailyComm,
+          dailySales,
+          dailyCommNote
+        ) => {
+          onSaveDayStatus(
+            dk,
+            st,
+            nt,
+            adv,
+            pay,
+            advNote,
+            payNote,
+            dailyTa,
+            dailyTaNote,
+            dailyComm,
+            dailySales,
+            dailyCommNote
+          );
+          setSelectedDateKey(null);
+          setSelectedMoneyField(null);
           showToast(
-            `${formatDisplayDate(dk)} · ${st ? STATUS_META[st].label : 'Update'}${dailyTa && dailyTa > 0 ? ` + TA ₹${dailyTa}` : ''} saved`
+            `${formatDisplayDate(dk)} · ${st ? STATUS_META[st].label : 'Update'}${
+              dailyTa && dailyTa > 0 ? ` + TA ₹${dailyTa}` : ''
+            }${dailyComm && dailyComm > 0 ? ` + Comm ₹${dailyComm}` : ''} saved`
           );
         }}
-        onSaveNoteAndMoneyOnly={(dk, nt, adv, pay, advNote, payNote, dailyTa, dailyTaNote) => {
-          onSaveNoteAndMoneyOnly(dk, nt, adv, pay, advNote, payNote, dailyTa, dailyTaNote);
+        onSaveNoteAndMoneyOnly={(
+          dk,
+          nt,
+          adv,
+          pay,
+          advNote,
+          payNote,
+          dailyTa,
+          dailyTaNote,
+          dailyComm,
+          dailySales,
+          dailyCommNote
+        ) => {
+          onSaveNoteAndMoneyOnly(
+            dk,
+            nt,
+            adv,
+            pay,
+            advNote,
+            payNote,
+            dailyTa,
+            dailyTaNote,
+            dailyComm,
+            dailySales,
+            dailyCommNote
+          );
           setSelectedDateKey(null);
+          setSelectedMoneyField(null);
           showToast(
-            dailyTa && dailyTa > 0 && adv <= 0 && pay <= 0
-              ? `${formatDisplayDate(dk)} Trip TA ₹${dailyTa} saved`
-              : `${formatDisplayDate(dk)} Money / TA saved`
+            dailyComm &&
+              dailyComm > 0 &&
+              adv <= 0 &&
+              pay <= 0 &&
+              (!dailyTa || dailyTa <= 0)
+              ? `${formatDisplayDate(dk)} Commission ₹${dailyComm} saved`
+              : dailyTa && dailyTa > 0 && adv <= 0 && pay <= 0
+                ? `${formatDisplayDate(dk)} Trip TA ₹${dailyTa} saved`
+                : `${formatDisplayDate(dk)} Money / TA / Comm saved`
           );
         }}
         onClearMoney={(dk) => {
           onClearDayMoney(dk);
           setSelectedDateKey(null);
+          setSelectedMoneyField(null);
           showToast(`${formatDisplayDate(dk)} money entry cleared`);
         }}
         onClearStatus={(dk) => {
           onClearDayStatus(dk);
           setSelectedDateKey(null);
+          setSelectedMoneyField(null);
           showToast(`${formatDisplayDate(dk)} status cleared`);
         }}
       />
@@ -4303,6 +5394,103 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                         </div>
                       )}
 
+                      {slipStatutory.commissionAmount > 0 && (
+                        <div className="px-2.5 py-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-slate-700">
+                              Sales Commission (
+                              {slipCommission.monthlyEntry &&
+                              slipCommission.entries.length === 0
+                                ? 'Monthly'
+                                : slipCommission.monthlyEntry
+                                  ? `Monthly + ${slipStatutory.commissionDays} ${
+                                      slipStatutory.commissionDays === 1
+                                        ? 'day'
+                                        : 'days'
+                                    }`
+                                  : `${slipStatutory.commissionDays} ${
+                                      slipStatutory.commissionDays === 1
+                                        ? 'day'
+                                        : 'days'
+                                    }`}
+                              {slipStatutory.totalSalesAmount > 0
+                                ? ` · Sales ${formatRs(slipStatutory.totalSalesAmount)}`
+                                : ''}
+                              )
+                            </span>
+                            <span className="font-mono-num shrink-0 font-bold text-teal-700 tabular-nums">
+                              + {formatRs(slipStatutory.commissionAmount)}
+                            </span>
+                          </div>
+                          {(slipCommission.monthlyEntry ||
+                            slipCommission.entries.length > 0) && (
+                            <div className="mt-0.5 space-y-0.5 pl-3 text-[10px] text-slate-500">
+                              {slipCommission.monthlyEntry && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate">
+                                    ↳ Monthly Lump Sum
+                                    {slipCommission.monthlyEntry.sales > 0
+                                      ? ` · Sales ${formatRs(slipCommission.monthlyEntry.sales)}`
+                                      : ''}
+                                    {slipCommission.monthlyEntry.rate
+                                      ? ` @ ${slipCommission.monthlyEntry.rate}%`
+                                      : ''}
+                                    {slipCommission.monthlyEntry.note
+                                      ? ` · ${slipCommission.monthlyEntry.note}`
+                                      : ''}
+                                  </span>
+                                  <span className="font-mono-num shrink-0 tabular-nums">
+                                    {formatRs(
+                                      slipCommission.monthlyEntry.commission
+                                    )}
+                                  </span>
+                                </div>
+                              )}
+                              {slipCommission.entries.map((item) => (
+                                <div
+                                  key={item.date}
+                                  className="flex items-center justify-between gap-2"
+                                >
+                                  <span className="truncate">
+                                    ↳ {formatDisplayDate(item.date)}
+                                    {item.sales > 0
+                                      ? ` · Sales ${formatRs(item.sales)}`
+                                      : ''}
+                                    {item.note ? ` · ${item.note}` : ''}
+                                  </span>
+                                  <span className="font-mono-num shrink-0 tabular-nums">
+                                    {formatRs(item.amount)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {slipStatutory.targetBonusAmount > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">
+                            Sales Target Bonus (Target{' '}
+                            {formatRs(slipStatutory.salesTarget)} Hit)
+                          </span>
+                          <span className="font-mono-num shrink-0 font-bold text-emerald-700 tabular-nums">
+                            + {formatRs(slipStatutory.targetBonusAmount)}
+                          </span>
+                        </div>
+                      )}
+
+                      {slipStatutory.festivalBonusAmount > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">
+                            {slipStatutory.festivalBonusLabel}
+                          </span>
+                          <span className="font-mono-num shrink-0 font-bold text-amber-700 tabular-nums">
+                            + {formatRs(slipStatutory.festivalBonusAmount)}
+                          </span>
+                        </div>
+                      )}
+
                       {slipStatutory.totalStatutoryDeductions > 0 && (
                         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
                           <span className="font-medium text-slate-700">
@@ -4450,7 +5638,7 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
                 )}
 
               <div
-                className="fixed inset-0 z-50 flex flex-col bg-slate-100 sm:items-center sm:justify-center sm:bg-black/60 sm:p-4 sm:backdrop-blur-xs dark:bg-slate-950"
+                className="fixed inset-0 z-[110] flex flex-col bg-slate-100 sm:items-center sm:justify-center sm:bg-black/60 sm:p-4 sm:backdrop-blur-xs dark:bg-slate-950"
                 onClick={() => {
                   setAddPrinterOpen(false);
                   setPrinterPanelOpen(false);
@@ -4813,7 +6001,9 @@ export const StaffBasedPreview: React.FC<StaffBasedPreviewProps> = ({
       {/* Save Confirmation Toast */}
       {toastMessage && (
         <div
-          className={`fixed inset-x-4 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-xl dark:border-slate-700 dark:bg-slate-800 ${
+          className={`${
+            isEmbedded ? 'absolute' : 'fixed'
+          } inset-x-4 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-xs font-medium text-white shadow-xl dark:border-slate-700 dark:bg-slate-800 ${
             shareOpen ? 'top-4' : 'bottom-18'
           }`}
         >

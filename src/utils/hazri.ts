@@ -190,6 +190,24 @@ export function normalizeAccount(acct: Partial<Account>, fallbackId = 'a1'): Acc
     ...(acct.taMode === 'monthly' || acct.taMode === 'per_day' ? { taMode: acct.taMode } : {}),
     ...(acct.daEnabled !== undefined ? { daEnabled: Boolean(acct.daEnabled) } : {}),
     ...(acct.daPercent !== undefined ? { daPercent: Number(acct.daPercent) || 0 } : {}),
+    ...(acct.commissionEnabled !== undefined
+      ? { commissionEnabled: Boolean(acct.commissionEnabled) }
+      : {}),
+    ...(acct.commissionRate !== undefined
+      ? { commissionRate: Math.max(0, Math.min(100, Number(acct.commissionRate) || 0)) }
+      : {}),
+    ...(acct.salesTarget !== undefined
+      ? { salesTarget: Math.max(0, Math.min(100000000, Number(acct.salesTarget) || 0)) }
+      : {}),
+    ...(acct.targetBonusAmount !== undefined
+      ? { targetBonusAmount: Math.max(0, Math.min(10000000, Number(acct.targetBonusAmount) || 0)) }
+      : {}),
+    ...(acct.monthlyBonuses && typeof acct.monthlyBonuses === 'object'
+      ? { monthlyBonuses: acct.monthlyBonuses }
+      : {}),
+    ...(acct.monthlyCommissions && typeof acct.monthlyCommissions === 'object'
+      ? { monthlyCommissions: acct.monthlyCommissions }
+      : {}),
   };
   return base.e2ee?.enabled ? stripPrivateFields(base) : base;
 }
@@ -238,6 +256,14 @@ export function parseRootObject(parsed: unknown): RootState {
             name: String(s.name || 'My Workplace').trim() || 'My Workplace',
             ownerPhone: s.ownerPhone ? String(s.ownerPhone) : '',
             ownerAccountId: String(s.ownerAccountId || accts[0].id),
+            ...(s.defaultSalaryRule && typeof s.defaultSalaryRule === 'object'
+              ? {
+                  defaultSalaryRule: sanitizeSalaryRule(
+                    s.defaultSalaryRule,
+                    NEW_INSTALL_DEFAULT_SALARY_RULE
+                  ),
+                }
+              : {}),
           }))
       : undefined;
 
@@ -598,13 +624,19 @@ export const DEFAULT_SALARY_RULE_STORAGE_KEY =
 export const SALARY_RULE_MIGRATION_26_KEY =
   'meri_hazri_salary_rule_migrated_26_v2';
 
-export function buildFixedDaysSalaryRule(rawDays: number): SalaryRule {
+export function buildFixedDaysSalaryRule(
+  rawDays: number,
+  sundayPaidOverride?: boolean
+): SalaryRule {
   const days = Math.max(1, Math.min(31, Math.round(rawDays)));
   const isFullMonthStyle = days >= 28;
   return {
     basis: 'custom_days',
     customDays: days,
-    sundayPaid: isFullMonthStyle,
+    sundayPaid:
+      typeof sundayPaidOverride === 'boolean'
+        ? sundayPaidOverride
+        : isFullMonthStyle,
     holidayPaid: true,
     deductAbsentOnly: true,
   };
@@ -750,7 +782,11 @@ export function sanitizeSalaryRule(
     return { basis: 'working_days' };
   }
   if (r.basis === 'calendar_days') {
-    return { basis: 'calendar_days' };
+    return {
+      basis: 'calendar_days',
+      sundayPaid: r.sundayPaid !== false,
+      deductAbsentOnly: r.deductAbsentOnly !== false,
+    };
   }
   if (r.basis === 'custom_days') {
     const validDays =
@@ -842,7 +878,13 @@ export function areSalaryRulesEqual(a: SalaryRule, b: SalaryRule): boolean {
   const ca = sanitizeSalaryRule(a);
   const cb = sanitizeSalaryRule(b);
   if (ca.basis !== cb.basis) return false;
-  if (ca.basis !== 'custom_days') return true;
+  if (ca.basis === 'working_days') return true;
+  if (ca.basis === 'calendar_days') {
+    return (
+      (ca.sundayPaid !== false) === (cb.sundayPaid !== false) &&
+      (ca.deductAbsentOnly !== false) === (cb.deductAbsentOnly !== false)
+    );
+  }
   return (
     (ca.customDays ?? 0) === (cb.customDays ?? 0) &&
     (ca.customDailyRate ?? 0) === (cb.customDailyRate ?? 0) &&
@@ -860,21 +902,23 @@ export function formatSalaryRuleLabel(
   const clean = sanitizeSalaryRule(rule);
   if (clean.basis === 'working_days') {
     return totalWorkingDays
-      ? `Working Days (÷${totalWorkingDays} days)`
-      : 'Working Days (Excl. Sundays)';
+      ? `Working Days (÷${totalWorkingDays}d · Sun Off)`
+      : 'Working Days (Sun Off)';
   }
   if (clean.basis === 'calendar_days') {
+    const sunTag = clean.sundayPaid === false ? ' · Sun Unpaid' : ' · Sun Paid';
     return daysInMonth
-      ? `Calendar Days (÷${daysInMonth} days)`
-      : 'Calendar Month Days (28–31)';
+      ? `Month Days (÷${daysInMonth}d${sunTag})`
+      : `Month Days (28–31${sunTag})`;
   }
   if (clean.customDailyRate && clean.customDailyRate > 0) {
-    return `Daily Rate (${formatRs(clean.customDailyRate)}/day)`;
+    return `Daily Rate (${formatRs(clean.customDailyRate)}/day${clean.sundayPaid ? ' · Sun Paid' : ''})`;
   }
   if (clean.customDays) {
-    return `Fixed ${clean.customDays} Days (÷${clean.customDays})`;
+    const sunTag = clean.sundayPaid ? ' · Sun Paid' : ' · Sun Unpaid';
+    return `Fixed ${clean.customDays} Days (÷${clean.customDays}${sunTag})`;
   }
-  return 'Fixed 26 Days (÷26)';
+  return 'Fixed 26 Days (÷26 · Sun Unpaid)';
 }
 
 export function getAccountSalaryRule(
@@ -897,7 +941,13 @@ export function getAccountSalaryRule(
       : undefined;
 
   if (code === 0) return { basis: 'working_days' };
-  if (code === 1 || code === 2) return { basis: 'calendar_days' };
+  if (code === 1 || code === 2) {
+    return {
+      basis: 'calendar_days',
+      sundayPaid: account.sal?.[SAL_RULE_SUN_PAID_KEY] !== 0,
+      deductAbsentOnly: account.sal?.[SAL_RULE_DEDUCT_MODE_KEY] !== 0,
+    };
+  }
   if (code === 3 && (validCustomDays || validCustomRate)) {
     return {
       basis: 'custom_days',
@@ -940,6 +990,12 @@ export function applySalaryRuleToSalMap(
     next[SAL_RULE_SUN_PAID_KEY] = rule.sundayPaid ? 1 : 0;
     next[SAL_RULE_HOL_PAID_KEY] = rule.holidayPaid === false ? 0 : 1;
     next[SAL_RULE_DEDUCT_MODE_KEY] = rule.deductAbsentOnly ? 1 : 0;
+  } else if (rule.basis === 'calendar_days') {
+    delete next[SAL_RULE_DAYS_KEY];
+    delete next[SAL_RULE_RATE_KEY];
+    next[SAL_RULE_SUN_PAID_KEY] = rule.sundayPaid === false ? 0 : 1;
+    delete next[SAL_RULE_HOL_PAID_KEY];
+    next[SAL_RULE_DEDUCT_MODE_KEY] = rule.deductAbsentOnly === false ? 0 : 1;
   } else {
     delete next[SAL_RULE_DAYS_KEY];
     delete next[SAL_RULE_RATE_KEY];
@@ -1096,8 +1152,16 @@ function calculateSingleMonthRaw(
   let workingDaysUpToDate = 0;
   let calendarDaysUpToDate = 0;
   let sundayOffUpToDate = 0;
+  let sundayExplicitWorkDays = 0;
   let nonSunHolidayUpToDate = 0;
   let todayExcludedUnmarked = false;
+
+  const isRuleSundayPaid =
+    salaryBasis === 'working_days'
+      ? false
+      : salaryBasis === 'calendar_days'
+        ? rule.sundayPaid !== false
+        : Boolean(rule.sundayPaid);
 
   for (let d = 1; d <= daysInMonth; d++) {
     const k = makeDateKey(year, monthIndex, d);
@@ -1124,10 +1188,13 @@ function calculateSingleMonthRaw(
       calendarDaysUpToDate++;
       if (dw === 0 && s === 'O') sundayOffUpToDate++;
       if (dw !== 0 && s === 'O') nonSunHolidayUpToDate++;
-      if (salaryBasis === 'working_days') {
-        if (dw !== 0 && s) counts[s]++;
-      } else if (salaryBasis === 'custom_days' && !rule.sundayPaid) {
-        if (dw !== 0 && s) counts[s]++;
+
+      if (!isRuleSundayPaid && dw === 0) {
+        // Sunday is NOT a paid off day: only count if staff explicitly worked (P or H)
+        if (explicitStatus === 'P' || explicitStatus === 'H') {
+          counts[explicitStatus]++;
+          sundayExplicitWorkDays++;
+        }
       } else if (s) {
         counts[s]++;
       }
@@ -1169,11 +1236,11 @@ function calculateSingleMonthRaw(
 
   if (salaryBasis === 'working_days') {
     divisorDays = totalWorkingDays;
-    baseDaysUpToDate = workingDaysUpToDate;
+    baseDaysUpToDate = workingDaysUpToDate + sundayExplicitWorkDays;
     payableDays = counts.P + counts.O + counts.H * 0.5;
     unmarkedDays = Math.max(
       0,
-      workingDaysUpToDate -
+      baseDaysUpToDate -
         counts.P -
         counts.A -
         counts.L -
@@ -1183,12 +1250,30 @@ function calculateSingleMonthRaw(
     perDayRate = salary && divisorDays ? salary / divisorDays : 0;
   } else if (salaryBasis === 'calendar_days') {
     divisorDays = daysInMonth;
-    baseDaysUpToDate = calendarDaysUpToDate;
-    unmarkedDays = 0;
-    payableDays = Math.max(
-      0,
-      baseDaysUpToDate - (counts.A + counts.L + counts.H * 0.5)
-    );
+    const deductAbsentOnly = rule.deductAbsentOnly !== false;
+    baseDaysUpToDate = isRuleSundayPaid
+      ? calendarDaysUpToDate
+      : workingDaysUpToDate + sundayExplicitWorkDays;
+    if (deductAbsentOnly) {
+      unmarkedDays = 0;
+      payableDays = Math.max(
+        0,
+        baseDaysUpToDate - (counts.A + counts.L + counts.H * 0.5)
+      );
+    } else {
+      const paidHolidays =
+        (isRuleSundayPaid ? sundayOffUpToDate : 0) + nonSunHolidayUpToDate;
+      payableDays = counts.P + counts.H * 0.5 + paidHolidays;
+      unmarkedDays = Math.max(
+        0,
+        baseDaysUpToDate -
+          counts.P -
+          counts.A -
+          counts.L -
+          counts.H -
+          counts.O
+      );
+    }
     perDayRate = salary && divisorDays ? salary / divisorDays : 0;
   } else {
     // Custom user-configured rule
@@ -1199,11 +1284,15 @@ function calculateSingleMonthRaw(
     if (rule.customDailyRate && rule.customDailyRate > 0) {
       perDayRate = rule.customDailyRate;
       divisorDays = sundayPaid ? daysInMonth : totalWorkingDays;
-      baseDaysUpToDate = sundayPaid ? calendarDaysUpToDate : workingDaysUpToDate;
+      baseDaysUpToDate = sundayPaid
+        ? calendarDaysUpToDate
+        : workingDaysUpToDate + sundayExplicitWorkDays;
     } else {
       const custom = Math.max(1, Math.min(31, Math.round(rule.customDays || daysInMonth)));
       divisorDays = custom;
-      const rawBase = sundayPaid ? calendarDaysUpToDate : workingDaysUpToDate;
+      const rawBase = sundayPaid
+        ? calendarDaysUpToDate
+        : workingDaysUpToDate + sundayExplicitWorkDays;
       const lastDayDow = new Date(year, monthIndex, daysInMonth).getDay();
       const isMonthEndReached =
         !effectiveToday ||
@@ -1211,7 +1300,7 @@ function calculateSingleMonthRaw(
         (monthEndKey === effectiveToday &&
           Boolean(getEffectiveStatus(account, monthEndKey, lastDayDow)));
       baseDaysUpToDate = deductAbsentOnly
-        ? upToDate >= monthEndKey && isMonthEndReached
+        ? sundayPaid && upToDate >= monthEndKey && isMonthEndReached
           ? custom
           : Math.min(rawBase, custom)
         : rawBase;
@@ -1873,4 +1962,115 @@ export function getMonthDailyTaSummary(
   };
 }
 
+export interface MonthCommissionSummary {
+  total: number;
+  totalSales: number;
+  daysCount: number;
+  entries: Array<{ date: string; amount: number; sales: number; note: string }>;
+  monthlyEntry: {
+    sales: number;
+    commission: number;
+    rate?: number;
+    note: string;
+  } | null;
+  dailyTotal: number;
+  dailySales: number;
+}
 
+/**
+ * Sums all per-day Retail Sales Commission entries recorded on `account.days`
+ * (or `selfDays` if requested) within a given `YYYY-MM` month, optionally capped at `upToDate`,
+ * and combines any one-time monthly lump-sum entry in `account.monthlyCommissions[ymKey]`.
+ */
+export function getMonthCommissionSummary(
+  account: Pick<Account, 'days' | 'selfDays' | 'monthlyCommissions'>,
+  ymKey: string,
+  upToDate?: string,
+  useSelfDays = false
+): MonthCommissionSummary {
+  const source = useSelfDays ? account.selfDays || {} : account.days || {};
+  const prefix = `${ymKey}-`;
+  const entries: Array<{
+    date: string;
+    amount: number;
+    sales: number;
+    note: string;
+  }> = [];
+  let dailyTotal = 0;
+  let dailySales = 0;
+
+  for (const [dateKey, entry] of Object.entries(source)) {
+    if (!dateKey.startsWith(prefix)) continue;
+    if (upToDate && dateKey > upToDate) continue;
+    const amt = Math.max(0, Math.round((Number(entry?.comm) || 0) * 100) / 100);
+    const sales = Math.max(0, Math.round(Number(entry?.sales) || 0));
+    if (amt > 0 || sales > 0) {
+      dailyTotal += amt;
+      dailySales += sales;
+      entries.push({
+        date: dateKey,
+        amount: amt,
+        sales,
+        note: (entry?.commNote || '').trim(),
+      });
+    }
+  }
+
+  entries.sort((a, b) => a.date.localeCompare(b.date));
+
+  const rawMonthly = !useSelfDays ? account.monthlyCommissions?.[ymKey] : undefined;
+  const mComm = rawMonthly
+    ? Math.max(0, Math.round((Number(rawMonthly.commission) || 0) * 100) / 100)
+    : 0;
+  const mSales = rawMonthly
+    ? Math.max(0, Math.round(Number(rawMonthly.sales) || 0))
+    : 0;
+  const monthlyEntry =
+    mComm > 0 || mSales > 0
+      ? {
+          sales: mSales,
+          commission: mComm,
+          ...(rawMonthly?.rate && rawMonthly.rate > 0
+            ? { rate: Math.min(100, Math.round(Number(rawMonthly.rate) * 100) / 100) }
+            : {}),
+          note: (rawMonthly?.note || '').trim(),
+        }
+      : null;
+
+  return {
+    total: Math.round((dailyTotal + mComm) * 100) / 100,
+    totalSales: Math.round(dailySales + mSales),
+    daysCount: entries.length,
+    entries,
+    monthlyEntry,
+    dailyTotal: Math.round(dailyTotal * 100) / 100,
+    dailySales: Math.round(dailySales),
+  };
+}
+
+const SHOP_RULE_CONFIRMED_KEY = 'meri_hazri_shop_rule_confirmed_v1';
+
+export function isShopSalaryRuleConfirmed(shopKey: string): boolean {
+  if (!shopKey) return false;
+  try {
+    const raw = localStorage.getItem(SHOP_RULE_CONFIRMED_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Record<string, boolean>;
+    return Boolean(parsed && parsed[shopKey]);
+  } catch {
+    return false;
+  }
+}
+
+export function markShopSalaryRuleConfirmed(shopKey: string): void {
+  if (!shopKey) return;
+  try {
+    const raw = localStorage.getItem(SHOP_RULE_CONFIRMED_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    const next = parsed && typeof parsed === 'object' ? { ...parsed } : {};
+    next[shopKey] = true;
+    localStorage.setItem(SHOP_RULE_CONFIRMED_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}

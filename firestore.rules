@@ -58,6 +58,20 @@ service cloud.firestore {
       );
     }
 
+    function isTransportOwner(centerId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/transportCenters/$(centerId)) &&
+        get(/databases/$(database)/documents/transportCenters/$(centerId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isTransportStaff(centerId, staffId) {
+      return isVerifiedUser() &&
+        isValidId(centerId) &&
+        isValidId(staffId) &&
+        exists(/databases/$(database)/documents/transportCenters/$(centerId)/staffPrivate/$(staffId)) &&
+        get(/databases/$(database)/documents/transportCenters/$(centerId)/staffPrivate/$(staffId)).data.linkedUid == request.auth.uid;
+    }
+
     function hasUnboundMemberSlot(shopId) {
       return exists(/databases/$(database)/documents/shops/$(shopId)/members/$(request.auth.uid)) &&
         (
@@ -114,9 +128,21 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSalaryRule(r) {
+      return r is map &&
+        r.keys().hasAll(['basis']) &&
+        r.keys().hasOnly(['basis', 'customDays', 'customDailyRate', 'sundayPaid', 'holidayPaid', 'deductAbsentOnly']) &&
+        r.basis in ['working_days', 'calendar_days', 'custom_days'] &&
+        (!('customDays' in r) || (r.customDays is number && r.customDays >= 1 && r.customDays <= 31)) &&
+        (!('customDailyRate' in r) || (r.customDailyRate is number && r.customDailyRate > 0 && r.customDailyRate <= 1000000)) &&
+        (!('sundayPaid' in r) || r.sundayPaid is bool) &&
+        (!('holidayPaid' in r) || r.holidayPaid is bool) &&
+        (!('deductAbsentOnly' in r) || r.deductAbsentOnly is bool);
+    }
+
     function isValidShop(data) {
       return data.keys().hasAll(['shopId', 'name', 'ownerUid', 'ownerEmail', 'joinCode', 'managerUids', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['shopId', 'name', 'ownerUid', 'ownerEmail', 'ownerPhone', 'joinCode', 'managerUids', 'shopCloseTime', 'lockStartDate', 'lockedDates', 'businessProfile', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['shopId', 'name', 'ownerUid', 'ownerEmail', 'ownerPhone', 'joinCode', 'managerUids', 'shopCloseTime', 'lockStartDate', 'lockedDates', 'businessProfile', 'defaultSalaryRule', 'createdAt', 'updatedAt']) &&
         isValidId(data.shopId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         isValidId(data.ownerUid) &&
@@ -129,6 +155,7 @@ service cloud.firestore {
         (!('lockStartDate' in data) || (data.lockStartDate is string && data.lockStartDate.size() == 10 && data.lockStartDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))) &&
         (!('lockedDates' in data) || data.lockedDates is map) &&
         (!('businessProfile' in data) || data.businessProfile is map) &&
+        (!('defaultSalaryRule' in data) || isValidSalaryRule(data.defaultSalaryRule)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -191,7 +218,7 @@ service cloud.firestore {
 
     function isValidStaffPrivate(data) {
       return data.keys().hasAll(['staffId', 'shopId', 'ownerUid', 'managerUids', 'name', 'days', 'selfDays', 'money', 'sal', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['staffId', 'shopId', 'ownerUid', 'managerUids', 'linkedUid', 'linkedEmail', 'name', 'post', 'ph', 'em', 'days', 'selfDays', 'money', 'selfMoney', 'sal', 'selfSal', 'taEnabled', 'taAmount', 'taMode', 'daEnabled', 'daPercent', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['staffId', 'shopId', 'ownerUid', 'managerUids', 'linkedUid', 'linkedEmail', 'name', 'post', 'ph', 'em', 'staffAddress', 'workplaceType', 'workplaceLocation', 'days', 'selfDays', 'money', 'selfMoney', 'sal', 'selfSal', 'taEnabled', 'taAmount', 'taMode', 'daEnabled', 'daPercent', 'commissionEnabled', 'commissionRate', 'salesTarget', 'targetBonusAmount', 'monthlyBonuses', 'monthlyCommissions', 'createdAt', 'updatedAt']) &&
         isValidId(data.staffId) &&
         isValidId(data.shopId) &&
         isValidId(data.ownerUid) &&
@@ -203,6 +230,9 @@ service cloud.firestore {
         (!('post' in data) || (data.post is string && data.post.size() <= 80)) &&
         (!('ph' in data) || (data.ph is string && data.ph.size() <= 30)) &&
         (!('em' in data) || (data.em is string && data.em.size() <= 200)) &&
+        (!('staffAddress' in data) || (data.staffAddress is string && data.staffAddress.size() <= 160)) &&
+        (!('workplaceType' in data) || (data.workplaceType is string && data.workplaceType.size() <= 100)) &&
+        (!('workplaceLocation' in data) || (data.workplaceLocation is string && data.workplaceLocation.size() <= 160)) &&
         data.days is map &&
         data.selfDays is map &&
         data.money is list && data.money.size() <= 2000 &&
@@ -215,6 +245,12 @@ service cloud.firestore {
         (!('taMode' in data) || data.taMode in ['monthly', 'per_day']) &&
         (!('daEnabled' in data) || data.daEnabled is bool) &&
         (!('daPercent' in data) || (data.daPercent is number && data.daPercent >= 0 && data.daPercent <= 200)) &&
+        (!('commissionEnabled' in data) || data.commissionEnabled is bool) &&
+        (!('commissionRate' in data) || (data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 100)) &&
+        (!('salesTarget' in data) || (data.salesTarget is number && data.salesTarget >= 0 && data.salesTarget <= 100000000)) &&
+        (!('targetBonusAmount' in data) || (data.targetBonusAmount is number && data.targetBonusAmount >= 0 && data.targetBonusAmount <= 10000000)) &&
+        (!('monthlyBonuses' in data) || data.monthlyBonuses is map) &&
+        (!('monthlyCommissions' in data) || data.monthlyCommissions is map) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -278,6 +314,210 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidShopExpenseAccount(data) {
+      return data.keys().hasAll(['expenseId', 'shopId', 'ownerUid', 'name', 'unitLabel', 'unitRate', 'isUnitBased', 'entries', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['expenseId', 'shopId', 'ownerUid', 'name', 'unitLabel', 'unitRate', 'isUnitBased', 'items', 'entries', 'createdAt', 'updatedAt']) &&
+        isValidId(data.expenseId) &&
+        isValidId(data.shopId) &&
+        isValidId(data.ownerUid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 24 &&
+        data.unitRate is number && data.unitRate >= 0 && data.unitRate <= 100000 &&
+        data.isUnitBased is bool &&
+        (!('items' in data) || (data.items is list && data.items.size() <= 30 && (data.items.size() == 0 || data.items[0] is map))) &&
+        data.entries is list && data.entries.size() <= 2000 &&
+        (data.entries.size() == 0 || data.entries[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalExpense(data) {
+      return data.keys().hasAll(['entryId', 'uid', 'kind', 'category', 'amount', 'date', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['entryId', 'uid', 'kind', 'category', 'personName', 'amount', 'date', 'note', 'createdAt', 'updatedAt']) &&
+        isValidId(data.entryId) &&
+        isValidId(data.uid) &&
+        data.kind in ['expense', 'lent', 'borrowed', 'repaid_in', 'repaid_out'] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 48 &&
+        (!('personName' in data) || (data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 80)) &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShopCashCounterDay(data) {
+      return data.keys().hasAll(['dateKey', 'shopId', 'ownerUid', 'openingCash', 'cashSales', 'upiSales', 'cashIn', 'cashOut', 'includeShopExpenses', 'includeStaffPayouts', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['dateKey', 'shopId', 'ownerUid', 'openingCash', 'cashSales', 'upiSales', 'cashIn', 'cashOut', 'includeShopExpenses', 'includeStaffPayouts', 'countedCash', 'openingDenominations', 'closingDenominations', 'entries', 'note', 'createdAt', 'updatedAt']) &&
+        data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        isValidId(data.shopId) &&
+        isValidId(data.ownerUid) &&
+        data.openingCash is number && data.openingCash >= 0 && data.openingCash <= 100000000 &&
+        data.cashSales is number && data.cashSales >= 0 && data.cashSales <= 100000000 &&
+        data.upiSales is number && data.upiSales >= 0 && data.upiSales <= 100000000 &&
+        data.cashIn is number && data.cashIn >= 0 && data.cashIn <= 100000000 &&
+        data.cashOut is number && data.cashOut >= 0 && data.cashOut <= 100000000 &&
+        data.includeShopExpenses is bool &&
+        data.includeStaffPayouts is bool &&
+        (!('countedCash' in data) || (data.countedCash is number && data.countedCash >= 0 && data.countedCash <= 100000000)) &&
+        (!('openingDenominations' in data) || (data.openingDenominations is map && data.openingDenominations.size() <= 15)) &&
+        (!('closingDenominations' in data) || (data.closingDenominations is map && data.closingDenominations.size() <= 15)) &&
+        (!('entries' in data) || (data.entries is list && data.entries.size() <= 200 && (data.entries.size() == 0 || data.entries[0] is map))) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 250)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransportTracking(data) {
+      return data.keys().hasAll(['docNo', 'centerId', 'ownerUid', 'companyName', 'serviceKind', 'fromCenter', 'toCenter', 'status', 'currentLocation', 'bookingDate', 'bookingTime', 'trackingHistory', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['docNo', 'centerId', 'ownerUid', 'companyName', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'packages', 'weightKg', 'status', 'currentLocation', 'bookingDate', 'bookingTime', 'deliveredAt', 'podReceiver', 'complaintNote', 'queryContactLabel', 'queryContactPhone', 'trackingHistory', 'bookedByStaffId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.docNo) && data.docNo.size() >= 4 && data.docNo.size() <= 64 &&
+        isValidId(data.centerId) && data.centerId.size() >= 3 &&
+        isValidId(data.ownerUid) &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        data.serviceKind in ['Courier Parcel', 'Express Cargo', 'Truck Bilty (LR)', 'Pickup Request'] &&
+        (!('partnerNetwork' in data) || (data.partnerNetwork is string && data.partnerNetwork.size() <= 80)) &&
+        data.fromCenter is string && data.fromCenter.size() >= 1 && data.fromCenter.size() <= 120 &&
+        data.toCenter is string && data.toCenter.size() >= 1 && data.toCenter.size() <= 120 &&
+        (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 20)) &&
+        (!('packages' in data) || (data.packages is number && data.packages >= 0 && data.packages <= 100000)) &&
+        (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 1000000)) &&
+        data.status in ['pickup', 'booked', 'in_transit', 'out_for_delivery', 'delivered', 'hold'] &&
+        data.currentLocation is string && data.currentLocation.size() >= 1 && data.currentLocation.size() <= 160 &&
+        data.bookingDate is string && data.bookingDate.size() <= 20 &&
+        data.bookingTime is string && data.bookingTime.size() <= 20 &&
+        (!('deliveredAt' in data) || (data.deliveredAt is string && data.deliveredAt.size() <= 40)) &&
+        (!('podReceiver' in data) || (data.podReceiver is string && data.podReceiver.size() <= 80)) &&
+        (!('complaintNote' in data) || (data.complaintNote is string && data.complaintNote.size() <= 200)) &&
+        (!('queryContactLabel' in data) || (data.queryContactLabel is string && data.queryContactLabel.size() <= 140)) &&
+        (!('queryContactPhone' in data) || (data.queryContactPhone is string && data.queryContactPhone.size() <= 40)) &&
+        data.trackingHistory is list && data.trackingHistory.size() <= 50 &&
+        (data.trackingHistory.size() == 0 || data.trackingHistory[0] is map) &&
+        (!('bookedByStaffId' in data) || (data.bookedByStaffId is string && data.bookedByStaffId.size() <= 128)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransportPublicInfo(data) {
+      return data.keys().hasAll(['centerId', 'ownerUid', 'companyName', 'centers', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['centerId', 'ownerUid', 'companyName', 'serviceType', 'city', 'tollFreeOrPhone', 'centers', 'createdAt', 'updatedAt']) &&
+        isValidId(data.centerId) && data.centerId.size() >= 3 &&
+        isValidId(data.ownerUid) &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        (!('serviceType' in data) || (data.serviceType is string && data.serviceType.size() <= 100)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 100)) &&
+        (!('tollFreeOrPhone' in data) || (data.tollFreeOrPhone is string && data.tollFreeOrPhone.size() <= 40)) &&
+        data.centers is list && data.centers.size() <= 300 &&
+        (data.centers.size() == 0 || data.centers[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransportCenterPrivate(data) {
+      return data.keys().hasAll(['centerId', 'ownerUid', 'companyName', 'consignments', 'centers', 'staff', 'ledger', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['centerId', 'ownerUid', 'companyName', 'serviceType', 'city', 'ownerName', 'hubCode', 'tollFreeOrPhone', 'adminLockPin', 'consignments', 'centers', 'complaints', 'staff', 'ledger', 'gallaDays', 'createdAt', 'updatedAt']) &&
+        isValidId(data.centerId) && data.centerId.size() >= 3 &&
+        isValidId(data.ownerUid) &&
+        data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+        (!('serviceType' in data) || (data.serviceType is string && data.serviceType.size() <= 100)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 100)) &&
+        (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100)) &&
+        (!('hubCode' in data) || (data.hubCode is string && data.hubCode.size() <= 40)) &&
+        (!('tollFreeOrPhone' in data) || (data.tollFreeOrPhone is string && data.tollFreeOrPhone.size() <= 40)) &&
+        (!('adminLockPin' in data) || (data.adminLockPin is string && data.adminLockPin.size() <= 12)) &&
+        data.consignments is list && data.consignments.size() <= 2000 &&
+        (data.consignments.size() == 0 || data.consignments[0] is map) &&
+        data.centers is list && data.centers.size() <= 500 &&
+        (data.centers.size() == 0 || data.centers[0] is map) &&
+        (!('complaints' in data) || (data.complaints is list && data.complaints.size() <= 500 && (data.complaints.size() == 0 || data.complaints[0] is map))) &&
+        data.staff is list && data.staff.size() <= 200 &&
+        (data.staff.size() == 0 || data.staff[0] is map) &&
+        data.ledger is list && data.ledger.size() <= 2000 &&
+        (data.ledger.size() == 0 || data.ledger[0] is map) &&
+        (!('gallaDays' in data) || data.gallaDays is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransportStaffPrivate(data) {
+      return data.keys().hasAll(['staffId', 'centerId', 'ownerUid', 'name', 'salaryType', 'monthlySalary', 'dailyRate', 'attendance', 'ownLedger', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['staffId', 'centerId', 'ownerUid', 'linkedUid', 'name', 'phone', 'post', 'vehicleOrRoute', 'salaryType', 'monthlySalary', 'dailyRate', 'attendance', 'selfAttendance', 'ownLedger', 'tripTaTotal', 'advanceTotal', 'paidTotal', 'createdAt', 'updatedAt']) &&
+        isValidId(data.staffId) &&
+        isValidId(data.centerId) && data.centerId.size() >= 3 &&
+        isValidId(data.ownerUid) &&
+        (!('linkedUid' in data) || (data.linkedUid is string && data.linkedUid.size() <= 128)) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('post' in data) || (data.post is string && data.post.size() <= 80)) &&
+        (!('vehicleOrRoute' in data) || (data.vehicleOrRoute is string && data.vehicleOrRoute.size() <= 120)) &&
+        data.salaryType in ['monthly', 'daily'] &&
+        data.monthlySalary is number && data.monthlySalary >= 0 && data.monthlySalary <= 10000000 &&
+        data.dailyRate is number && data.dailyRate >= 0 && data.dailyRate <= 1000000 &&
+        data.attendance is map &&
+        (!('selfAttendance' in data) || data.selfAttendance is map) &&
+        data.ownLedger is list && data.ownLedger.size() <= 1000 &&
+        (data.ownLedger.size() == 0 || data.ownLedger[0] is map) &&
+        (!('tripTaTotal' in data) || (data.tripTaTotal is number && data.tripTaTotal >= 0 && data.tripTaTotal <= 100000000)) &&
+        (!('advanceTotal' in data) || (data.advanceTotal is number && data.advanceTotal >= 0 && data.advanceTotal <= 100000000)) &&
+        (!('paidTotal' in data) || (data.paidTotal is number && data.paidTotal >= 0 && data.paidTotal <= 100000000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransportPublicTicket(data) {
+      return data.keys().hasAll(['ticketId', 'centerId', 'ticketType', 'docNo', 'senderOrCaller', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ticketId', 'centerId', 'ticketType', 'docNo', 'senderOrCaller', 'phone', 'fromLocation', 'toCity', 'pincode', 'packages', 'weightKg', 'category', 'note', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ticketId) &&
+        isValidId(data.centerId) && data.centerId.size() >= 3 &&
+        data.ticketType in ['pickup', 'complaint'] &&
+        data.docNo is string && data.docNo.size() >= 2 && data.docNo.size() <= 64 &&
+        data.senderOrCaller is string && data.senderOrCaller.size() >= 1 && data.senderOrCaller.size() <= 100 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('fromLocation' in data) || (data.fromLocation is string && data.fromLocation.size() <= 160)) &&
+        (!('toCity' in data) || (data.toCity is string && data.toCity.size() <= 120)) &&
+        (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 20)) &&
+        (!('packages' in data) || (data.packages is number && data.packages >= 0 && data.packages <= 10000)) &&
+        (!('weightKg' in data) || (data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 1000000)) &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 40)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 400)) &&
+        data.status in ['open', 'resolved'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransportStaffBooking(data) {
+      return data.keys().hasAll(['bookingId', 'centerId', 'ownerUid', 'staffId', 'staffUid', 'staffName', 'docNo', 'serviceKind', 'fromCenter', 'toCenter', 'consigneeName', 'packages', 'weightKg', 'freightAmount', 'paymentMode', 'paymentCollected', 'cashChannel', 'status', 'bookingDate', 'bookingTime', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['bookingId', 'centerId', 'ownerUid', 'staffId', 'staffUid', 'staffName', 'docNo', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'consignorName', 'consigneeName', 'consigneePhone', 'packages', 'weightKg', 'freightAmount', 'paymentMode', 'paymentCollected', 'cashChannel', 'ewayBillNo', 'officeContactPhone', 'status', 'bookingDate', 'bookingTime', 'createdAt', 'updatedAt']) &&
+        isValidId(data.bookingId) &&
+        isValidId(data.centerId) && data.centerId.size() >= 3 &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.staffId) &&
+        isValidId(data.staffUid) &&
+        data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 100 &&
+        isValidId(data.docNo) && data.docNo.size() >= 4 && data.docNo.size() <= 64 &&
+        data.serviceKind in ['Courier Parcel', 'Express Cargo', 'Truck Bilty (LR)'] &&
+        (!('partnerNetwork' in data) || (data.partnerNetwork is string && data.partnerNetwork.size() <= 80)) &&
+        data.fromCenter is string && data.fromCenter.size() >= 1 && data.fromCenter.size() <= 120 &&
+        data.toCenter is string && data.toCenter.size() >= 1 && data.toCenter.size() <= 120 &&
+        (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 20)) &&
+        (!('consignorName' in data) || (data.consignorName is string && data.consignorName.size() <= 100)) &&
+        data.consigneeName is string && data.consigneeName.size() >= 1 && data.consigneeName.size() <= 100 &&
+        (!('consigneePhone' in data) || (data.consigneePhone is string && data.consigneePhone.size() <= 30)) &&
+        data.packages is number && data.packages >= 1 && data.packages <= 100000 &&
+        data.weightKg is number && data.weightKg >= 0.1 && data.weightKg <= 1000000 &&
+        data.freightAmount is number && data.freightAmount >= 0 && data.freightAmount <= 100000000 &&
+        data.paymentMode in ['Paid', 'To-Pay', 'Account'] &&
+        data.paymentCollected is bool &&
+        data.cashChannel in ['Cash', 'UPI', 'Bank'] &&
+        (!('ewayBillNo' in data) || (data.ewayBillNo is string && data.ewayBillNo.size() <= 64)) &&
+        (!('officeContactPhone' in data) || (data.officeContactPhone is string && data.officeContactPhone.size() <= 40)) &&
+        data.status in ['open', 'synced'] &&
+        data.bookingDate is string && data.bookingDate.size() <= 20 &&
+        data.bookingTime is string && data.bookingTime.size() <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Connection Probe
     match /test/{docId} {
       allow get: if isSignedIn() && isValidId(docId);
@@ -324,6 +564,28 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['workplace', 'workplaceType', 'workplaceLocation', 'roleType', 'post', 'name', 'ph', 'staffAddress', 'monthlySalary', 'days', 'money', 'sal', 'linkedShopId', 'updatedAt']);
         allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(accountId) && request.auth.uid == userId;
       }
+
+      // Strictly Private Staff Personal Expenses & Udhar/Lending Ledger (100% isolated per user; never visible to any Owner)
+      match /personalExpenses/{entryId} {
+        allow get: if isVerifiedUser() && isValidId(userId) && isValidId(entryId) && request.auth.uid == userId;
+        allow list: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId && resource.data.uid == request.auth.uid;
+        allow create: if isVerifiedUser() && isValidId(userId) && isValidId(entryId) &&
+          request.auth.uid == userId &&
+          isValidPersonalExpense(incoming()) &&
+          incoming().entryId == entryId &&
+          incoming().uid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(userId) && isValidId(entryId) &&
+          request.auth.uid == userId &&
+          isValidPersonalExpense(incoming()) &&
+          incoming().entryId == existing().entryId &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'category', 'personName', 'amount', 'date', 'note', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(entryId) && request.auth.uid == userId;
+      }
     }
 
     // Secret Join Code Lookup (Exact get only; zero shop enumeration; zero PII; parent shop ownership verified on create)
@@ -363,11 +625,11 @@ service cloud.firestore {
         (
           (
             existing().ownerUid == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ownerPhone', 'joinCode', 'managerUids', 'shopCloseTime', 'lockStartDate', 'lockedDates', 'businessProfile', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ownerPhone', 'joinCode', 'managerUids', 'shopCloseTime', 'lockStartDate', 'lockedDates', 'businessProfile', 'defaultSalaryRule', 'updatedAt'])
           ) ||
           (
             isShopManager(shopId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['lockedDates', 'lockStartDate', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['lockedDates', 'lockStartDate', 'defaultSalaryRule', 'updatedAt'])
           )
         );
       allow delete: if isVerifiedUser() && isValidId(shopId) && existing().ownerUid == request.auth.uid;
@@ -532,13 +794,13 @@ service cloud.firestore {
             // Tier 1: Owner / Manager monopoly
             (
               isShopOwnerOrManager(shopId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'post', 'ph', 'em', 'linkedUid', 'linkedEmail', 'managerUids', 'days', 'selfDays', 'money', 'selfMoney', 'sal', 'selfSal', 'taEnabled', 'taAmount', 'taMode', 'daEnabled', 'daPercent', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'post', 'ph', 'em', 'staffAddress', 'workplaceType', 'workplaceLocation', 'linkedUid', 'linkedEmail', 'managerUids', 'days', 'selfDays', 'money', 'selfMoney', 'sal', 'selfSal', 'taEnabled', 'taAmount', 'taMode', 'daEnabled', 'daPercent', 'commissionEnabled', 'commissionRate', 'salesTarget', 'targetBonusAmount', 'monthlyBonuses', 'monthlyCommissions', 'updatedAt'])
             ) ||
-            // Tier 2a: Linked active Staff can edit own name/phone/selfDays/selfMoney/selfSal
+            // Tier 2a: Linked active Staff can edit own profile details & selfDays/selfMoney/selfSal
             (
               isShopMember(shopId) &&
               existing().linkedUid == request.auth.uid &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ph', 'selfDays', 'selfMoney', 'selfSal', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'post', 'ph', 'staffAddress', 'workplaceType', 'workplaceLocation', 'selfDays', 'selfMoney', 'selfSal', 'updatedAt'])
             ) ||
             // Tier 2b: Unbound Email-matched OR Phone-matched Staff claiming their own slot
             (
@@ -666,6 +928,222 @@ service cloud.firestore {
           (existing().staffUid == request.auth.uid && existing().status == 'pending') ||
           isShopOwnerOrManager(shopId)
         );
+      }
+
+      // Per-Shop Daily Expense & Chai Khata Accounts (Strictly Scoped to Shop Owner & Managers)
+      match /expenseAccounts/{expenseId} {
+        allow get: if isVerifiedUser() && isValidId(shopId) && isValidId(expenseId) && isShopOwnerOrManager(shopId);
+        allow list: if isVerifiedUser() && isValidId(shopId) && isShopOwnerOrManager(shopId);
+        allow create: if isVerifiedUser() && isValidId(shopId) && isValidId(expenseId) &&
+          isShopOwnerOrManager(shopId) &&
+          isValidShopExpenseAccount(incoming()) &&
+          incoming().expenseId == expenseId &&
+          incoming().shopId == shopId &&
+          exists(/databases/$(database)/documents/shops/$(shopId)) &&
+          incoming().ownerUid == get(/databases/$(database)/documents/shops/$(shopId)).data.ownerUid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(shopId) && isValidId(expenseId) &&
+          isShopOwnerOrManager(shopId) &&
+          isValidShopExpenseAccount(incoming()) &&
+          incoming().expenseId == existing().expenseId &&
+          incoming().shopId == existing().shopId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'unitLabel', 'unitRate', 'isUnitBased', 'items', 'entries', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(shopId) && isValidId(expenseId) && isShopOwnerOrManager(shopId);
+      }
+
+      // Per-Shop Daily Cash Counter / Galla Book (Strictly Scoped to Shop Owner & Managers)
+      match /cashCounter/{dateKey} {
+        allow get: if isVerifiedUser() && isValidId(shopId) && isValidId(dateKey) && isShopOwnerOrManager(shopId);
+        allow list: if isVerifiedUser() && isValidId(shopId) && isShopOwnerOrManager(shopId);
+        allow create: if isVerifiedUser() && isValidId(shopId) && isValidId(dateKey) &&
+          isValidShopCashCounterDay(incoming()) &&
+          incoming().dateKey == dateKey &&
+          incoming().shopId == shopId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isShopOwnerOrManager(shopId) &&
+          exists(/databases/$(database)/documents/shops/$(shopId)) &&
+          incoming().ownerUid == get(/databases/$(database)/documents/shops/$(shopId)).data.ownerUid;
+        allow update: if isVerifiedUser() && isValidId(shopId) && isValidId(dateKey) &&
+          isValidShopCashCounterDay(incoming()) &&
+          incoming().dateKey == existing().dateKey &&
+          incoming().shopId == existing().shopId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['openingCash', 'cashSales', 'upiSales', 'cashIn', 'cashOut', 'includeShopExpenses', 'includeStaffPayouts', 'countedCash', 'openingDenominations', 'closingDenominations', 'entries', 'note', 'updatedAt']) &&
+          isShopOwnerOrManager(shopId);
+        allow delete: if isVerifiedUser() && isValidId(shopId) && isValidId(dateKey) && isShopOwnerOrManager(shopId);
+      }
+    }
+
+    // Public Exact-AWB Tracking Index (Single-document get ONLY by exact AWB; zero enumeration, zero PII/pricing)
+    match /transportTracking/{docNo} {
+      allow get: if isValidId(docNo) && docNo.size() >= 4;
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(docNo) && docNo.size() >= 4 &&
+        isValidTransportTracking(incoming()) &&
+        incoming().docNo == docNo &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().ownerUid == request.auth.uid ||
+          (
+            'bookedByStaffId' in incoming() &&
+            isTransportStaff(incoming().centerId, incoming().bookedByStaffId) &&
+            incoming().ownerUid == get(/databases/$(database)/documents/transportCenters/$(incoming().centerId)/staffPrivate/$(incoming().bookedByStaffId)).data.ownerUid
+          )
+        );
+      allow update: if isVerifiedUser() && isValidId(docNo) && docNo.size() >= 4 &&
+        existing().ownerUid == request.auth.uid &&
+        isValidTransportTracking(incoming()) &&
+        incoming().docNo == existing().docNo &&
+        incoming().centerId == existing().centerId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'serviceKind', 'partnerNetwork', 'fromCenter', 'toCenter', 'pincode', 'packages', 'weightKg', 'status', 'currentLocation', 'bookingDate', 'bookingTime', 'deliveredAt', 'podReceiver', 'complaintNote', 'queryContactLabel', 'queryContactPhone', 'trackingHistory', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(docNo) && existing().ownerUid == request.auth.uid;
+    }
+
+    // Public Courier Hub Directory & Helpline (Single-hub get ONLY; zero list enumeration)
+    match /transportPublicInfo/{centerId} {
+      allow get: if isValidId(centerId) && centerId.size() >= 3;
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(centerId) && centerId.size() >= 3 &&
+        isValidTransportPublicInfo(incoming()) &&
+        incoming().centerId == centerId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(centerId) && centerId.size() >= 3 &&
+        existing().ownerUid == request.auth.uid &&
+        isValidTransportPublicInfo(incoming()) &&
+        incoming().centerId == existing().centerId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'serviceType', 'city', 'tollFreeOrPhone', 'centers', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(centerId) && existing().ownerUid == request.auth.uid;
+    }
+
+    // Owner-Only Full Transport Service Centre Data (AWB List, Cash Galla, Complaints, All Staff)
+    match /transportCenters/{centerId} {
+      allow get: if isVerifiedUser() && isValidId(centerId) && (resource == null || existing().ownerUid == request.auth.uid);
+      allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isVerifiedUser() && isValidId(centerId) && centerId.size() >= 3 &&
+        isValidTransportCenterPrivate(incoming()) &&
+        incoming().centerId == centerId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(centerId) && centerId.size() >= 3 &&
+        existing().ownerUid == request.auth.uid &&
+        isValidTransportCenterPrivate(incoming()) &&
+        incoming().centerId == existing().centerId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'serviceType', 'city', 'ownerName', 'hubCode', 'tollFreeOrPhone', 'adminLockPin', 'consignments', 'centers', 'complaints', 'staff', 'ledger', 'gallaDays', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(centerId) && existing().ownerUid == request.auth.uid;
+
+      // Per-Staff Isolated Records (Staff can read/self-punch ONLY their own doc; never Cash Galla or other staff)
+      match /staffPrivate/{staffId} {
+        allow get: if isVerifiedUser() && isValidId(centerId) && isValidId(staffId) && (
+          isTransportOwner(centerId) ||
+          existing().linkedUid == request.auth.uid
+        );
+        allow list: if isVerifiedUser() && (
+          resource.data.ownerUid == request.auth.uid ||
+          resource.data.linkedUid == request.auth.uid
+        );
+        allow create: if isVerifiedUser() && isValidId(centerId) && isValidId(staffId) &&
+          isTransportOwner(centerId) &&
+          isValidTransportStaffPrivate(incoming()) &&
+          incoming().staffId == staffId &&
+          incoming().centerId == centerId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(centerId) && isValidId(staffId) &&
+          isValidTransportStaffPrivate(incoming()) &&
+          incoming().staffId == existing().staffId &&
+          incoming().centerId == existing().centerId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              isTransportOwner(centerId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'name', 'phone', 'post', 'vehicleOrRoute', 'salaryType', 'monthlySalary', 'dailyRate', 'attendance', 'selfAttendance', 'ownLedger', 'tripTaTotal', 'advanceTotal', 'paidTotal', 'updatedAt'])
+            ) ||
+            (
+              existing().linkedUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['selfAttendance', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(centerId) && isValidId(staffId) && isTransportOwner(centerId);
+      }
+
+      // Customer Pickup Requests & Complaints (Create-only by visitors; read/manage strictly Owner-only)
+      match /publicTickets/{ticketId} {
+        allow get: if isVerifiedUser() && isValidId(centerId) && isValidId(ticketId) && isTransportOwner(centerId);
+        allow list: if isVerifiedUser() && isValidId(centerId) && isTransportOwner(centerId);
+        allow create: if isValidId(centerId) && isValidId(ticketId) &&
+          exists(/databases/$(database)/documents/transportPublicInfo/$(centerId)) &&
+          isValidTransportPublicTicket(incoming()) &&
+          incoming().ticketId == ticketId &&
+          incoming().centerId == centerId &&
+          incoming().status == 'open' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(centerId) && isValidId(ticketId) &&
+          isTransportOwner(centerId) &&
+          isValidTransportPublicTicket(incoming()) &&
+          incoming().ticketId == existing().ticketId &&
+          incoming().centerId == existing().centerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(centerId) && isValidId(ticketId) && isTransportOwner(centerId);
+      }
+
+      // Field Consignment Bookings created by Linked Staff (Staff see ONLY own field bookings; Owner imports & marks synced)
+      match /staffBookings/{bookingId} {
+        allow get: if isVerifiedUser() && isValidId(centerId) && isValidId(bookingId) && (
+          isTransportOwner(centerId) ||
+          existing().staffUid == request.auth.uid
+        );
+        allow list: if isVerifiedUser() && (
+          isTransportOwner(centerId) ||
+          resource.data.staffUid == request.auth.uid
+        );
+        allow create: if isVerifiedUser() && isValidId(centerId) && isValidId(bookingId) &&
+          isValidTransportStaffBooking(incoming()) &&
+          incoming().bookingId == bookingId &&
+          incoming().centerId == centerId &&
+          incoming().staffUid == request.auth.uid &&
+          incoming().status == 'open' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTransportStaff(centerId, incoming().staffId) &&
+          incoming().ownerUid == get(/databases/$(database)/documents/transportCenters/$(centerId)/staffPrivate/$(incoming().staffId)).data.ownerUid;
+        allow update: if isVerifiedUser() && isValidId(centerId) && isValidId(bookingId) &&
+          isTransportOwner(centerId) &&
+          isValidTransportStaffBooking(incoming()) &&
+          incoming().bookingId == existing().bookingId &&
+          incoming().centerId == existing().centerId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().staffId == existing().staffId &&
+          incoming().staffUid == existing().staffUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(centerId) && isValidId(bookingId) && isTransportOwner(centerId);
       }
     }
   }

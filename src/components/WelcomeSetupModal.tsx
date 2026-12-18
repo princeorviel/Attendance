@@ -29,6 +29,7 @@ import {
   Loader2,
   MapPin,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Store,
   Truck,
@@ -41,10 +42,12 @@ import { auth, googleProvider } from '../firebase';
 import {
   BusinessSetupProfile,
   SalaryRule,
+  ShopTradeType,
   UserAccountType,
 } from '../types';
 import {
   DEFAULT_26_SALARY_RULE,
+  formatSalaryRuleLabel,
   isValidMobileNumber,
   normalizeMobileNumber,
 } from '../utils/hazri';
@@ -60,7 +63,11 @@ import {
   ALL_BUSINESS_CATEGORY_OPTIONS,
   BUSINESS_CATEGORY_GROUPS,
   BusinessCategoryOption,
+  SHOP_TRADE_TYPE_OPTIONS,
+  formatShopBusinessLabel,
+  getShopTradeTypeLabel,
 } from '../utils/businessCatalog';
+import { ShopSalaryRuleModal } from './ShopSalaryRuleModal';
 
 type AuthMode = 'login' | 'signup' | 'forgot';
 type OwnerWizardStep = 'type' | 'name' | 'staff' | 'salary' | 'location' | 'summary';
@@ -96,7 +103,7 @@ function getDefaultStaffCategoryKey(roleId: string): string {
     case 'tenant':
       return 'landlord';
     case 'driver_delivery':
-      return 'company';
+      return 'transport';
     case 'technician':
       return 'shopkeeper';
     default:
@@ -111,13 +118,15 @@ function getStaffPostOptions(roleId: string, categoryKey: string): string[] {
   if (roleId === 'student' || categoryKey === 'coaching' || categoryKey === 'tuition') {
     return ['Regular Student', 'Morning Batch', 'Evening Batch', 'Board Student', 'Competitive Exam'];
   }
-  if (roleId === 'driver_delivery') {
+  if (roleId === 'driver_delivery' || categoryKey === 'transport') {
     return [
-      'Car / Taxi Driver',
-      'Delivery Van / Auto',
+      'Courier / Delivery Rider',
       'Truck / Heavy Driver',
-      'Bike Delivery Rider',
-      'Personal Driver',
+      'Delivery Van / Auto',
+      'Booking / Dispatch Clerk',
+      'Car / Taxi Driver',
+      'Warehouse / Loader',
+      'Hub Supervisor',
       'Field Driver',
     ];
   }
@@ -197,6 +206,7 @@ export const OWNER_ROLE_OPTIONS: RoleOption[] = [
   { id: 'office', label: 'Office', fullLabel: 'Office / Agency', defaultPlaceSuffix: 'Office', icon: Briefcase },
   { id: 'company', label: 'Company', fullLabel: 'Company / Firm', defaultPlaceSuffix: 'Company', icon: Building2 },
   { id: 'factory', label: 'Factory', fullLabel: 'Factory / Workshop', defaultPlaceSuffix: 'Factory', icon: Factory },
+  { id: 'transport', label: 'Transport / Courier', fullLabel: 'Transport & Courier', defaultPlaceSuffix: 'Logistics', icon: Truck },
   { id: 'service', label: 'Hotel / Restro / Lodge', fullLabel: 'Hotel & Restaurant', defaultPlaceSuffix: 'Hotel', icon: Briefcase },
   { id: 'coaching', label: 'Coaching / Tuition', fullLabel: 'Coaching & Tuition', defaultPlaceSuffix: 'Institute', icon: GraduationCap },
   { id: 'landlord', label: 'Landlord', fullLabel: 'Landlord / Property', defaultPlaceSuffix: 'Property', icon: Home },
@@ -208,6 +218,7 @@ const CATEGORY_ICON_MAP: Record<string, React.ComponentType<{ className?: string
   office: Briefcase,
   company: Building2,
   factory: Factory,
+  transport: Truck,
   hotel_lodge: BedDouble,
   restaurant_cafe: UtensilsCrossed,
   coaching: GraduationCap,
@@ -267,6 +278,7 @@ export interface OnboardingGooglePayload {
   joinCode: string;
   businessProfile?: BusinessSetupProfile;
   staffProfile?: StaffRegistrationProfile;
+  defaultSalaryRule?: SalaryRule;
   createNewBusiness?: boolean;
 }
 
@@ -292,6 +304,7 @@ interface WelcomeSetupModalProps {
     phone: string
   ) => Promise<'registered' | 'new'>;
   onGoogleAuthComplete: (payload: OnboardingGooglePayload) => Promise<void>;
+  onOpenPublicTrack?: () => void;
 }
 
 const MOBILE_AUTH_DOMAIN = 'mobile.attendance.app';
@@ -419,6 +432,11 @@ function getBusinessNamePrompt(
         question: 'आपकी Factory का नाम क्या है?',
         placeholder: 'जैसे: Shakti Agro / Textile Mills',
       };
+    case 'transport':
+      return {
+        question: 'आपके Transport / Courier का नाम क्या है?',
+        placeholder: 'जैसे: Mahadev Transport / FastTrack Courier',
+      };
     case 'service':
       return {
         question:
@@ -468,6 +486,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   onGoogleAuthCancelled,
   onAuthGateResolve,
   onGoogleAuthComplete,
+  onOpenPublicTrack,
 }) => {
   const [selectedCategory, setSelectedCategory] =
     useState<UserAccountType | null>(null);
@@ -495,6 +514,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   const [selectedSubType, setSelectedSubType] = useState<string>('');
   const [customSubTypeInput, setCustomSubTypeInput] = useState<string>('');
   const [businessNameInput, setBusinessNameInput] = useState<string>('');
+  const [shopTradeType, setShopTradeType] = useState<ShopTradeType>('retailer');
   const [coachingExam, setCoachingExam] = useState<string>('PSC / UPSC');
   const [coachingBatches, setCoachingBatches] = useState<string[]>([
     'PSC Foundation Batch',
@@ -529,6 +549,10 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
   const [busyAction, setBusyAction] = useState<'google' | 'form' | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [selectedSalaryRule, setSelectedSalaryRule] = useState<SalaryRule>(
+    DEFAULT_26_SALARY_RULE
+  );
+  const [salaryRuleModalOpen, setSalaryRuleModalOpen] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -540,6 +564,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
       setSelectedSubType('');
       setCustomSubTypeInput('');
       setBusinessNameInput('');
+      setShopTradeType('retailer');
       setCustomStaffInput('');
       setCustomSalaryInput('');
       setStateCode('');
@@ -547,6 +572,8 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
       setDistrict('');
       setCustomDistrictInput('');
       setCustomBatchInput('');
+      setSelectedSalaryRule(DEFAULT_26_SALARY_RULE);
+      setSalaryRuleModalOpen(false);
       setStaffCategoryKey('shopkeeper');
       setStaffWorkplaceType('');
       setStaffCustomTypeInput('');
@@ -682,10 +709,13 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
         '',
     });
     const trimmedBizName = businessNameInput.trim();
+    const isTradeBusiness =
+      selectedRole.id === 'shopkeeper' || selectedRole.id === 'company';
     return {
       ...base,
       businessDisplayName: trimmedBizName || undefined,
       businessSubType: selectedSubType || base.businessSubType,
+      shopTradeType: isTradeBusiness ? shopTradeType : undefined,
       coachingExam:
         selectedRole.id === 'coaching'
           ? selectedSubType || coachingExam
@@ -783,7 +813,7 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
       salary: 0,
       workplace: placeName,
       phone: '',
-      defaultSalaryRule: DEFAULT_26_SALARY_RULE,
+      defaultSalaryRule: selectedSalaryRule,
       businessProfile: profile,
     });
   };
@@ -881,6 +911,8 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
         joinCode: '',
         businessProfile,
         staffProfile,
+        defaultSalaryRule:
+          targetCategory === 'shopkeeper' ? selectedSalaryRule : undefined,
         createNewBusiness:
           targetCategory === 'shopkeeper' || targetCategory === 'staff',
       });
@@ -1031,6 +1063,8 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
         businessProfile:
           activeCat === 'shopkeeper' ? businessProfile : undefined,
         staffProfile,
+        defaultSalaryRule:
+          activeCat === 'shopkeeper' ? selectedSalaryRule : undefined,
         createNewBusiness:
           activeCat === 'shopkeeper' || activeCat === 'staff',
       });
@@ -1295,6 +1329,28 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                 <ChevronRight className="h-5 w-5 text-slate-400 transition-transform group-hover:translate-x-0.5" />
               </button>
 
+              {onOpenPublicTrack && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={onOpenPublicTrack}
+                  className="touch-manipulation group flex h-[68px] w-full items-center gap-3.5 rounded-full border border-white/85 bg-white/78 px-3 pr-5 text-left text-slate-900 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.3)] backdrop-blur-2xl transition-all hover:bg-white/95 active:scale-[0.97] disabled:opacity-60"
+                >
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-md shadow-orange-500/30">
+                    <Truck className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-display text-[15px] font-extrabold">
+                      Track Parcel / Courier (Customer)
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      AWB Tracking · Branch Locator · Pickup Request
+                    </div>
+                  </div>
+                  <ChevronRight className="h-5 w-5 text-slate-400 transition-transform group-hover:translate-x-0.5" />
+                </button>
+              )}
+
               {errorMsg && (
                 <p className="rounded-full border border-rose-200 bg-rose-50/95 px-4 py-1.5 text-center text-xs font-semibold text-rose-600 shadow-xs">
                   {errorMsg}
@@ -1544,8 +1600,48 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                       <div className="inline-flex items-center gap-1.5 rounded-full border border-pink-200/80 bg-pink-50/90 px-3.5 py-1 text-[11.5px] font-bold text-pink-700 shadow-xs backdrop-blur-xl">
                         <RoleIcon className="h-3.5 w-3.5 shrink-0" />
                         <span>
-                          {selectedRole.label} · {selectedSubType}
+                          {selectedRole.id === 'shopkeeper' ||
+                          selectedRole.id === 'company'
+                            ? formatShopBusinessLabel(
+                                selectedSubType,
+                                shopTradeType,
+                                selectedRole.id
+                              )
+                            : `${selectedRole.label} · ${selectedSubType}`}
                         </span>
+                      </div>
+                    )}
+
+                    {(selectedRole.id === 'shopkeeper' ||
+                      selectedRole.id === 'company') && (
+                      <div className="w-full rounded-[24px] border border-white/90 bg-white/88 p-3 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
+                        <div className="mb-2 flex items-center justify-between px-1">
+                          <span className="text-[11px] font-extrabold tracking-wide text-slate-700 uppercase">
+                            Business / Trade Type
+                          </span>
+                          <span className="text-[10.5px] font-semibold text-pink-600">
+                            {getShopTradeTypeLabel(shopTradeType)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {SHOP_TRADE_TYPE_OPTIONS.map((opt) => {
+                            const active = shopTradeType === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setShopTradeType(opt.id)}
+                                className={`touch-manipulation min-h-[38px] rounded-full border px-3 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                                  active
+                                    ? 'border-pink-500 bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-sm shadow-pink-500/30'
+                                    : 'border-slate-200/90 bg-white/90 text-slate-700 hover:border-pink-200 hover:bg-pink-50/50'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
 
@@ -2118,6 +2214,47 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
                               </div>
                             ))}
                           </>
+                        );
+                      })()}
+
+                      {/* Independent Default Salary Rule Picker for Payroll Businesses */}
+                      {activeDomain.mode === 'payroll' && (() => {
+                        const now = new Date();
+                        const curY = now.getFullYear();
+                        const curM = now.getMonth();
+                        const dim = new Date(curY, curM + 1, 0).getDate();
+                        let workingDays = 0;
+                        for (let d = 1; d <= dim; d++) {
+                          if (new Date(curY, curM, d).getDay() !== 0) workingDays++;
+                        }
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => setSalaryRuleModalOpen(true)}
+                            className="touch-manipulation mt-1.5 flex w-full items-center justify-between gap-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/75 px-3 py-2.5 text-left transition-colors hover:bg-indigo-50"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-[10px] font-bold text-indigo-700">
+                                  {activeDomain.placeSingular} Default Salary Rule (सिर्फ इसके लिए)
+                                </div>
+                                <div className="truncate text-xs font-extrabold text-slate-900">
+                                  {formatSalaryRuleLabel(
+                                    selectedSalaryRule,
+                                    workingDays,
+                                    dim
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 shadow-2xs">
+                              <span>Change</span>
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            </span>
+                          </button>
                         );
                       })()}
                     </div>
@@ -2804,6 +2941,40 @@ export const WelcomeSetupModal: React.FC<WelcomeSetupModalProps> = ({
           )}
         </div>
       )}
+
+      {salaryRuleModalOpen && (() => {
+        const now = new Date();
+        const curY = now.getFullYear();
+        const curM = now.getMonth();
+        const dim = new Date(curY, curM + 1, 0).getDate();
+        let workingDays = 0;
+        for (let d = 1; d <= dim; d++) {
+          if (new Date(curY, curM, d).getDay() !== 0) workingDays++;
+        }
+        return (
+          <ShopSalaryRuleModal
+            open={salaryRuleModalOpen}
+            shopName={
+              businessNameInput.trim() ||
+              selectedSubType ||
+              selectedRole.label
+            }
+            year={curY}
+            monthIndex={curM}
+            daysInMonth={dim}
+            totalWorkingDays={workingDays}
+            sampleSalary={maxStaffSalary > 0 ? maxStaffSalary : 10000}
+            activeRule={selectedSalaryRule}
+            confirmLabel={`Set Default Rule for This ${activeDomain.placeSingular}`}
+            onClose={() => setSalaryRuleModalOpen(false)}
+            onApplyRule={(nextRule) => {
+              setSelectedSalaryRule(nextRule);
+              setSalaryRuleModalOpen(false);
+            }}
+            onToast={(msg) => setErrorMsg(msg)}
+          />
+        );
+      })()}
     </div>
   );
 };

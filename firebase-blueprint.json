@@ -113,6 +113,10 @@
           "type": "object",
           "description": "Map of YYYY-MM-DD date keys explicitly locked by owner or authorized manager."
         },
+        "defaultSalaryRule": {
+          "type": "object",
+          "description": "Independent default salary calculation rule configured specifically for this shop/office."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -288,6 +292,10 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "post": {
+          "type": "string",
+          "maxLength": 80
+        },
         "ph": {
           "type": "string",
           "maxLength": 30
@@ -295,6 +303,18 @@
         "em": {
           "type": "string",
           "maxLength": 200
+        },
+        "staffAddress": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "workplaceType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "workplaceLocation": {
+          "type": "string",
+          "maxLength": 160
         },
         "days": {
           "type": "object"
@@ -324,6 +344,11 @@
           "type": "number",
           "description": "Monthly Travel Allowance (TA) amount in INR configured by owner/manager for this staff member."
         },
+        "taMode": {
+          "type": "string",
+          "enum": ["monthly", "per_day"],
+          "description": "Whether TA is calculated monthly or per present day."
+        },
         "daEnabled": {
           "type": "boolean",
           "description": "Whether Dearness Allowance (DA) is enabled specifically for this staff member."
@@ -331,6 +356,30 @@
         "daPercent": {
           "type": "number",
           "description": "Dearness Allowance (DA) percentage configured by owner/manager for this staff member."
+        },
+        "commissionEnabled": {
+          "type": "boolean",
+          "description": "Whether Sales Commission is enabled specifically for this staff member."
+        },
+        "commissionRate": {
+          "type": "number",
+          "description": "Default Sales Commission percentage (% of sales) configured by owner/manager for this staff member (0 to 100)."
+        },
+        "salesTarget": {
+          "type": "number",
+          "description": "Monthly retail sales target in INR for this staff member (0 to 100000000)."
+        },
+        "targetBonusAmount": {
+          "type": "number",
+          "description": "Automatic bonus in INR awarded when monthly sales meet or exceed salesTarget (0 to 10000000)."
+        },
+        "monthlyBonuses": {
+          "type": "object",
+          "description": "Map of YYYY-MM keys to festival or special bonus objects ({ amount, label })."
+        },
+        "monthlyCommissions": {
+          "type": "object",
+          "description": "Map of YYYY-MM keys to one-time monthly sales commission entries ({ sales, commission, rate, note, updatedAt })."
         },
         "createdAt": {
           "type": "string",
@@ -676,6 +725,721 @@
         }
       },
       "required": ["accountId", "uid", "workplace", "roleType", "name", "days", "money", "sal", "createdAt", "updatedAt"]
+    },
+    "ShopExpenseAccount": {
+      "title": "ShopExpenseAccount",
+      "description": "Shop-level running daily expense khata (e.g. per-tea chai khata, water jar, snacks) with flexible partial payments and cumulative balance.",
+      "type": "object",
+      "properties": {
+        "expenseId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shopId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "unitLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "unitRate": {
+          "type": "number"
+        },
+        "isUnitBased": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "description": "Optional list of up to 30 priced items inside this expense account (e.g., Normal Tea, Special Tea, Coffee)."
+        },
+        "entries": {
+          "type": "array",
+          "description": "Chronological list of daily expense entries (qty * unitRate or direct amount) and flexible partial payment entries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["expenseId", "shopId", "ownerUid", "name", "unitLabel", "unitRate", "isUnitBased", "entries", "createdAt", "updatedAt"]
+    },
+    "PersonalExpense": {
+      "title": "PersonalExpense",
+      "description": "Strictly private staff daily personal expense or udhar/lending transaction isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["expense", "lent", "borrowed", "repaid_in", "repaid_out"]
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "personName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["entryId", "uid", "kind", "category", "amount", "date", "createdAt", "updatedAt"]
+    },
+    "ShopCashCounterDay": {
+      "title": "ShopCashCounterDay",
+      "description": "Daily shop cash counter / galla reconciliation record tracking opening cash, cash & UPI sales, auto-linked outflows, manual cash in/out, and counted closing cash.",
+      "type": "object",
+      "properties": {
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "shopId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "openingCash": {
+          "type": "number"
+        },
+        "cashSales": {
+          "type": "number"
+        },
+        "upiSales": {
+          "type": "number"
+        },
+        "cashIn": {
+          "type": "number"
+        },
+        "cashOut": {
+          "type": "number"
+        },
+        "includeShopExpenses": {
+          "type": "boolean"
+        },
+        "includeStaffPayouts": {
+          "type": "boolean"
+        },
+        "countedCash": {
+          "type": "number"
+        },
+        "openingDenominations": {
+          "type": "object",
+          "description": "Map of Indian currency note/coin value strings (e.g. '500', '100', '10') to integer counts for morning opening cash."
+        },
+        "closingDenominations": {
+          "type": "object",
+          "description": "Map of Indian currency note/coin value strings (e.g. '500', '100', '10') to integer counts for night counted cash."
+        },
+        "entries": {
+          "type": "array",
+          "description": "Bounded list of up to 200 quick intraday cash counter log entries."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["dateKey", "shopId", "ownerUid", "openingCash", "cashSales", "upiSales", "cashIn", "cashOut", "includeShopExpenses", "includeStaffPayouts", "createdAt", "updatedAt"]
+    },
+    "TransportTracking": {
+      "title": "TransportTracking",
+      "description": "Sanitized public single-AWB tracking lookup record with zero PII or financial totals. Enumeration/list is disabled in rules.",
+      "type": "object",
+      "properties": {
+        "docNo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "centerId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "serviceKind": {
+          "type": "string",
+          "enum": ["Courier Parcel", "Express Cargo", "Truck Bilty (LR)", "Pickup Request"]
+        },
+        "partnerNetwork": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "fromCenter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "toCenter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "pincode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "packages": {
+          "type": "number"
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pickup", "booked", "in_transit", "out_for_delivery", "delivered", "hold"]
+        },
+        "currentLocation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "bookingDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "bookingTime": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "deliveredAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "podReceiver": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "complaintNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "queryContactLabel": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "queryContactPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "trackingHistory": {
+          "type": "array",
+          "description": "Bounded list of up to 50 live scan checkpoints."
+        },
+        "bookedByStaffId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional staffId of linked field staff who created this tracking record on site."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["docNo", "centerId", "ownerUid", "companyName", "serviceKind", "fromCenter", "toCenter", "status", "currentLocation", "bookingDate", "bookingTime", "trackingHistory", "createdAt", "updatedAt"]
+    },
+    "TransportPublicInfo": {
+      "title": "TransportPublicInfo",
+      "description": "Public courier service centre helpline & branch locator info (no consignments, no staff salaries, no cash galla).",
+      "type": "object",
+      "properties": {
+        "centerId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "serviceType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "tollFreeOrPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "centers": {
+          "type": "array",
+          "description": "Bounded list of up to 300 public branch locator entries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["centerId", "ownerUid", "companyName", "centers", "createdAt", "updatedAt"]
+    },
+    "TransportCenterPrivate": {
+      "title": "TransportCenterPrivate",
+      "description": "Owner-only full courier hub workspace including consignments, freight ledger, cash galla, complaints, and staff roster.",
+      "type": "object",
+      "properties": {
+        "centerId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "serviceType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "hubCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "tollFreeOrPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "adminLockPin": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "consignments": {
+          "type": "array"
+        },
+        "centers": {
+          "type": "array"
+        },
+        "complaints": {
+          "type": "array"
+        },
+        "staff": {
+          "type": "array"
+        },
+        "ledger": {
+          "type": "array"
+        },
+        "gallaDays": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["centerId", "ownerUid", "companyName", "consignments", "centers", "staff", "ledger", "createdAt", "updatedAt"]
+    },
+    "TransportStaffPrivate": {
+      "title": "TransportStaffPrivate",
+      "description": "Strictly per-staff isolated record in a transport centre. Staff can only read their own record and never Cash Galla or other staff.",
+      "type": "object",
+      "properties": {
+        "staffId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "centerId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "linkedUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "post": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "vehicleOrRoute": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "salaryType": {
+          "type": "string",
+          "enum": ["monthly", "daily"]
+        },
+        "monthlySalary": {
+          "type": "number"
+        },
+        "dailyRate": {
+          "type": "number"
+        },
+        "attendance": {
+          "type": "object"
+        },
+        "selfAttendance": {
+          "type": "object"
+        },
+        "ownLedger": {
+          "type": "array"
+        },
+        "tripTaTotal": {
+          "type": "number"
+        },
+        "advanceTotal": {
+          "type": "number"
+        },
+        "paidTotal": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["staffId", "centerId", "ownerUid", "name", "salaryType", "monthlySalary", "dailyRate", "attendance", "ownLedger", "createdAt", "updatedAt"]
+    },
+    "TransportPublicTicket": {
+      "title": "TransportPublicTicket",
+      "description": "Write-only customer pickup request or service grievance submitted to a courier hub; readable only by hub owner.",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "centerId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketType": {
+          "type": "string",
+          "enum": ["pickup", "complaint"]
+        },
+        "docNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "senderOrCaller": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "fromLocation": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "toCity": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pincode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "packages": {
+          "type": "number"
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ticketId", "centerId", "ticketType", "docNo", "senderOrCaller", "status", "createdAt", "updatedAt"]
+    },
+    "TransportStaffBooking": {
+      "title": "TransportStaffBooking",
+      "description": "Field consignment booking created by an authenticated linked staff member outside the office, synced by the hub owner into consignments and Cash Galla.",
+      "type": "object",
+      "properties": {
+        "bookingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "centerId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "staffName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "docNo": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serviceKind": {
+          "type": "string",
+          "enum": ["Courier Parcel", "Express Cargo", "Truck Bilty (LR)"]
+        },
+        "partnerNetwork": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "fromCenter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "toCenter": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "pincode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "consignorName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "consigneeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "consigneePhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "packages": {
+          "type": "number"
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "freightAmount": {
+          "type": "number"
+        },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["Paid", "To-Pay", "Account"]
+        },
+        "paymentCollected": {
+          "type": "boolean"
+        },
+        "cashChannel": {
+          "type": "string",
+          "enum": ["Cash", "UPI", "Bank"]
+        },
+        "ewayBillNo": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "officeContactPhone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "synced"]
+        },
+        "bookingDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "bookingTime": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["bookingId", "centerId", "ownerUid", "staffId", "staffUid", "staffName", "docNo", "serviceKind", "fromCenter", "toCenter", "consigneeName", "packages", "weightKg", "freightAmount", "paymentMode", "paymentCollected", "cashChannel", "status", "bookingDate", "bookingTime", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -686,6 +1450,10 @@
     "/users/{userId}/personalAccounts/{accountId}": {
       "schema": { "$ref": "#/entities/PersonalStaffAccount" },
       "description": "Private self-created no-code Staff/Member workplace accounts strictly isolated to the owning user."
+    },
+    "/users/{userId}/personalExpenses/{entryId}": {
+      "schema": { "$ref": "#/entities/PersonalExpense" },
+      "description": "Strictly private personal daily expenses and udhar/lending entries isolated per authenticated user."
     },
     "/shopInvites/{joinCode}": {
       "schema": { "$ref": "#/entities/ShopInvite" },
@@ -718,6 +1486,38 @@
     "/shops/{shopId}/requests/{requestId}": {
       "schema": { "$ref": "#/entities/ShopRequest" },
       "description": "Staff self-service punch-in/out and leave requests."
+    },
+    "/shops/{shopId}/expenseAccounts/{expenseId}": {
+      "schema": { "$ref": "#/entities/ShopExpenseAccount" },
+      "description": "Per-shop daily expense khata accounts (e.g. per-tea chai khata) strictly scoped to shop owners and managers."
+    },
+    "/shops/{shopId}/cashCounter/{dateKey}": {
+      "schema": { "$ref": "#/entities/ShopCashCounterDay" },
+      "description": "Per-shop daily cash counter (galla book) entries strictly scoped to shop owners and managers."
+    },
+    "/transportTracking/{docNo}": {
+      "schema": { "$ref": "#/entities/TransportTracking" },
+      "description": "Public exact-AWB tracking lookup document. List queries forbidden; zero PII or pricing."
+    },
+    "/transportPublicInfo/{centerId}": {
+      "schema": { "$ref": "#/entities/TransportPublicInfo" },
+      "description": "Public branch locator and helpline info for a courier centre. List queries forbidden."
+    },
+    "/transportCenters/{centerId}": {
+      "schema": { "$ref": "#/entities/TransportCenterPrivate" },
+      "description": "Owner-only full transport hub data including AWB list, consignments, complaints, staff, and cash galla."
+    },
+    "/transportCenters/{centerId}/staffPrivate/{staffId}": {
+      "schema": { "$ref": "#/entities/TransportStaffPrivate" },
+      "description": "Per-staff isolated payroll & attendance document inside a transport hub."
+    },
+    "/transportCenters/{centerId}/publicTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/TransportPublicTicket" },
+      "description": "Customer pickup requests and service grievances (create-only by public, read/manage only by hub owner)."
+    },
+    "/transportCenters/{centerId}/staffBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/TransportStaffBooking" },
+      "description": "Field consignment bookings created by verified linked staff outside the office; readable by that staff member (own only) and synced by hub owner."
     }
   }
 }

@@ -211,6 +211,143 @@ export interface ContractorWorkspaceData {
   updatedAt: number;
 }
 
+/* --------------------- TRANSPORT & COURIER HUB --------------------- */
+
+export type ConsignmentStatus =
+  | 'pickup'
+  | 'booked'
+  | 'in_transit'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'hold';
+
+export interface TransportTrackingCheckpoint {
+  id: string;
+  statusLabel: string;
+  location: string;
+  timestamp: string;
+  contactPhone?: string;
+  note?: string;
+}
+
+export interface TransportConsignment {
+  id: string;
+  docNo: string; // AWB / Docket / LR Bilty No.
+  serviceKind: 'Courier Parcel' | 'Express Cargo' | 'Truck Bilty (LR)' | 'Pickup Request';
+  partnerNetwork?: string;
+  fromCenter: string;
+  toCenter: string;
+  pincode?: string;
+  consignorName: string;
+  consigneeName: string;
+  consigneePhone?: string;
+  packages: number;
+  weightKg: number;
+  freightAmount: number;
+  paymentMode: 'Paid' | 'To-Pay' | 'Account';
+  paymentCollected: boolean;
+  ewayBillNo?: string;
+  assignedStaffId?: string;
+  currentLocation?: string;
+  officeContactPhone?: string;
+  trackingHistory?: TransportTrackingCheckpoint[];
+  status: ConsignmentStatus;
+  bookingDate: string;
+  bookingTime: string;
+  deliveredAt?: string;
+  podReceiver?: string;
+  podPhone?: string;
+  complaintNote?: string;
+}
+
+export interface TransportCenter {
+  id: string;
+  name: string;
+  code: string;
+  city: string;
+  state?: string;
+  pincode: string;
+  phone: string;
+  network: string;
+}
+
+export interface TransportComplaint {
+  id: string;
+  docNo: string;
+  category: 'Delay' | 'On Hold' | 'Damaged' | 'Address Issue' | 'POD Pending' | 'Other';
+  callerPhone: string;
+  note: string;
+  status: 'open' | 'resolved';
+  createdAt: string;
+}
+
+export interface TransportStaffMember {
+  id: string;
+  name: string;
+  phone: string;
+  post: string;
+  vehicleOrRoute: string;
+  salaryType: 'monthly' | 'daily';
+  monthlySalary: number;
+  dailyRate: number;
+  attendance: Record<string, 'P' | 'H' | 'A' | 'L'>;
+  tripTaTotal: number;
+  advanceTotal: number;
+  paidTotal: number;
+  accessPin?: string;
+  linkedUid?: string;
+}
+
+export interface TransportLedgerEntry {
+  id: string;
+  type:
+    | 'booking_cash'
+    | 'to_pay_collected'
+    | 'trip_bhatta'
+    | 'diesel_toll'
+    | 'advance'
+    | 'salary_paid'
+    | 'hub_expense'
+    | 'counter_cash_in'
+    | 'counter_upi_in'
+    | 'owner_cash_out';
+  amount: number;
+  mode: 'Cash' | 'UPI' | 'Bank';
+  date: string;
+  staffId?: string;
+  docNo?: string;
+  note: string;
+}
+
+export interface TransportGallaDay {
+  date: string;
+  openingCash: number;
+  actualCashCounted?: number;
+  denominations?: Record<string, number>;
+  notes?: string;
+  updatedAt: number;
+}
+
+export interface TransportWorkspaceData {
+  centerId?: string;
+  companyName: string;
+  serviceType: string;
+  city: string;
+  ownerName: string;
+  hubCode: string;
+  tollFreeOrPhone?: string;
+  clientLoginUsername?: string;
+  adminLockPin?: string;
+  isPortalLocked?: boolean;
+  consignments: TransportConsignment[];
+  centers: TransportCenter[];
+  complaints?: TransportComplaint[];
+  staff: TransportStaffMember[];
+  ledger: TransportLedgerEntry[];
+  gallaDays?: Record<string, TransportGallaDay>;
+  updatedAt: number;
+}
+
 /* ============================================================================
    STORAGE KEYS & SMART SEEDERS (CLEAN, DOMAIN-NATIVE, ZERO SHOP DATA!)
    ============================================================================ */
@@ -219,6 +356,7 @@ const LANDLORD_KEY = 'meri_hazri_workspace_landlord_v1';
 const COACHING_KEY = 'meri_hazri_workspace_coaching_v1';
 const HOSPITALITY_KEY = 'meri_hazri_workspace_hospitality_v1';
 const CONTRACTOR_KEY = 'meri_hazri_workspace_contractor_v1';
+const TRANSPORT_KEY = 'meri_hazri_workspace_transport_v1';
 
 function todayIso(): string {
   const d = new Date();
@@ -789,6 +927,87 @@ export function syncContractorWorkspaceFromWizard(
     updatedAt: Date.now(),
   };
   saveContractorWorkspace(updated);
+  return updated;
+}
+
+/* ------------------------- TRANSPORT & COURIER STORE ------------------------- */
+
+export function loadTransportWorkspace(
+  profile?: BusinessSetupProfile | null,
+  leakedShopNames: string[] = []
+): TransportWorkspaceData {
+  try {
+    localStorage.removeItem(TRANSPORT_KEY);
+    const raw = localStorage.getItem('meri_hazri_workspace_transport_clean_v2');
+    if (raw) {
+      const parsed = JSON.parse(raw) as TransportWorkspaceData;
+      if (parsed && Array.isArray(parsed.consignments)) {
+        const cleanOwner = scrubIfLeaked(parsed.ownerName, leakedShopNames, 'Hub Manager');
+        if (cleanOwner !== parsed.ownerName) {
+          const cleaned = { ...parsed, ownerName: cleanOwner };
+          saveTransportWorkspace(cleaned);
+          return cleaned;
+        }
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const serviceType = profile?.businessSubType || 'Transport & Courier';
+  const city = profile?.district || profile?.stateName || '';
+
+  const emptyWorkspace: TransportWorkspaceData = {
+    companyName:
+      profile?.businessDisplayName ||
+      (city ? `${city} Transport & Courier` : 'Transport & Courier'),
+    serviceType,
+    city,
+    ownerName: 'Hub Manager',
+    hubCode: '',
+    tollFreeOrPhone: '',
+    clientLoginUsername: '',
+    consignments: [],
+    centers: [],
+    complaints: [],
+    staff: [],
+    ledger: [],
+    updatedAt: Date.now(),
+  };
+  saveTransportWorkspace(emptyWorkspace);
+  return emptyWorkspace;
+}
+
+export function saveTransportWorkspace(data: TransportWorkspaceData): void {
+  try {
+    localStorage.setItem(
+      'meri_hazri_workspace_transport_clean_v2',
+      JSON.stringify({ ...data, updatedAt: Date.now() })
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export function syncTransportWorkspaceFromWizard(
+  profile: BusinessSetupProfile,
+  leakedShopNames: string[] = []
+): TransportWorkspaceData {
+  const existing = loadTransportWorkspace(profile, leakedShopNames);
+  const serviceType = profile.businessSubType || existing.serviceType;
+  const city = profile.district || profile.stateName || existing.city;
+  const updated: TransportWorkspaceData = {
+    ...existing,
+    serviceType,
+    city,
+    companyName:
+      profile.businessDisplayName ||
+      (city ? `${serviceType} · ${city}` : existing.companyName),
+    ownerName: scrubIfLeaked(existing.ownerName, leakedShopNames, 'Hub Manager'),
+    updatedAt: Date.now(),
+  };
+  saveTransportWorkspace(updated);
   return updated;
 }
 

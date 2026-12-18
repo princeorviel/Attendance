@@ -33,6 +33,7 @@ import {
 
 interface DaySheetModalProps {
   dateKey: string | null;
+  initialMoneyField?: 'adv' | 'pay' | 'ta' | 'comm' | null;
   account: Account;
   cloudRole?: ShopRole | null;
   canMarkAttendance?: boolean;
@@ -56,7 +57,10 @@ interface DaySheetModalProps {
     advNote?: string,
     payNote?: string,
     dailyTa?: number,
-    dailyTaNote?: string
+    dailyTaNote?: string,
+    dailyComm?: number,
+    dailySales?: number,
+    dailyCommNote?: string
   ) => void;
   onSaveNoteAndMoneyOnly: (
     dateKey: string,
@@ -66,7 +70,10 @@ interface DaySheetModalProps {
     advNote?: string,
     payNote?: string,
     dailyTa?: number,
-    dailyTaNote?: string
+    dailyTaNote?: string,
+    dailyComm?: number,
+    dailySales?: number,
+    dailyCommNote?: string
   ) => void;
   onClearMoney: (dateKey: string) => void;
   onClearStatus: (dateKey: string) => void;
@@ -143,6 +150,7 @@ const STATUS_BUTTON_MAP = Object.fromEntries(
 
 export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   dateKey,
+  initialMoneyField = null,
   account,
   cloudRole,
   canMarkAttendance,
@@ -165,7 +173,13 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   const [payReason, setPayReason] = useState('');
   const [dailyTa, setDailyTa] = useState('');
   const [dailyTaNote, setDailyTaNote] = useState('');
-  const [activeMoneyField, setActiveMoneyField] = useState<'adv' | 'pay' | 'ta' | null>(null);
+  const [dailyComm, setDailyComm] = useState('');
+  const [dailySales, setDailySales] = useState('');
+  const [dailyCommNote, setDailyCommNote] = useState('');
+  const [commRateInput, setCommRateInput] = useState('');
+  const [activeMoneyField, setActiveMoneyField] = useState<
+    'adv' | 'pay' | 'ta' | 'comm' | null
+  >(null);
   const [advance, setAdvance] = useState('');
   const [payment, setPayment] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<AttendanceStatus>('');
@@ -223,12 +237,34 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
     const existingTa = Math.max(0, Math.round(Number(existingDayObj?.ta) || 0));
     setDailyTa(existingTa > 0 ? String(existingTa) : '');
     setDailyTaNote((existingDayObj?.taNote || '').trim());
-    setActiveMoneyField(null);
+    const existingComm = Math.max(
+      0,
+      Math.round((Number(existingDayObj?.comm) || 0) * 100) / 100
+    );
+    const existingSales = Math.max(
+      0,
+      Math.round((Number(existingDayObj?.sales) || 0) * 100) / 100
+    );
+    setDailyComm(existingComm > 0 ? String(existingComm) : '');
+    setDailySales(existingSales > 0 ? String(existingSales) : '');
+    setDailyCommNote((existingDayObj?.commNote || '').trim());
+    const savedStaffRate =
+      account.commissionEnabled && (account.commissionRate || 0) > 0
+        ? account.commissionRate || 0
+        : 0;
+    if (existingSales > 0 && existingComm > 0) {
+      const inferredRate =
+        Math.round(((existingComm * 100) / existingSales) * 100) / 100;
+      setCommRateInput(inferredRate > 0 && inferredRate <= 100 ? String(inferredRate) : savedStaffRate > 0 ? String(savedStaffRate) : '');
+    } else {
+      setCommRateInput(savedStaffRate > 0 ? String(savedStaffRate) : '');
+    }
+    setActiveMoneyField(initialMoneyField || null);
 
     return () => clearPendingTimer();
     // Only reset when the opened date or account changes — never cancel a pending save on background re-renders
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateKey, account.id, isStaffMode]);
+  }, [dateKey, account.id, isStaffMode, initialMoneyField]);
 
   const dw = dateKey ? new Date(`${dateKey}T00:00:00`).getDay() : 0;
   const officialEntry = dateKey ? account.days[dateKey] : undefined;
@@ -262,6 +298,10 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
   const payVal = parseAmt(payment);
   const taVal = Math.round(parseAmt(dailyTa));
   const cleanTaNote = dailyTaNote.trim();
+  const commVal = Math.round(parseAmt(dailyComm) * 100) / 100;
+  const salesVal = Math.round(parseAmt(dailySales) * 100) / 100;
+  const commRateVal = Math.min(100, Math.round(parseAmt(commRateInput) * 100) / 100);
+  const cleanCommNote = dailyCommNote.trim();
   const composedAdvNote = composeMoneyNote(advFrom, advReason);
   const composedPayNote = composeMoneyNote(payFrom, payReason);
   const composedNote = composedAdvNote || composedPayNote;
@@ -274,6 +314,35 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
       [defaultTripTa, 100, 200, 300, 500].filter((n) => n > 0)
     )
   ).slice(0, 4);
+  const defaultStaffCommRate =
+    account.commissionEnabled && (account.commissionRate || 0) > 0
+      ? Math.min(100, Math.round((account.commissionRate || 0) * 100) / 100)
+      : 0;
+  const quickCommRates = Array.from(
+    new Set([defaultStaffCommRate, 1, 2, 2.5, 3, 5].filter((n) => n > 0))
+  ).slice(0, 5);
+
+  const handleSalesInputChange = (raw: string) => {
+    setDailySales(raw);
+    const s = Math.round(parseAmt(raw) * 100) / 100;
+    const r = Math.min(100, Math.round(parseAmt(commRateInput) * 100) / 100);
+    if (s > 0 && r > 0) {
+      const calc = Math.round(((s * r) / 100) * 100) / 100;
+      setDailyComm(calc > 0 ? String(calc) : '');
+    } else if (s === 0 && r > 0) {
+      setDailyComm('');
+    }
+  };
+
+  const handleCommRateChange = (raw: string) => {
+    setCommRateInput(raw);
+    const r = Math.min(100, Math.round(parseAmt(raw) * 100) / 100);
+    const s = Math.round(parseAmt(dailySales) * 100) / 100;
+    if (s > 0 && r > 0) {
+      const calc = Math.round(((s * r) / 100) * 100) / 100;
+      setDailyComm(calc > 0 ? String(calc) : '');
+    }
+  };
 
   const footerBtnCount =
     1 + (allowMoney ? 1 : 0) + (allowAttendance ? 1 : 0);
@@ -295,6 +364,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
     const nextPayNote = allowMoney ? composedPayNote : '';
     const nextTa = allowMoney ? taVal : undefined;
     const nextTaNote = allowMoney ? cleanTaNote : undefined;
+    const nextComm = allowMoney ? commVal : undefined;
+    const nextSales = allowMoney ? salesVal : undefined;
+    const nextCommNote = allowMoney ? cleanCommNote : undefined;
 
     // Brief spring-settle delay so smooth visual feedback completes before saving & closing
     saveTimerRef.current = window.setTimeout(() => {
@@ -308,7 +380,10 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
         nextAdvNote,
         nextPayNote,
         nextTa,
-        nextTaNote
+        nextTaNote,
+        nextComm,
+        nextSales,
+        nextCommNote
       );
     }, 220);
   };
@@ -379,6 +454,11 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                 {taVal > 0 && (
                   <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 font-mono-num text-[10.5px] font-bold text-amber-800">
                     TA ₹{taVal}
+                  </span>
+                )}
+                {commVal > 0 && (
+                  <span className="inline-flex items-center rounded-full bg-teal-100 px-2 py-0.5 font-mono-num text-[10.5px] font-bold text-teal-800">
+                    Comm ₹{commVal}
                   </span>
                 )}
               </div>
@@ -623,13 +703,13 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
               </LayoutGroup>
             )}
 
-            {/* Floating Frosted Advance, Payment & Trip TA Pill Inputs */}
+            {/* Floating Frosted Advance, Payment, Trip TA & Sales Commission Pill Inputs */}
             {allowMoney && (
               <div className="w-full space-y-2">
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 gap-2">
                   <label
                     onClick={() => setActiveMoneyField('adv')}
-                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-3.5 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
                       activeMoneyField === 'adv'
                         ? 'border-[#ff2b7a] ring-2 ring-[#ff2b7a]/25'
                         : 'border-white/90'
@@ -662,7 +742,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
 
                   <label
                     onClick={() => setActiveMoneyField('pay')}
-                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-3.5 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
                       activeMoneyField === 'pay'
                         ? 'border-emerald-500 ring-2 ring-emerald-400/25'
                         : 'border-white/90'
@@ -695,7 +775,7 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
 
                   <label
                     onClick={() => setActiveMoneyField('ta')}
-                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-3.5 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
                       activeMoneyField === 'ta'
                         ? 'border-amber-500 ring-2 ring-amber-400/25'
                         : taVal > 0
@@ -722,6 +802,43 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                       onChange={(e) => {
                         setDailyTa(e.target.value);
                         setActiveMoneyField('ta');
+                      }}
+                      placeholder="0"
+                      className="w-full bg-transparent font-mono-num text-[14px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                    />
+                  </label>
+
+                  <label
+                    onClick={() => setActiveMoneyField('comm')}
+                    className={`flex min-h-[54px] cursor-pointer flex-col justify-center rounded-full border bg-white/94 px-4 py-1.5 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all ${
+                      activeMoneyField === 'comm'
+                        ? 'border-teal-500 ring-2 ring-teal-400/25'
+                        : commVal > 0
+                          ? 'border-teal-300/90'
+                          : 'border-white/90'
+                    }`}
+                  >
+                    <span
+                      className={`truncate text-[10px] font-semibold leading-tight ${
+                        activeMoneyField === 'comm' || commVal > 0
+                          ? 'text-teal-700'
+                          : 'text-slate-500'
+                      }`}
+                    >
+                      {defaultStaffCommRate > 0
+                        ? `Comm · ${defaultStaffCommRate}% (₹)`
+                        : 'Commission (₹)'}
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={dailyComm}
+                      onFocus={() => setActiveMoneyField('comm')}
+                      onClick={() => setActiveMoneyField('comm')}
+                      onChange={(e) => {
+                        setDailyComm(e.target.value);
+                        setActiveMoneyField('comm');
                       }}
                       placeholder="0"
                       className="w-full bg-transparent font-mono-num text-[14px] font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none"
@@ -857,6 +974,103 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                       </label>
                     </motion.div>
                   )}
+
+                  {activeMoneyField === 'comm' && (
+                    <motion.div
+                      key="comm-details"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.14 }}
+                      className="space-y-1.5"
+                    >
+                      <div className="grid grid-cols-[1.5fr_1fr] gap-2">
+                        <label className="flex min-h-[50px] flex-col justify-center rounded-full border border-teal-200/90 bg-white/95 px-4 py-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                          <span className="text-[10px] font-semibold text-teal-700">
+                            Sales Value (₹ · Optional)
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            autoComplete="off"
+                            value={dailySales}
+                            onChange={(e) =>
+                              handleSalesInputChange(e.target.value)
+                            }
+                            placeholder="e.g. 15000"
+                            className="w-full bg-transparent font-mono-num text-[13.5px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                          />
+                        </label>
+                        <label className="flex min-h-[50px] flex-col justify-center rounded-full border border-teal-200/90 bg-white/95 px-4 py-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                          <span className="text-[10px] font-semibold text-teal-700">
+                            Rate (%)
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            autoComplete="off"
+                            value={commRateInput}
+                            onChange={(e) =>
+                              handleCommRateChange(e.target.value)
+                            }
+                            placeholder="e.g. 2"
+                            className="w-full bg-transparent font-mono-num text-[13.5px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        {quickCommRates.map((rate) => (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={() => handleCommRateChange(String(rate))}
+                            className={`touch-manipulation rounded-full border px-3 py-1 font-mono-num text-[11.5px] font-bold shadow-xs backdrop-blur-2xl transition-all active:scale-95 ${
+                              commRateVal === rate
+                                ? 'border-teal-600 bg-teal-600 text-white'
+                                : 'border-teal-200/90 bg-white/95 text-teal-800 hover:bg-teal-50'
+                            }`}
+                          >
+                            {rate}%
+                            {defaultStaffCommRate > 0 &&
+                            rate === defaultStaffCommRate
+                              ? ' · Staff'
+                              : ''}
+                          </button>
+                        ))}
+                        {(commVal > 0 || salesVal > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDailyComm('');
+                              setDailySales('');
+                              setDailyCommNote('');
+                            }}
+                            className="touch-manipulation rounded-full border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      {salesVal > 0 && commRateVal > 0 && (
+                        <div className="rounded-full bg-teal-50/95 px-3 py-1 text-center font-mono-num text-[11px] font-semibold text-teal-800">
+                          Sales ₹{salesVal.toLocaleString('en-IN')} ×{' '}
+                          {commRateVal}% = ₹{commVal.toLocaleString('en-IN')}
+                        </div>
+                      )}
+                      <label className="flex min-h-[48px] flex-col justify-center rounded-full border border-teal-200/90 bg-white/95 px-4 py-1 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                        <span className="text-[10px] font-semibold text-teal-700">
+                          Sale / Item Note (Optional)
+                        </span>
+                        <input
+                          type="text"
+                          value={dailyCommNote}
+                          onChange={(e) => setDailyCommNote(e.target.value)}
+                          placeholder="e.g. 3 sarees, 2 mobiles, counter sale"
+                          className="w-full bg-transparent text-[13px] font-bold text-slate-900 placeholder:font-medium placeholder:text-slate-400 focus:outline-none"
+                        />
+                      </label>
+                    </motion.div>
+                  )}
                 </AnimatePresence>
               </div>
             )}
@@ -875,7 +1089,10 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     allowMoney ? composedAdvNote : '',
                     allowMoney ? composedPayNote : '',
                     allowMoney ? taVal : undefined,
-                    allowMoney ? cleanTaNote : undefined
+                    allowMoney ? cleanTaNote : undefined,
+                    allowMoney ? commVal : undefined,
+                    allowMoney ? salesVal : undefined,
+                    allowMoney ? cleanCommNote : undefined
                   );
                 }}
                 className={`touch-manipulation mt-0.5 flex h-[52px] w-full items-center justify-center gap-2 rounded-full px-5 text-[14.5px] font-bold text-white transition-transform active:scale-[0.98] ${
@@ -883,7 +1100,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                     ? 'bg-gradient-to-r from-emerald-500 to-teal-600 shadow-[0_16px_34px_-10px_rgba(16,185,129,0.52)]'
                     : allowMoney && activeMoneyField === 'ta'
                       ? 'bg-gradient-to-r from-amber-500 to-orange-500 shadow-[0_16px_34px_-10px_rgba(245,158,11,0.52)]'
-                      : 'bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)]'
+                      : allowMoney && activeMoneyField === 'comm'
+                        ? 'bg-gradient-to-r from-teal-500 to-cyan-600 shadow-[0_16px_34px_-10px_rgba(20,184,166,0.52)]'
+                        : 'bg-gradient-to-r from-[#ff2a78] via-[#ec22a1] to-[#c026d3] shadow-[0_18px_38px_-10px_rgba(236,34,161,0.52)]'
                 }`}
               >
                 <Check className="h-4.5 w-4.5" />
@@ -895,7 +1114,9 @@ export const DaySheetModal: React.FC<DaySheetModalProps> = ({
                         ? 'Save Payment'
                         : activeMoneyField === 'ta'
                           ? 'Save TA / Trip'
-                          : 'Save Advance / Payment / TA'
+                          : activeMoneyField === 'comm'
+                            ? 'Save Commission'
+                            : 'Save Money / TA / Comm'
                     : 'Save'}
                 </span>
               </button>

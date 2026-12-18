@@ -23,7 +23,13 @@ import {
   ChefHat,
   Coffee,
   ConciergeBell,
+  MonitorSmartphone,
 } from 'lucide-react';
+import { DeveloperStaffInspectorModal } from '../DeveloperStaffInspectorModal';
+import {
+  applyInspectorAccountToHospitality,
+  hospitalityTeamToInspectorEntries,
+} from '../../utils/staffInspectorAdapter';
 import { BusinessSetupProfile } from '../../types';
 import {
   HospitalityWorkspaceData,
@@ -60,6 +66,8 @@ interface HospitalityWorkspaceProps {
   onSignOut: () => void;
   onUpdateBusinessProfile?: (next: BusinessSetupProfile) => void;
   cloudProfileBridge?: UnifiedCloudProfileBridge | null;
+  canInspectStaff?: boolean;
+  onOpenSyncSandbox?: () => void;
 }
 
 type HospitalityTab = 'floor' | 'team' | 'cashbook' | 'profile';
@@ -99,9 +107,19 @@ export const HospitalityWorkspace: React.FC<HospitalityWorkspaceProps> = ({
   onSignOut,
   onUpdateBusinessProfile,
   cloudProfileBridge = null,
+  canInspectStaff = false,
+  onOpenSyncSandbox,
 }) => {
   const [data, setData] = useState<HospitalityWorkspaceData>(() =>
     loadHospitalityWorkspace(businessProfile, leakedShopNames)
+  );
+  const [inspectorState, setInspectorState] = useState<{
+    open: boolean;
+    staffId?: string;
+  }>({ open: false });
+  const inspectorEntries = useMemo(
+    () => hospitalityTeamToInspectorEntries(data, businessProfile),
+    [data, businessProfile]
   );
   const [activeTab, setActiveTab] = useState<HospitalityTab>(initialTab || 'floor');
   useEffect(() => {
@@ -567,6 +585,17 @@ export const HospitalityWorkspace: React.FC<HospitalityWorkspaceProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {canInspectStaff && (
+              <button
+                type="button"
+                onClick={() => setInspectorState({ open: true })}
+                title="Staff Live View (Mobile & Desktop)"
+                aria-label="Staff Live View (Mobile & Desktop)"
+                className="w-10 h-10 rounded-xl flex items-center justify-center border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              >
+                <MonitorSmartphone className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onSwitchBusiness}
@@ -870,6 +899,19 @@ export const HospitalityWorkspace: React.FC<HospitalityWorkspaceProps> = ({
                           )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          {canInspectStaff && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInspectorState({ open: true, staffId: member.id })
+                              }
+                              title={`Live View: ${member.name} (Mobile & Desktop)`}
+                              aria-label={`Live View ${member.name}`}
+                              className="w-9 h-9 rounded-xl flex items-center justify-center border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            >
+                              <MonitorSmartphone className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openStaffEdit(member)}
@@ -1758,6 +1800,29 @@ export const HospitalityWorkspace: React.FC<HospitalityWorkspaceProps> = ({
             Cancel
           </FloatingSecondaryPill>
         </FloatingPopupOverlay>
+      )}
+
+      {canInspectStaff && inspectorState.open && (
+        <DeveloperStaffInspectorModal
+          isOpen={inspectorState.open}
+          onClose={() => setInspectorState({ open: false })}
+          businessName={data.venueName}
+          businessCategoryLabel={businessProfile?.businessSubType || data.venueType || 'Hotel / Lodge'}
+          businessProfile={businessProfile}
+          entries={inspectorEntries}
+          initialStaffId={inspectorState.staffId}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onOpenCreateStaff={() => setActiveTab('team')}
+          onOpenSyncSandbox={onOpenSyncSandbox}
+          onCommitAccountChange={(staffId, updatedAccount, options) => {
+            setData((prev) =>
+              applyInspectorAccountToHospitality(prev, staffId, updatedAccount, options)
+            );
+          }}
+          cloudJoinCode={cloudProfileBridge?.activeJoinCode || ''}
+          isCloudConnected={Boolean(cloudProfileBridge?.isConnected)}
+        />
       )}
     </div>
   );

@@ -19,7 +19,13 @@ import {
   Wrench,
   IndianRupee,
   Check,
+  MonitorSmartphone,
 } from 'lucide-react';
+import { DeveloperStaffInspectorModal } from '../DeveloperStaffInspectorModal';
+import {
+  applyInspectorAccountToContractor,
+  contractorWorkersToInspectorEntries,
+} from '../../utils/staffInspectorAdapter';
 import { BusinessSetupProfile } from '../../types';
 import {
   ContractorWorkspaceData,
@@ -56,6 +62,8 @@ interface ContractorWorkspaceProps {
   onSignOut: () => void;
   onUpdateBusinessProfile?: (next: BusinessSetupProfile) => void;
   cloudProfileBridge?: UnifiedCloudProfileBridge | null;
+  canInspectStaff?: boolean;
+  onOpenSyncSandbox?: () => void;
 }
 
 type ContractorTab = 'sites' | 'hajri' | 'ledger' | 'profile';
@@ -91,9 +99,19 @@ export const ContractorWorkspace: React.FC<ContractorWorkspaceProps> = ({
   onSignOut,
   onUpdateBusinessProfile,
   cloudProfileBridge = null,
+  canInspectStaff = false,
+  onOpenSyncSandbox,
 }) => {
   const [data, setData] = useState<ContractorWorkspaceData>(() =>
     loadContractorWorkspace(businessProfile, leakedShopNames)
+  );
+  const [inspectorState, setInspectorState] = useState<{
+    open: boolean;
+    staffId?: string;
+  }>({ open: false });
+  const inspectorEntries = useMemo(
+    () => contractorWorkersToInspectorEntries(data, businessProfile),
+    [data, businessProfile]
   );
   const [activeTab, setActiveTab] = useState<ContractorTab>(initialTab || 'sites');
   useEffect(() => {
@@ -544,6 +562,17 @@ export const ContractorWorkspace: React.FC<ContractorWorkspaceProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {canInspectStaff && (
+              <button
+                type="button"
+                onClick={() => setInspectorState({ open: true })}
+                title="Worker Live View (Mobile & Desktop)"
+                aria-label="Worker Live View (Mobile & Desktop)"
+                className="w-10 h-10 rounded-xl flex items-center justify-center border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              >
+                <MonitorSmartphone className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onSwitchBusiness}
@@ -890,6 +919,19 @@ export const ContractorWorkspace: React.FC<ContractorWorkspaceProps> = ({
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          {canInspectStaff && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInspectorState({ open: true, staffId: worker.id })
+                              }
+                              title={`Live View: ${worker.name} (Mobile & Desktop)`}
+                              aria-label={`Live View ${worker.name}`}
+                              className="w-8 h-8 rounded-lg flex items-center justify-center border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            >
+                              <MonitorSmartphone className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditWorker(worker)}
@@ -1654,6 +1696,29 @@ export const ContractorWorkspace: React.FC<ContractorWorkspaceProps> = ({
             Cancel
           </FloatingSecondaryPill>
         </FloatingPopupOverlay>
+      )}
+
+      {canInspectStaff && inspectorState.open && (
+        <DeveloperStaffInspectorModal
+          isOpen={inspectorState.open}
+          onClose={() => setInspectorState({ open: false })}
+          businessName={data.companyName}
+          businessCategoryLabel={businessProfile?.businessSubType || data.workType || 'Contractor / Site'}
+          businessProfile={businessProfile}
+          entries={inspectorEntries}
+          initialStaffId={inspectorState.staffId}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onOpenCreateStaff={() => setActiveTab('hajri')}
+          onOpenSyncSandbox={onOpenSyncSandbox}
+          onCommitAccountChange={(workerId, updatedAccount, options) => {
+            setData((prev) =>
+              applyInspectorAccountToContractor(prev, workerId, updatedAccount, options)
+            );
+          }}
+          cloudJoinCode={cloudProfileBridge?.activeJoinCode || ''}
+          isCloudConnected={Boolean(cloudProfileBridge?.isConnected)}
+        />
       )}
     </div>
   );

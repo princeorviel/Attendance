@@ -26,6 +26,7 @@ import {
   formatRs,
   formatSalaryRuleLabel,
   getMoneyEntryNote,
+  getMonthCommissionSummary,
   getMonthDailyTaSummary,
   isRegularMoneyEntry,
 } from '../utils/hazri';
@@ -164,7 +165,9 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     salaryRule.customDays ? String(salaryRule.customDays) : ''
   );
   const [customSundayPaid, setCustomSundayPaid] = useState(
-    Boolean(salaryRule.sundayPaid)
+    salaryRule.basis === 'calendar_days'
+      ? salaryRule.sundayPaid !== false
+      : Boolean(salaryRule.sundayPaid)
   );
   const [customHolidayPaid, setCustomHolidayPaid] = useState(
     salaryRule.holidayPaid !== false
@@ -186,7 +189,11 @@ export const HisabCard: React.FC<HisabCardProps> = ({
         ? String(salaryRule.customDays)
         : ''
     );
-    setCustomSundayPaid(Boolean(salaryRule.sundayPaid));
+    setCustomSundayPaid(
+      salaryRule.basis === 'calendar_days'
+        ? salaryRule.sundayPaid !== false
+        : Boolean(salaryRule.sundayPaid)
+    );
     setCustomHolidayPaid(salaryRule.holidayPaid !== false);
     setCustomDeductMode(Boolean(salaryRule.deductAbsentOnly));
   }, [salaryRule, account.id]);
@@ -208,6 +215,8 @@ export const HisabCard: React.FC<HisabCardProps> = ({
   const totalDeductDays = Math.max(0, baseDaysUpToDate - payableDays);
   const otherDeductDays = Math.max(0, totalDeductDays - accountedDeductDays);
   const showItemizedDeductions =
+    !(isCustomDirectRate && !salaryRule.deductAbsentOnly) &&
+    !(salaryBasis === 'calendar_days' && salaryRule.deductAbsentOnly === false) &&
     totalDeductDays > 0.001 &&
     payableDays > 0 &&
     accountedDeductDays + otherDeductDays <= baseDaysUpToDate + 0.001;
@@ -216,13 +225,18 @@ export const HisabCard: React.FC<HisabCardProps> = ({
       ? `${year}-${String(monthIndex + 1).padStart(2, '0')}`
       : upToDate.slice(0, 7);
   const dailyTaSummary = getMonthDailyTaSummary(account, ymKey, upToDate);
+  const commissionSummary = getMonthCommissionSummary(account, ymKey, upToDate);
   const statutory = calculateStaffStatutoryPayroll(
     salary,
     grossEarned,
     businessProfile,
     account,
     dailyTaSummary.total,
-    dailyTaSummary.daysCount
+    dailyTaSummary.daysCount,
+    commissionSummary.total,
+    commissionSummary.daysCount,
+    commissionSummary.totalSales,
+    ymKey
   );
   const collectionTotalBilled = (salary || 0) + (totalAdvance || 0);
   const collectionDue = collectionTotalBilled - (totalPayment || 0);
@@ -235,7 +249,9 @@ export const HisabCard: React.FC<HisabCardProps> = ({
     totalAdvance > 0 ||
     totalLoanEmi > 0 ||
     totalPayment > 0 ||
-    statutory.taAmount > 0;
+    statutory.taAmount > 0 ||
+    statutory.commissionAmount > 0 ||
+    statutory.totalBonusAmount > 0;
 
   const parsedCustomRate = (() => {
     const t = customRateInput.trim();
@@ -405,44 +421,124 @@ export const HisabCard: React.FC<HisabCardProps> = ({
               htmlFor="monthly-salary-input"
               className="block truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400"
             >
-              {activeDomain.copy.baseAmountLabel} (₹)
+              {isCustomDirectRate && !isCollectionMode
+                ? 'Daily Wage (₹/दिन)'
+                : `${activeDomain.copy.baseAmountLabel} (₹)`}
             </label>
             {canEditRule && !isCollectionMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomEditorOpen(false);
-                  setRuleModalOpen(true);
-                }}
-                className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-indigo-600 hover:underline sm:text-xs dark:text-indigo-400"
-              >
-                <SlidersHorizontal className="h-3 w-3" />
-                <span>{ruleBadgeShort}</span>
-              </button>
+              <div className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-bold dark:border-slate-700 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isCustomDirectRate || !onChangeSalaryRule) return;
+                    const fallbackMonthlyRule: SalaryRule =
+                      effectiveDefaultRule.basis === 'custom_days' &&
+                      effectiveDefaultRule.customDailyRate
+                        ? buildFixedDaysSalaryRule(26, false)
+                        : effectiveDefaultRule;
+                    onChangeSalaryRule(fallbackMonthlyRule, {
+                      setAsDefault: false,
+                    });
+                  }}
+                  className={`touch-manipulation rounded-md px-1.5 py-0.5 transition-colors ${
+                    !isCustomDirectRate
+                      ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-900 dark:text-indigo-300'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isCustomDirectRate || !onChangeSalaryRule) return;
+                    const suggestedRate = Math.max(
+                      1,
+                      Math.round(perDayRate) || 400
+                    );
+                    onChangeSalaryRule(
+                      {
+                        basis: 'custom_days',
+                        customDailyRate: suggestedRate,
+                        sundayPaid: false,
+                        holidayPaid: false,
+                        deductAbsentOnly: false,
+                      },
+                      { setAsDefault: false }
+                    );
+                  }}
+                  className={`touch-manipulation rounded-md px-1.5 py-0.5 transition-colors ${
+                    isCustomDirectRate
+                      ? 'bg-amber-500 text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  दिहाड़ी
+                </button>
+              </div>
             )}
           </div>
-          <input
-            id="monthly-salary-input"
-            type="number"
-            inputMode="decimal"
-            value={salary || ''}
-            readOnly={Boolean(readOnlyFinance)}
-            placeholder={
-              readOnlyFinance
-                ? `Set by ${activeDomain.ownerLabel}`
-                : activeDomain.copy.baseAmountPlaceholder
-            }
-            onChange={(e) => {
-              if (!readOnlyFinance) {
-                onChangeSalary(parseFloat(e.target.value) || 0);
+          {isCustomDirectRate && !isCollectionMode ? (
+            <input
+              id="monthly-salary-input"
+              type="number"
+              min="1"
+              inputMode="decimal"
+              value={customRateInput}
+              readOnly={Boolean(readOnlyFinance)}
+              placeholder={
+                readOnlyFinance
+                  ? `Set by ${activeDomain.ownerLabel}`
+                  : 'जैसे 400 ₹/दिन'
               }
-            }}
-            className={`mt-1 min-h-[40px] w-full rounded-xl border border-slate-200 px-2.5 py-1.5 font-mono-num text-sm font-semibold focus:outline-none sm:min-h-[44px] sm:px-3 sm:text-base dark:border-slate-700 ${
-              readOnlyFinance
-                ? 'cursor-not-allowed bg-slate-100 text-slate-500 dark:bg-slate-800/40 dark:text-slate-400'
-                : 'bg-slate-50 text-slate-900 focus:border-indigo-500 dark:bg-slate-800 dark:text-slate-100'
-            }`}
-          />
+              onChange={(e) => {
+                if (readOnlyFinance || !onChangeSalaryRule) return;
+                const raw = e.target.value;
+                setCustomRateInput(raw);
+                const parsed = parseFloat(raw);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                  onChangeSalaryRule(
+                    {
+                      basis: 'custom_days',
+                      customDailyRate: parsed,
+                      sundayPaid: Boolean(salaryRule.sundayPaid),
+                      holidayPaid: Boolean(salaryRule.holidayPaid),
+                      deductAbsentOnly: Boolean(salaryRule.deductAbsentOnly),
+                    },
+                    { setAsDefault: false }
+                  );
+                }
+              }}
+              className={`mt-1 min-h-[40px] w-full rounded-xl border px-2.5 py-1.5 font-mono-num text-sm font-semibold focus:outline-none sm:min-h-[44px] sm:px-3 sm:text-base ${
+                readOnlyFinance
+                  ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400'
+                  : 'border-amber-300 bg-amber-50/60 text-slate-900 focus:border-amber-500 dark:border-amber-800 dark:bg-amber-950/30 dark:text-slate-100'
+              }`}
+            />
+          ) : (
+            <input
+              id="monthly-salary-input"
+              type="number"
+              inputMode="decimal"
+              value={salary || ''}
+              readOnly={Boolean(readOnlyFinance)}
+              placeholder={
+                readOnlyFinance
+                  ? `Set by ${activeDomain.ownerLabel}`
+                  : activeDomain.copy.baseAmountPlaceholder
+              }
+              onChange={(e) => {
+                if (!readOnlyFinance) {
+                  onChangeSalary(parseFloat(e.target.value) || 0);
+                }
+              }}
+              className={`mt-1 min-h-[40px] w-full rounded-xl border border-slate-200 px-2.5 py-1.5 font-mono-num text-sm font-semibold focus:outline-none sm:min-h-[44px] sm:px-3 sm:text-base dark:border-slate-700 ${
+                readOnlyFinance
+                  ? 'cursor-not-allowed bg-slate-100 text-slate-500 dark:bg-slate-800/40 dark:text-slate-400'
+                  : 'bg-slate-50 text-slate-900 focus:border-indigo-500 dark:bg-slate-800 dark:text-slate-100'
+              }`}
+            />
+          )}
         </div>
       </div>
 
@@ -463,6 +559,65 @@ export const HisabCard: React.FC<HisabCardProps> = ({
             {formatRs(lastKnownSalary)})
           </button>
         )
+      )}
+
+      {!isCollectionMode && (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
+          <span className="leading-snug">
+            {isCustomDirectRate && salaryRule.customDailyRate ? (
+              <>
+                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                  दिहाड़ी: {formatRs(salaryRule.customDailyRate)}/दिन
+                </span>{' '}
+                · Half-Day = {formatRs(salaryRule.customDailyRate / 2)} ·{' '}
+                {salaryRule.deductAbsentOnly
+                  ? 'सिर्फ Absent कटेगा'
+                  : 'जितने दिन Present (P) उतने दिन की कमाई'}
+                {salaryRule.sundayPaid ? ' · Sunday Paid' : ' · Sunday/छुट्टी काम करने पर ही जुड़ेगी'}
+              </>
+            ) : salary > 0 && divisorDays > 0 ? (
+              <>
+                <span className="font-mono-num font-bold text-slate-800 dark:text-slate-100">
+                  1 दिन = {formatRs(perDayRate)}
+                </span>{' '}
+                ({formatRs(salary)} ÷ {divisorDays} दिन ·{' '}
+                {salaryBasis === 'working_days'
+                  ? 'रविवार छोड़कर काम के दिन'
+                  : salaryBasis === 'calendar_days'
+                    ? salaryRule.sundayPaid === false
+                      ? 'महीने के असली दिन · Sunday Unpaid'
+                      : 'महीने के असली दिन · Sunday Paid'
+                    : `${salaryRule.sundayPaid ? 'Sunday Paid' : 'Sunday Unpaid'} · ${
+                        salaryRule.deductAbsentOnly
+                          ? 'सिर्फ Absent/Half-Day कटेगा'
+                          : 'जितने दिन Present उतने दिन का पैसा'
+                      }`}
+                )
+              </>
+            ) : (
+              <>
+                महीने की salary डालें या ऊपर{' '}
+                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                  दिहाड़ी
+                </span>{' '}
+                चुनकर रोज़ का रेट (₹/दिन) सेट करें
+              </>
+            )}
+          </span>
+          {canEditRule && (
+            <button
+              type="button"
+              onClick={() => {
+                setCustomEditorOpen(false);
+                setRuleModalOpen(true);
+              }}
+              className="touch-manipulation inline-flex shrink-0 items-center gap-1 font-bold text-indigo-600 hover:underline dark:text-indigo-400"
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <span>{ruleBadgeShort}</span>
+            </button>
+          )}
+        </div>
       )}
 
       {!isCollectionMode && calculation.todayExcludedUnmarked && hasEarningsBasis && (
@@ -619,9 +774,13 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           ) : (
             <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
               <span className="text-slate-700 dark:text-slate-200">
-                {payableDays > 0
-                  ? `Salary Earned (${payableDays} ${payableDays === 1 ? 'day' : 'days'} × ${formatRs(perDayRate)})`
-                  : 'Salary Earned (0 days)'}
+                {isCustomDirectRate
+                  ? payableDays > 0
+                    ? `Daily Wage (${payableDays} ${payableDays === 1 ? 'day' : 'days'} × ${formatRs(perDayRate)}/दिन)`
+                    : 'Daily Wage (0 days worked)'
+                  : payableDays > 0
+                    ? `Salary Earned (${payableDays} ${payableDays === 1 ? 'day' : 'days'} × ${formatRs(perDayRate)})`
+                    : 'Salary Earned (0 days)'}
               </span>
               <span className="font-mono-num shrink-0 font-semibold text-slate-900 dark:text-white">
                 {formatRs(grossEarned)}
@@ -779,37 +938,162 @@ export const HisabCard: React.FC<HisabCardProps> = ({
           </div>
         )}
 
+        {statutory.commissionAmount > 0 && (
+          <div className="py-1.5 sm:py-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600 dark:text-slate-300">
+                Sales Commission (
+                {commissionSummary.monthlyEntry &&
+                commissionSummary.entries.length === 0
+                  ? 'Monthly'
+                  : commissionSummary.monthlyEntry
+                    ? `Monthly + ${statutory.commissionDays} ${
+                        statutory.commissionDays === 1 ? 'day' : 'days'
+                      }`
+                    : `${statutory.commissionDays} ${
+                        statutory.commissionDays === 1 ? 'day' : 'days'
+                      }`}
+                {statutory.totalSalesAmount > 0
+                  ? ` · Sales ${formatRs(statutory.totalSalesAmount)}`
+                  : ''}
+                )
+              </span>
+              <span className="font-mono-num shrink-0 font-semibold text-teal-600 dark:text-teal-400">
+                + {formatRs(statutory.commissionAmount)}
+              </span>
+            </div>
+            {(commissionSummary.monthlyEntry ||
+              commissionSummary.entries.length > 0) && (
+              <div className="mt-1 flex flex-wrap gap-1.5 pl-1">
+                {commissionSummary.monthlyEntry && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 font-mono-num text-[10.5px] font-semibold text-teal-800 dark:bg-teal-950/60 dark:text-teal-300">
+                    <span className="font-sans">Monthly</span>
+                    <span>₹{commissionSummary.monthlyEntry.commission}</span>
+                    {commissionSummary.monthlyEntry.sales > 0 && (
+                      <span className="opacity-75">
+                        (Sale ₹
+                        {commissionSummary.monthlyEntry.sales.toLocaleString(
+                          'en-IN'
+                        )}
+                        {commissionSummary.monthlyEntry.rate
+                          ? ` @ ${commissionSummary.monthlyEntry.rate}%`
+                          : ''}
+                        )
+                      </span>
+                    )}
+                    {commissionSummary.monthlyEntry.note && (
+                      <span className="max-w-[110px] truncate font-sans font-medium opacity-80">
+                        · {commissionSummary.monthlyEntry.note}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {commissionSummary.entries.map((item) => (
+                  <span
+                    key={item.date}
+                    className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 font-mono-num text-[10.5px] font-semibold text-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
+                  >
+                    <span>{formatDisplayDate(item.date).slice(0, 5)}</span>
+                    <span>₹{item.amount}</span>
+                    {item.sales > 0 && (
+                      <span className="opacity-75">
+                        (Sale ₹{item.sales.toLocaleString('en-IN')})
+                      </span>
+                    )}
+                    {item.note && (
+                      <span className="max-w-[90px] truncate font-sans font-medium opacity-80">
+                        · {item.note}
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {statutory.salesTarget > 0 && (
+          <div className="py-1.5 sm:py-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600 dark:text-slate-300">
+                Sales Target ({formatRs(statutory.totalSalesAmount)} /{' '}
+                {formatRs(statutory.salesTarget)} · {statutory.targetProgressPct}%)
+              </span>
+              {statutory.targetAchieved && statutory.targetBonusAmount > 0 ? (
+                <span className="font-mono-num shrink-0 font-semibold text-emerald-600 dark:text-emerald-400">
+                  + {formatRs(statutory.targetBonusAmount)}
+                </span>
+              ) : (
+                <span className="font-mono-num shrink-0 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                  {statutory.targetAchieved
+                    ? 'Achieved ✓'
+                    : `${formatRs(Math.max(0, statutory.salesTarget - statutory.totalSalesAmount))} left`}
+                </span>
+              )}
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  statutory.targetAchieved ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+                style={{
+                  width: `${Math.min(100, Math.max(0, statutory.targetProgressPct))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {statutory.festivalBonusAmount > 0 && (
+          <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
+            <span className="text-slate-600 dark:text-slate-300">
+              {statutory.festivalBonusLabel}
+            </span>
+            <span className="font-mono-num shrink-0 font-semibold text-amber-600 dark:text-amber-400">
+              + {formatRs(statutory.festivalBonusAmount)}
+            </span>
+          </div>
+        )}
+
         {!readOnlyFinance && !isCollectionMode && onEditStaffAllowances && (
           <div className="flex items-center justify-between gap-2 py-1.5 sm:py-2">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {account.taEnabled && account.taMode === 'per_day'
-                ? `Staff TA: Per-Day / Trip${
-                    (account.taAmount || 0) > 0
-                      ? ` (₹${account.taAmount}/trip)`
-                      : ''
-                  }${
-                    account.daEnabled && (account.daPercent || 0) > 0
-                      ? ` · DA ${account.daPercent}%`
-                      : ''
-                  }`
-                : account.taEnabled && (account.taAmount || 0) > 0
-                  ? `Staff TA: ₹${account.taAmount}/mo${
-                      account.daEnabled && (account.daPercent || 0) > 0
-                        ? ` · DA ${account.daPercent}%`
+              {(() => {
+                const parts: string[] = [];
+                if (account.taEnabled && account.taMode === 'per_day') {
+                  parts.push(
+                    `TA: Per-Day${
+                      (account.taAmount || 0) > 0
+                        ? ` (₹${account.taAmount}/trip)`
                         : ''
                     }`
-                  : account.daEnabled && (account.daPercent || 0) > 0
-                    ? `Staff DA: ${account.daPercent}%`
-                    : 'Staff TA / DA Allowance'}
+                  );
+                } else if (account.taEnabled && (account.taAmount || 0) > 0) {
+                  parts.push(`TA: ₹${account.taAmount}/mo`);
+                }
+                if (account.daEnabled && (account.daPercent || 0) > 0) {
+                  parts.push(`DA: ${account.daPercent}%`);
+                }
+                if (account.commissionEnabled) {
+                  parts.push(
+                    (account.commissionRate || 0) > 0
+                      ? `Comm: ${account.commissionRate}%`
+                      : 'Comm: ON'
+                  );
+                }
+                return parts.length > 0
+                  ? parts.join(' · ')
+                  : 'Staff TA / DA / Commission';
+              })()}
             </span>
             <button
               type="button"
               onClick={onEditStaffAllowances}
               className="touch-manipulation shrink-0 text-xs font-bold text-[#ff2b7a] hover:underline"
             >
-              {account.taEnabled || account.daEnabled
-                ? 'Edit TA / DA'
-                : '+ Add TA / DA'}
+              {account.taEnabled || account.daEnabled || account.commissionEnabled
+                ? 'Edit TA / DA / Comm'
+                : '+ Add TA / Comm'}
             </button>
           </div>
         )}
@@ -917,7 +1201,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
               <FloatingHeaderRow
                 onBack={closeModal}
                 title="Salary Calculation Rule"
-                subtitle="Select how daily rate is calculated"
+                subtitle="चुनें कि 1 दिन की salary कैसे calculate होगी"
               />
 
               <div className="flex max-h-[68vh] w-full flex-col gap-2 overflow-y-auto px-0.5 py-0.5">
@@ -931,7 +1215,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="text-[12px] font-bold text-slate-900">
-                      Set as Default Rule
+                      Set as Default Rule (सबके लिए Default)
                     </div>
                     <p className="truncate text-[10.5px] font-medium text-slate-500">
                       Current:{' '}
@@ -946,10 +1230,50 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   </div>
                 </label>
 
+                {/* Sunday Paid vs Sunday Unpaid Toggle */}
+                <div className="rounded-[22px] border border-white/90 bg-white/94 p-3 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.2)] backdrop-blur-2xl">
+                  <div className="text-[11px] font-bold text-slate-800">
+                    रविवार (Sunday) का नियम:
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCustomSundayPaid(false)}
+                      className={`touch-manipulation flex items-center justify-center gap-1 rounded-full border py-1.5 text-[11px] font-bold transition-all ${
+                        !customSundayPaid
+                          ? 'border-transparent bg-[#ff2b7a] text-white shadow-xs'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      {!customSundayPaid && <Check className="h-3.5 w-3.5" />}
+                      <span>Sunday Unpaid</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomSundayPaid(true)}
+                      className={`touch-manipulation flex items-center justify-center gap-1 rounded-full border py-1.5 text-[11px] font-bold transition-all ${
+                        customSundayPaid
+                          ? 'border-transparent bg-emerald-600 text-white shadow-xs'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      {customSundayPaid && <Check className="h-3.5 w-3.5" />}
+                      <span>Sunday Paid</span>
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10px] leading-snug text-slate-500">
+                    {customSundayPaid
+                      ? 'रविवार की छुट्टी पर भी पैसा मिलेगा'
+                      : 'रविवार छुट्टी का पैसा नहीं मिलेगा (काम करने पर ही जुड़ेगा)'}
+                  </p>
+                </div>
+
                 {/* Option 1: Fixed 26 Days */}
                 <button
                   type="button"
-                  onClick={() => applyRule(buildFixedDaysSalaryRule(26))}
+                  onClick={() =>
+                    applyRule(buildFixedDaysSalaryRule(26, customSundayPaid))
+                  }
                   className={`touch-manipulation flex w-full items-center justify-between gap-2.5 rounded-[24px] border px-4 py-3 text-left shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all active:scale-[0.98] ${
                     salaryBasis === 'custom_days' &&
                     salaryRule.customDays === 26 &&
@@ -963,7 +1287,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                       <span>Fixed 26 Days (Salary ÷ 26)</span>
                       {areSalaryRulesEqual(
                         effectiveDefaultRule,
-                        buildFixedDaysSalaryRule(26)
+                        buildFixedDaysSalaryRule(26, customSundayPaid)
                       ) && (
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -992,28 +1316,31 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                           : 'text-slate-500'
                       }`}
                     >
-                      26-day base · Only Absent, Leave &amp; Half Day deducted
+                      हर महीने 26 दिन · {customSundayPaid ? 'Sunday Paid' : 'Sunday Unpaid'} · सिर्फ Absent/Half-Day कटेगा
                     </p>
                   </div>
-                  {salary > 0 && (
-                    <span
-                      className={`font-mono-num shrink-0 text-xs font-bold ${
-                        salaryBasis === 'custom_days' &&
-                        salaryRule.customDays === 26 &&
-                        !salaryRule.customDailyRate
-                          ? 'text-white'
-                          : 'text-[#ff2b7a]'
-                      }`}
-                    >
-                      {formatRs(salary / 26)}/d
-                    </span>
-                  )}
+                  <span
+                    className={`font-mono-num shrink-0 text-xs font-bold ${
+                      salaryBasis === 'custom_days' &&
+                      salaryRule.customDays === 26 &&
+                      !salaryRule.customDailyRate
+                        ? 'text-white'
+                        : 'text-[#ff2b7a]'
+                    }`}
+                  >
+                    {formatRs((salary > 0 ? salary : 10000) / 26)}/d
+                  </span>
                 </button>
 
                 {/* Option 2: Calendar Month Days */}
                 <button
                   type="button"
-                  onClick={() => applyRule({ basis: 'calendar_days' })}
+                  onClick={() =>
+                    applyRule({
+                      basis: 'calendar_days',
+                      sundayPaid: customSundayPaid,
+                    })
+                  }
                   className={`touch-manipulation flex w-full items-center justify-between gap-2.5 rounded-[24px] border px-4 py-3 text-left shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-all active:scale-[0.98] ${
                     salaryBasis === 'calendar_days'
                       ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_14px_30px_-10px_rgba(255,43,122,0.52)]'
@@ -1025,6 +1352,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                       <span>Calendar Month Days (28–31)</span>
                       {areSalaryRulesEqual(effectiveDefaultRule, {
                         basis: 'calendar_days',
+                        sundayPaid: customSundayPaid,
                       }) && (
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -1047,20 +1375,18 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                           : 'text-slate-500'
                       }`}
                     >
-                      Auto ÷ {daysInMonth} days · Only Absent, Leave &amp; Half Day deducted
+                      महीने के असली ÷ {daysInMonth} दिन · {customSundayPaid ? 'Sunday Paid' : 'Sunday Unpaid (काम करने पर ही पैसा)'}
                     </p>
                   </div>
-                  {salary > 0 && (
-                    <span
-                      className={`font-mono-num shrink-0 text-xs font-bold ${
-                        salaryBasis === 'calendar_days'
-                          ? 'text-white'
-                          : 'text-[#ff2b7a]'
-                      }`}
-                    >
-                      {formatRs(salary / daysInMonth)}/d
-                    </span>
-                  )}
+                  <span
+                    className={`font-mono-num shrink-0 text-xs font-bold ${
+                      salaryBasis === 'calendar_days'
+                        ? 'text-white'
+                        : 'text-[#ff2b7a]'
+                    }`}
+                  >
+                    {formatRs((salary > 0 ? salary : 10000) / daysInMonth)}/d
+                  </span>
                 </button>
 
                 {/* Option 3: Working Days */}
@@ -1075,7 +1401,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold">
-                      <span>Working Days (Excl. Sundays)</span>
+                      <span>Working Days (रविवार छोड़कर)</span>
                       {areSalaryRulesEqual(effectiveDefaultRule, {
                         basis: 'working_days',
                       }) && (
@@ -1100,10 +1426,10 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                           : 'text-slate-500'
                       }`}
                     >
-                      ÷ {totalWorkingDays} working days · Paid for Present + Holidays
+                      ÷ {totalWorkingDays} काम के दिन · जितने दिन Present + छुट्टी, उतने दिन की salary
                     </p>
                   </div>
-                  {salary > 0 && totalWorkingDays > 0 && (
+                  {totalWorkingDays > 0 && (
                     <span
                       className={`font-mono-num shrink-0 text-xs font-bold ${
                         salaryBasis === 'working_days'
@@ -1111,7 +1437,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                           : 'text-[#ff2b7a]'
                       }`}
                     >
-                      {formatRs(salary / totalWorkingDays)}/d
+                      {formatRs((salary > 0 ? salary : 10000) / totalWorkingDays)}/d
                     </span>
                   )}
                 </button>
@@ -1120,7 +1446,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 <div className="rounded-[24px] border border-white/90 bg-white/94 p-3.5 shadow-[0_12px_28px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12px] font-bold text-slate-900">
-                      Custom Fixed Days
+                      Custom Fixed Days (अपनी मर्ज़ी के दिन)
                     </span>
                     {effectiveDefaultRule.basis === 'custom_days' &&
                       effectiveDefaultRule.customDays &&
@@ -1130,6 +1456,9 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         </span>
                       )}
                   </div>
+                  <p className="mt-0.5 text-[10.5px] text-slate-500">
+                    कोई भी फिक्स दिन (जैसे 25, 27, 28, 30) चुनें — हर महीने उसी से salary भाग होगी
+                  </p>
                   <div className="mt-2 grid grid-cols-5 gap-1.5">
                     {[26, 27, 28, 30, 31].map((d) => {
                       const isSelected =
@@ -1143,7 +1472,9 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         <button
                           key={d}
                           type="button"
-                          onClick={() => applyRule(buildFixedDaysSalaryRule(d))}
+                          onClick={() =>
+                            applyRule(buildFixedDaysSalaryRule(d, customSundayPaid))
+                          }
                           className={`touch-manipulation flex min-h-[40px] flex-col items-center justify-center rounded-full border px-1 py-1 text-xs font-bold transition-all active:scale-95 ${
                             isSelected
                               ? 'border-transparent bg-[#ff2b7a] text-white shadow-[0_8px_18px_-6px_rgba(255,43,122,0.55)]'
@@ -1184,18 +1515,23 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                       disabled={!parsedQuickFixedDays}
                       onClick={() => {
                         if (!parsedQuickFixedDays) return;
-                        applyRule(buildFixedDaysSalaryRule(parsedQuickFixedDays));
+                        applyRule(
+                          buildFixedDaysSalaryRule(
+                            parsedQuickFixedDays,
+                            customSundayPaid
+                          )
+                        );
                       }}
                       className="touch-manipulation min-h-[38px] shrink-0 rounded-full bg-[#ff2b7a] px-4 text-xs font-bold text-white shadow-[0_8px_18px_-6px_rgba(255,43,122,0.55)] disabled:opacity-45"
                     >
                       Apply
                     </button>
                   </div>
-                  {salary > 0 && parsedQuickFixedDays && (
+                  {parsedQuickFixedDays && (
                     <p className="mt-1.5 text-[11px] font-medium text-slate-500">
-                      Daily rate at {parsedQuickFixedDays} days:{' '}
+                      उदाहरण ({formatRs(salary > 0 ? salary : 10000)} ÷ {parsedQuickFixedDays} दिन):{' '}
                       <span className="font-mono-num font-bold text-[#ff2b7a]">
-                        {formatRs(salary / parsedQuickFixedDays)}/day
+                        {formatRs((salary > 0 ? salary : 10000) / parsedQuickFixedDays)}/दिन
                       </span>
                     </p>
                   )}
@@ -1209,7 +1545,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-slate-900">
-                      <span>Advanced Custom Rule</span>
+                      <span>Advanced Custom Rule (अपने हिसाब से)</span>
                       {effectiveDefaultRule.basis === 'custom_days' &&
                         (Boolean(effectiveDefaultRule.customDailyRate) ||
                           !areSalaryRulesEqual(
@@ -1224,7 +1560,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                         )}
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-500">
-                      Direct daily rate ₹, Sunday Paid, Holiday &amp; deduction rules
+                      सीधे रोज़ की दिहाड़ी (₹/दिन), Sunday Paid, Holiday और Absent कटौती खुद सेट करें
                     </p>
                   </div>
                   <ChevronRight className="h-4 w-4 shrink-0 text-[#ff2b7a]" />
@@ -1238,7 +1574,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
               <FloatingHeaderRow
                 onBack={() => setCustomEditorOpen(false)}
                 title="Custom Salary Rule"
-                subtitle="Configure rate & deduction toggles"
+                subtitle="अपना रेट, दिन, Sunday और कटौती खुद तय करें"
               />
 
               {/* Rate Mode Segmented Pill */}
@@ -1248,31 +1584,31 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   onClick={() => setCustomRateMode('rate')}
                   className={floatingPillToggleClass(customRateMode === 'rate')}
                 >
-                  Direct Daily Rate (₹)
+                  रोज़ का रेट (₹/दिन)
                 </button>
                 <button
                   type="button"
                   onClick={() => setCustomRateMode('days')}
                   className={floatingPillToggleClass(customRateMode === 'days')}
                 >
-                  From Monthly Salary
+                  महीने के दिन (1–31)
                 </button>
               </div>
 
               {customRateMode === 'rate' ? (
-                <FloatingFieldPill label="Direct Daily Rate (₹)">
+                <FloatingFieldPill label="Direct Daily Rate (1 दिन की दिहाड़ी ₹)">
                   <input
                     type="number"
                     min="1"
                     inputMode="decimal"
                     value={customRateInput}
                     onChange={(e) => setCustomRateInput(e.target.value)}
-                    placeholder="Enter daily rate ₹"
+                    placeholder="जैसे 350, 400 या 500 ₹"
                     className={`${FLOATING_INPUT_CLASS} font-mono-num`}
                   />
                 </FloatingFieldPill>
               ) : (
-                <FloatingFieldPill label="Total Monthly Days (1–31)">
+                <FloatingFieldPill label="Total Monthly Days (कितने दिन से भाग हो: 1–31)">
                   <input
                     type="number"
                     min="1"
@@ -1280,7 +1616,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                     inputMode="numeric"
                     value={customDaysInput}
                     onChange={(e) => setCustomDaysInput(e.target.value)}
-                    placeholder="e.g. 26 or 30"
+                    placeholder="जैसे 25, 26, 28 या 30"
                     className={`${FLOATING_INPUT_CLASS} font-mono-num`}
                   />
                 </FloatingFieldPill>
@@ -1294,7 +1630,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   className={floatingPillToggleClass(customSundayPaid)}
                 >
                   {customSundayPaid && <Check className="h-3.5 w-3.5" />}
-                  <span>Sunday Paid: {customSundayPaid ? 'Yes' : 'No'}</span>
+                  <span>Sunday Paid: {customSundayPaid ? 'हाँ' : 'नहीं'}</span>
                 </button>
                 <button
                   type="button"
@@ -1302,7 +1638,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   className={floatingPillToggleClass(customHolidayPaid)}
                 >
                   {customHolidayPaid && <Check className="h-3.5 w-3.5" />}
-                  <span>Holiday Paid: {customHolidayPaid ? 'Yes' : 'No'}</span>
+                  <span>Holiday Paid: {customHolidayPaid ? 'हाँ' : 'नहीं'}</span>
                 </button>
               </div>
 
@@ -1316,7 +1652,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                       : 'text-slate-700'
                   }`}
                 >
-                  Count Present
+                  सिर्फ Present गिनो
                 </button>
                 <button
                   type="button"
@@ -1327,8 +1663,52 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                       : 'text-slate-700'
                   }`}
                 >
-                  Deduct Absent
+                  सिर्फ Absent काटो
                 </button>
+              </div>
+
+              {/* Live Formula Explanation & Example Box */}
+              <div className="w-full rounded-[20px] border border-amber-200/90 bg-amber-50/95 px-3.5 py-2.5 text-left text-[11px] leading-relaxed text-amber-950 shadow-xs">
+                <div className="font-bold">लाइव हिसाब समझें:</div>
+                {customRateMode === 'rate' ? (
+                  Number(customRateInput) > 0 ? (
+                    <div className="mt-0.5">
+                      <span className="font-mono-num font-bold">
+                        {formatRs(Number(customRateInput))}/दिन × 20 दिन ={' '}
+                        {formatRs(Number(customRateInput) * 20)}
+                      </span>{' '}
+                      · Sunday {customSundayPaid ? 'जुड़ेगा' : 'नहीं जुड़ेगा'} ·{' '}
+                      {customDeductMode
+                        ? 'सिर्फ Absent/Half-Day कटेगा'
+                        : 'जितने दिन Present उतने दिन का पैसा'}
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 text-amber-800">
+                      ऊपर 1 दिन का ₹ रेट डालें (जैसे 400)।
+                    </div>
+                  )
+                ) : Number(customDaysInput) >= 1 && Number(customDaysInput) <= 31 ? (
+                  <div className="mt-0.5">
+                    <span className="font-mono-num font-bold">
+                      {formatRs(salary > 0 ? salary : 10000)} ÷{' '}
+                      {Math.round(Number(customDaysInput))} दिन ={' '}
+                      {formatRs(
+                        (salary > 0 ? salary : 10000) /
+                          Math.round(Number(customDaysInput))
+                      )}
+                      /दिन
+                    </span>{' '}
+                    · Sunday {customSundayPaid ? 'Paid' : 'Unpaid'} · Holiday{' '}
+                    {customHolidayPaid ? 'Paid' : 'Unpaid'} ·{' '}
+                    {customDeductMode
+                      ? 'पूरी salary से सिर्फ Absent/Half-Day कटेगा'
+                      : 'जितने दिन Present (P) उतने दिन की salary'}
+                  </div>
+                ) : (
+                  <div className="mt-0.5 text-amber-800">
+                    ऊपर 1 से 31 के बीच दिन डालें (जैसे 26 या 30)।
+                  </div>
+                )}
               </div>
 
               <label className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-white/90 bg-white/92 px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
@@ -1338,7 +1718,7 @@ export const HisabCard: React.FC<HisabCardProps> = ({
                   onChange={(e) => setSaveAsDefault(e.target.checked)}
                   className="h-4 w-4 shrink-0 rounded accent-[#ff2b7a]"
                 />
-                <span>Set this as my Default salary rule</span>
+                <span>इसे पूरे Shop का Default Rule बनाएं</span>
               </label>
 
               <FloatingPrimaryCta

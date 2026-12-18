@@ -16,6 +16,8 @@ import {
   LogOut,
   Plus,
   Store,
+  Trash2,
+  Truck,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -66,6 +68,11 @@ interface WorkspaceSwitcherModalProps {
     phone: string,
     mergePersonal?: PersonalStaffAccountDoc | null
   ) => Promise<void>;
+  onDeleteBusiness?: (summary: UserShopSummary) => Promise<void>;
+  onLeaveStaffShop?: (summary: UserShopSummary) => Promise<void>;
+  onDeletePersonalStaffAccount?: (
+    account: PersonalStaffAccountDoc
+  ) => Promise<void>;
   onSignOut?: () => void;
 }
 
@@ -77,6 +84,8 @@ function getBusinessTypeIcon(typeId?: string) {
       return { Icon: Building2, gradient: 'from-indigo-500 to-violet-600' };
     case 'factory':
       return { Icon: Factory, gradient: 'from-slate-700 to-slate-900' };
+    case 'transport':
+      return { Icon: Truck, gradient: 'from-sky-500 to-cyan-600' };
     case 'service':
       return { Icon: BedDouble, gradient: 'from-rose-500 to-pink-600' };
     case 'coaching':
@@ -97,6 +106,12 @@ function getPersonalRoleIcon(roleType?: string) {
   if (lower.includes('tenant') || lower.includes('rent')) return Home;
   if (lower.includes('student') || lower.includes('coach'))
     return GraduationCap;
+  if (
+    lower.includes('driver') ||
+    lower.includes('courier') ||
+    lower.includes('transport')
+  )
+    return Truck;
   if (lower.includes('employee') || lower.includes('office')) return Briefcase;
   if (lower.includes('worker') || lower.includes('site')) return HardHat;
   if (lower.includes('shop')) return Store;
@@ -123,10 +138,14 @@ export const WorkspaceSwitcherModal: React.FC<WorkspaceSwitcherModalProps> = ({
   onCreatePersonalStaffAccount,
   onSelectPersonalStaff,
   onJoinShopByCode,
+  onDeleteBusiness,
+  onLeaveStaffShop,
+  onDeletePersonalStaffAccount,
   onSignOut,
 }) => {
   const [tab, setTab] = useState<'owner' | 'staff'>(initialTab);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showJoinForm, setShowJoinForm] = useState(false);
   const [syncTargetPersonal, setSyncTargetPersonal] =
     useState<PersonalStaffAccountDoc | null>(null);
@@ -142,6 +161,7 @@ export const WorkspaceSwitcherModal: React.FC<WorkspaceSwitcherModalProps> = ({
     if (!isOpen) return;
     setTab(initialTab);
     setBusyId(null);
+    setConfirmDeleteId(null);
     setShowJoinForm(false);
     setSyncTargetPersonal(null);
     setJoinCode('');
@@ -280,6 +300,60 @@ export const WorkspaceSwitcherModal: React.FC<WorkspaceSwitcherModalProps> = ({
     }
   };
 
+  const handleConfirmDeleteBusiness = async (item: UserShopSummary) => {
+    if (!onDeleteBusiness) return;
+    setErrorMsg('');
+    setBusyId(`del_${item.shop.shopId}`);
+    try {
+      await onDeleteBusiness(item);
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Shop delete करने में समस्या आई। दुबारा प्रयास करें।'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmDeletePersonal = async (item: PersonalStaffAccountDoc) => {
+    if (!onDeletePersonalStaffAccount) return;
+    setErrorMsg('');
+    setBusyId(`del_${item.accountId}`);
+    try {
+      await onDeletePersonalStaffAccount(item);
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Account delete करने में समस्या आई।'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmLeaveStaffShop = async (item: UserShopSummary) => {
+    if (!onLeaveStaffShop) return;
+    setErrorMsg('');
+    setBusyId(`leave_${item.shop.shopId}`);
+    try {
+      await onLeaveStaffShop(item);
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Shop हटाने में समस्या आई। दुबारा प्रयास करें।'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -381,61 +455,125 @@ export const WorkspaceSwitcherModal: React.FC<WorkspaceSwitcherModalProps> = ({
                 biz?.businessTypeLabel ||
                 (item.role === 'manager' ? 'Manager' : 'Shop');
               const isLoadingThis = busyId === item.shop.shopId;
+              const isDeletingThis = busyId === `del_${item.shop.shopId}`;
+              const isConfirmingDelete = confirmDeleteId === item.shop.shopId;
+              const canDelete = item.role === 'owner' && Boolean(onDeleteBusiness);
 
               return (
-                <button
-                  key={item.shop.shopId}
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => void handleOpenBusiness(item)}
-                  className={`touch-manipulation group flex min-h-[72px] w-full items-center gap-3.5 rounded-full border px-3 pr-4 text-left text-slate-900 shadow-[0_18px_42px_-14px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-all active:scale-[0.97] disabled:opacity-60 ${
-                    isCurrent
-                      ? 'border-pink-400/90 bg-white/96 ring-2 ring-pink-500/20'
-                      : 'border-white/85 bg-white/82 hover:bg-white/95'
-                  }`}
-                >
-                  <span
-                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-white shadow-md ${gradient}`}
+                <div key={item.shop.shopId} className="w-full space-y-1.5">
+                  <div
+                    className={`flex min-h-[72px] w-full items-center gap-2 rounded-full border px-3 pr-3 text-slate-900 shadow-[0_18px_42px_-14px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-all ${
+                      isCurrent
+                        ? 'border-pink-400/90 bg-white/96 ring-2 ring-pink-500/20'
+                        : 'border-white/85 bg-white/82 hover:bg-white/95'
+                    }`}
                   >
-                    {isLoadingThis ? (
-                      <Loader2 className="h-5 w-5 animate-spin" />
-                    ) : (
-                      <Icon className="h-5.5 w-5.5" />
-                    )}
-                  </span>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display truncate text-[15.5px] font-extrabold text-slate-900">
-                        {item.shop.name}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleOpenBusiness(item)}
+                      className="touch-manipulation group flex min-w-0 flex-1 items-center gap-3.5 py-2 text-left active:scale-[0.98] disabled:opacity-60"
+                    >
+                      <span
+                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-white shadow-md ${gradient}`}
+                      >
+                        {isLoadingThis ? (
+                          <Loader2 className="h-5 w-5 animate-spin" />
+                        ) : (
+                          <Icon className="h-5.5 w-5.5" />
+                        )}
                       </span>
-                      {item.role === 'manager' && (
-                        <span className="shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[9.5px] font-extrabold text-indigo-700">
-                          Manager
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] font-semibold text-slate-600">
-                      <span className="truncate">{subTypeText}</span>
-                      {item.shop.joinCode && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono text-[10.5px] text-emerald-700">
-                            {item.shop.joinCode}
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display truncate text-[15.5px] font-extrabold text-slate-900">
+                            {item.shop.name}
                           </span>
-                        </>
-                      )}
-                    </div>
+                          {item.role === 'manager' && (
+                            <span className="shrink-0 rounded-full bg-indigo-100 px-2 py-0.5 text-[9.5px] font-extrabold text-indigo-700">
+                              Manager
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] font-semibold text-slate-600">
+                          <span className="truncate">{subTypeText}</span>
+                          {item.shop.joinCode && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono text-[10.5px] text-emerald-700">
+                                {item.shop.joinCode}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    {canDelete && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setErrorMsg('');
+                          setConfirmDeleteId((prev) =>
+                            prev === item.shop.shopId ? null : item.shop.shopId
+                          );
+                        }}
+                        title={`Delete ${item.shop.name}`}
+                        aria-label={`Delete ${item.shop.name}`}
+                        className={`touch-manipulation flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
+                          isConfirmingDelete
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                        }`}
+                      >
+                        {isDeletingThis ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+
+                    {isCurrent ? (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-xs">
+                        <Check className="h-4 w-4" />
+                      </span>
+                    ) : (
+                      <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
+                    )}
                   </div>
 
-                  {isCurrent ? (
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-xs">
-                      <Check className="h-4 w-4" />
-                    </span>
-                  ) : (
-                    <ChevronRight className="h-5 w-5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5" />
+                  {isConfirmingDelete && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/95 px-3.5 py-2.5 shadow-sm backdrop-blur-xl">
+                      <p className="min-w-0 flex-1 text-[11.5px] font-bold leading-snug text-rose-800">
+                        "{item.shop.name}" को हमेशा के लिए Delete करें?
+                      </p>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="touch-manipulation rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleConfirmDeleteBusiness(item)}
+                          className="touch-manipulation inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          {isDeletingThis && (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          )}
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
                   )}
-                </button>
+                </div>
               );
             })}
 
@@ -462,61 +600,126 @@ export const WorkspaceSwitcherModal: React.FC<WorkspaceSwitcherModalProps> = ({
               const isCurrent =
                 activeUserType === 'staff' && activeShopId === item.shop.shopId;
               const isLoadingThis = busyId === item.shop.shopId;
+              const isLeavingThis = busyId === `leave_${item.shop.shopId}`;
+              const isConfirmingLeave =
+                confirmDeleteId === `staff_${item.shop.shopId}`;
               const shopTypeLabel =
                 biz?.businessSubType || biz?.businessTypeLabel || 'Staff Member';
 
               return (
-                <button
-                  key={item.shop.shopId}
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => void handleOpenStaffShop(item)}
-                  className={`touch-manipulation group flex min-h-[70px] w-full items-center gap-3.5 rounded-full border px-3 pr-4 text-left text-slate-900 shadow-[0_18px_42px_-14px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-all active:scale-[0.97] disabled:opacity-60 ${
-                    isCurrent
-                      ? 'border-emerald-400 bg-white/96 ring-2 ring-emerald-500/20'
-                      : 'border-white/85 bg-white/84 hover:bg-white/95'
-                  }`}
-                >
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/30">
-                    {isLoadingThis ? (
-                      <Loader2 className="h-5 w-5 animate-spin" />
-                    ) : biz?.businessTypeId ? (
-                      <Icon className="h-5.5 w-5.5" />
-                    ) : (
-                      <UserCheck className="h-5.5 w-5.5" />
-                    )}
-                  </span>
+                <div key={item.shop.shopId} className="w-full space-y-1.5">
+                  <div
+                    className={`flex min-h-[70px] w-full items-center gap-2 rounded-full border px-3 pr-3 text-slate-900 shadow-[0_18px_42px_-14px_rgba(15,23,42,0.28)] backdrop-blur-2xl transition-all ${
+                      isCurrent
+                        ? 'border-emerald-400 bg-white/96 ring-2 ring-emerald-500/20'
+                        : 'border-white/85 bg-white/84 hover:bg-white/95'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleOpenStaffShop(item)}
+                      className="touch-manipulation group flex min-w-0 flex-1 items-center gap-3.5 py-2 text-left active:scale-[0.98] disabled:opacity-60"
+                    >
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/30">
+                        {isLoadingThis ? (
+                          <Loader2 className="h-5 w-5 animate-spin" />
+                        ) : biz?.businessTypeId ? (
+                          <Icon className="h-5.5 w-5.5" />
+                        ) : (
+                          <UserCheck className="h-5.5 w-5.5" />
+                        )}
+                      </span>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display truncate text-[15.5px] font-extrabold text-slate-900">
-                        {item.shop.name}
-                      </span>
-                      <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-700">
-                        Synced
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] font-semibold text-slate-600">
-                      <span className="truncate">{shopTypeLabel}</span>
-                      {item.shop.joinCode && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono text-[10.5px] text-emerald-700">
-                            {item.shop.joinCode}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display truncate text-[15.5px] font-extrabold text-slate-900">
+                            {item.shop.name}
                           </span>
-                        </>
-                      )}
-                    </div>
+                          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-700">
+                            Synced
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] font-semibold text-slate-600">
+                          <span className="truncate">{shopTypeLabel}</span>
+                          {item.shop.joinCode && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono text-[10.5px] text-emerald-700">
+                                {item.shop.joinCode}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    {onLeaveStaffShop && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setErrorMsg('');
+                          setConfirmDeleteId((prev) =>
+                            prev === `staff_${item.shop.shopId}`
+                              ? null
+                              : `staff_${item.shop.shopId}`
+                          );
+                        }}
+                        title={`Remove ${item.shop.name}`}
+                        aria-label={`Remove ${item.shop.name}`}
+                        className={`touch-manipulation flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
+                          isConfirmingLeave
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                        }`}
+                      >
+                        {isLeavingThis ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+
+                    {isCurrent ? (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-xs">
+                        <Check className="h-4 w-4" />
+                      </span>
+                    ) : (
+                      <ChevronRight className="h-5 w-5 shrink-0 text-slate-400" />
+                    )}
                   </div>
 
-                  {isCurrent ? (
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-xs">
-                      <Check className="h-4 w-4" />
-                    </span>
-                  ) : (
-                    <ChevronRight className="h-5 w-5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5" />
+                  {isConfirmingLeave && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/95 px-3.5 py-2.5 shadow-sm backdrop-blur-xl">
+                      <p className="min-w-0 flex-1 text-[11.5px] font-bold leading-snug text-rose-800">
+                        "{item.shop.name}" को अपनी Staff लिस्ट से हटाएँ?
+                      </p>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="touch-manipulation rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleConfirmLeaveStaffShop(item)}
+                          className="touch-manipulation inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          {isLeavingThis && (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          )}
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    </div>
                   )}
-                </button>
+                </div>
               );
             })}
 
@@ -528,65 +731,123 @@ export const WorkspaceSwitcherModal: React.FC<WorkspaceSwitcherModalProps> = ({
                 !activeShopId &&
                 activePersonalAccountId === item.accountId;
               const isLoadingThis = busyId === item.accountId;
+              const isDeletingThis = busyId === `del_${item.accountId}`;
+              const isConfirmingDelete = confirmDeleteId === item.accountId;
 
               return (
-                <div
-                  key={item.accountId}
-                  className={`flex min-h-[72px] w-full items-center gap-2 rounded-full border px-3 pr-3 text-slate-900 shadow-[0_18px_42px_-14px_rgba(15,23,42,0.24)] backdrop-blur-2xl transition-all ${
-                    isCurrent
-                      ? 'border-teal-400 bg-white/96 ring-2 ring-teal-500/20'
-                      : 'border-white/85 bg-white/84 hover:bg-white/95'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void handleOpenPersonalAccount(item)}
-                    className="touch-manipulation flex min-w-0 flex-1 items-center gap-3 py-2 text-left active:scale-[0.98] disabled:opacity-60"
+                <div key={item.accountId} className="w-full space-y-1.5">
+                  <div
+                    className={`flex min-h-[72px] w-full items-center gap-1.5 rounded-full border px-3 pr-3 text-slate-900 shadow-[0_18px_42px_-14px_rgba(15,23,42,0.24)] backdrop-blur-2xl transition-all ${
+                      isCurrent
+                        ? 'border-teal-400 bg-white/96 ring-2 ring-teal-500/20'
+                        : 'border-white/85 bg-white/84 hover:bg-white/95'
+                    }`}
                   >
-                    <span className="flex h-11.5 w-11.5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-slate-700 to-slate-900 text-white shadow-md">
-                      {isLoadingThis ? (
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                      ) : (
-                        <RoleIcon className="h-5 w-5" />
-                      )}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="font-display truncate text-[15px] font-extrabold text-slate-900">
-                        {item.workplace}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleOpenPersonalAccount(item)}
+                      className="touch-manipulation flex min-w-0 flex-1 items-center gap-3 py-2 text-left active:scale-[0.98] disabled:opacity-60"
+                    >
+                      <span className="flex h-11.5 w-11.5 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-slate-700 to-slate-900 text-white shadow-md">
+                        {isLoadingThis ? (
+                          <Loader2 className="h-5 w-5 animate-spin" />
+                        ) : (
+                          <RoleIcon className="h-5 w-5" />
+                        )}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-display truncate text-[15px] font-extrabold text-slate-900">
+                          {item.workplace}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] font-semibold text-slate-600">
+                          <span className="truncate">{item.roleType}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-0.5 text-amber-700">
+                            <CloudOff className="h-3 w-3 shrink-0" />
+                            <span>Private (Sync नहीं)</span>
+                          </span>
+                        </div>
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] font-semibold text-slate-600">
-                        <span className="truncate">{item.roleType}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-0.5 text-amber-700">
-                          <CloudOff className="h-3 w-3 shrink-0" />
-                          <span>Private (Sync नहीं)</span>
-                        </span>
+                    </button>
+
+                    {/* 1-Tap Link & Sync with Owner's Code */}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setSyncTargetPersonal(item);
+                        setShowJoinForm(true);
+                        setShowCreatePersonalForm(false);
+                        setErrorMsg('');
+                      }}
+                      title="Owner का Code डालकर Sync करें"
+                      className="touch-manipulation inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 transition-colors hover:bg-emerald-100 active:scale-[0.96] disabled:opacity-60"
+                    >
+                      <Link2 className="h-3 w-3" />
+                      <span>Sync</span>
+                    </button>
+
+                    {onDeletePersonalStaffAccount && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setErrorMsg('');
+                          setConfirmDeleteId((prev) =>
+                            prev === item.accountId ? null : item.accountId
+                          );
+                        }}
+                        title={`Delete ${item.workplace}`}
+                        aria-label={`Delete ${item.workplace}`}
+                        className={`touch-manipulation flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 ${
+                          isConfirmingDelete
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                        }`}
+                      >
+                        {isDeletingThis ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+
+                    {isCurrent && (
+                      <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-full bg-teal-600 text-white shadow-xs">
+                        <Check className="h-3.5 w-3.5" />
+                      </span>
+                    )}
+                  </div>
+
+                  {isConfirmingDelete && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/95 px-3.5 py-2.5 shadow-sm backdrop-blur-xl">
+                      <p className="min-w-0 flex-1 text-[11.5px] font-bold leading-snug text-rose-800">
+                        "{item.workplace}" account को Delete करें?
+                      </p>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="touch-manipulation rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleConfirmDeletePersonal(item)}
+                          className="touch-manipulation inline-flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          {isDeletingThis && (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          )}
+                          <span>Delete</span>
+                        </button>
                       </div>
                     </div>
-                  </button>
-
-                  {/* 1-Tap Link & Sync with Owner's Code */}
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => {
-                      setSyncTargetPersonal(item);
-                      setShowJoinForm(true);
-                      setShowCreatePersonalForm(false);
-                      setErrorMsg('');
-                    }}
-                    title="Owner का Code डालकर Sync करें"
-                    className="touch-manipulation inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 transition-colors hover:bg-emerald-100 active:scale-[0.96] disabled:opacity-60"
-                  >
-                    <Link2 className="h-3 w-3" />
-                    <span>Sync</span>
-                  </button>
-
-                  {isCurrent && (
-                    <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-full bg-teal-600 text-white shadow-xs">
-                      <Check className="h-3.5 w-3.5" />
-                    </span>
                   )}
                 </div>
               );

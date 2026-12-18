@@ -838,6 +838,15 @@ export interface SalarySlipPdfParams {
   todayKey: string;
   shopName?: string;
   workplace?: string;
+  statutory?: {
+    taAmount: number;
+    daAmount: number;
+    commissionAmount: number;
+    commissionDays: number;
+    totalSalesAmount: number;
+    totalStatutoryDeductions: number;
+    netAdjustment: number;
+  };
 }
 
 export function generateSalarySlipPdfBlob({
@@ -850,6 +859,7 @@ export function generateSalarySlipPdfBlob({
   todayKey,
   shopName,
   workplace,
+  statutory,
 }: SalarySlipPdfParams): Blob {
   const fontStack =
     '"Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif';
@@ -1084,6 +1094,46 @@ export function generateSalarySlipPdfBlob({
     });
   }
 
+  if (statutory && statutory.taAmount > 0) {
+    rows.push({
+      label: 'TA (Travel Allowance)',
+      amount: `+ ${formatRs(statutory.taAmount)}`,
+      color: '#15803d',
+      bold: true,
+    });
+  }
+
+  if (statutory && statutory.daAmount > 0) {
+    rows.push({
+      label: 'DA Allowance',
+      amount: `+ ${formatRs(statutory.daAmount)}`,
+      color: '#15803d',
+      bold: true,
+    });
+  }
+
+  if (statutory && statutory.commissionAmount > 0) {
+    rows.push({
+      label: `Sales Commission (${statutory.commissionDays} ${statutory.commissionDays === 1 ? 'day' : 'days'}${
+        statutory.totalSalesAmount > 0
+          ? ` · Sales ${formatRs(statutory.totalSalesAmount)}`
+          : ''
+      })`,
+      amount: `+ ${formatRs(statutory.commissionAmount)}`,
+      color: '#0f766e',
+      bold: true,
+    });
+  }
+
+  if (statutory && statutory.totalStatutoryDeductions > 0) {
+    rows.push({
+      label: 'Statutory Deductions (PF / ESIC / Tax)',
+      amount: `− ${formatRs(statutory.totalStatutoryDeductions)}`,
+      color: '#b91c1c',
+      bold: true,
+    });
+  }
+
   const advItems = calculation.monthMoney.filter(
     (m) => m.t === 'adv' && m.d <= upToDate
   );
@@ -1170,7 +1220,9 @@ export function generateSalarySlipPdfBlob({
   y += 22;
   ensureSpace(115);
 
-  const isNegative = calculation.netBalance < 0;
+  const finalNetBalance =
+    calculation.netBalance + (statutory ? statutory.netAdjustment : 0);
+  const isNegative = finalNetBalance < 0;
 
   ctx.fillStyle = isNegative ? '#fef2f2' : '#eef2ff';
   drawRoundedRect(ctx, MARGIN_X, y, CONTENT_W, 74, 12);
@@ -1186,7 +1238,7 @@ export function generateSalarySlipPdfBlob({
   ctx.textAlign = 'right';
   ctx.fillStyle = isNegative ? '#b91c1c' : '#3730a3';
   ctx.font = `800 34px ${fontStack}`;
-  ctx.fillText(formatRs(calculation.netBalance), PAGE_W - MARGIN_X - 24, y + 49);
+  ctx.fillText(formatRs(finalNetBalance), PAGE_W - MARGIN_X - 24, y + 49);
   ctx.textAlign = 'left';
 
   y += 94;

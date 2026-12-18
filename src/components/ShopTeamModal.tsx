@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import {
   AlertTriangle,
   Check,
+  ChevronRight,
   Copy,
   Crown,
   Eye,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Store,
   Trash2,
   UserCheck,
@@ -25,20 +27,26 @@ import {
 import {
   Account,
   ManagerPermissions,
+  SalaryRule,
   ShopDoc,
   ShopMemberDoc,
   ShopShareDoc,
+  ShopTradeType,
   StaffDirectoryCard,
   UserAccountType,
   UserShopSummary,
 } from '../types';
 import {
+  DEFAULT_26_SALARY_RULE,
   DEFAULT_MANAGER_PERMISSIONS,
+  formatSalaryRuleLabel,
   getAccountColorHue,
   isValidMobileNumber,
   normalizeMobileNumber,
 } from '../utils/hazri';
+import { SHOP_TRADE_TYPE_OPTIONS } from '../utils/businessCatalog';
 import { getPublicAppUrl } from '../utils/appUrl';
+import { ShopSalaryRuleModal } from './ShopSalaryRuleModal';
 import {
   FLOATING_INPUT_CLASS,
   FloatingFieldPill,
@@ -75,7 +83,9 @@ interface ShopTeamModalProps {
   onCreateShop: (
     shopName: string,
     syncLocal: boolean,
-    ownerPhone: string
+    ownerPhone: string,
+    defaultSalaryRule?: SalaryRule,
+    tradeType?: ShopTradeType
   ) => Promise<void>;
   onJoinShop: (code: string, staffPhone: string) => Promise<void>;
   onUpdateOwnerPhone?: (ownerPhone: string) => Promise<void>;
@@ -166,6 +176,12 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
   const [expandedPermUid, setExpandedPermUid] = useState('');
   const [shopNameInput, setShopNameInput] = useState('');
   const [createOwnerPhone, setCreateOwnerPhone] = useState('');
+  const [createTradeType, setCreateTradeType] =
+    useState<ShopTradeType>('retailer');
+  const [createSalaryRule, setCreateSalaryRule] = useState<SalaryRule>(
+    DEFAULT_26_SALARY_RULE
+  );
+  const [createRuleModalOpen, setCreateRuleModalOpen] = useState(false);
   const [syncLocal, setSyncLocal] = useState(true);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinStaffPhone, setJoinStaffPhone] = useState('');
@@ -199,6 +215,9 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
     const seedPh = normalizeMobileNumber(defaultPhone || currentAccount.ph || '');
     setShopNameInput(defaultShopName.trim());
     setCreateOwnerPhone(seedPh);
+    setCreateTradeType('retailer');
+    setCreateSalaryRule(DEFAULT_26_SALARY_RULE);
+    setCreateRuleModalOpen(false);
     setJoinStaffPhone(seedPh);
     setOwnerPhoneDraft(normalizeMobileNumber(shop?.ownerPhone || seedPh));
   }, [
@@ -286,7 +305,13 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
     setBusy(true);
     setErrorMsg('');
     try {
-      await onCreateShop(shopNameInput.trim(), syncLocal, cleanPhone);
+      await onCreateShop(
+        shopNameInput.trim(),
+        syncLocal,
+        cleanPhone,
+        createSalaryRule,
+        createTradeType
+      );
       setShopNameInput('');
       setShowCreateJoin(false);
       showTempMsg('New shop created! Your existing shops remain safe ✓');
@@ -606,6 +631,75 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
                   className={`${FLOATING_INPUT_CLASS} font-mono-num`}
                 />
               </FloatingFieldPill>
+
+              <div className="w-full rounded-[24px] border border-white/90 bg-white/94 p-3 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl">
+                <div className="mb-2 flex items-center justify-between px-1">
+                  <span className="text-[10.5px] font-bold tracking-wide text-slate-500 uppercase">
+                    Shop / Trade Type
+                  </span>
+                  <span className="text-[10.5px] font-bold text-[#ff2b7a]">
+                    Retailer · Wholesaler · Trader
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {SHOP_TRADE_TYPE_OPTIONS.map((opt) => {
+                    const active = createTradeType === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setCreateTradeType(opt.id)}
+                        className={`touch-manipulation min-h-[36px] rounded-full border px-3 py-1 text-[11.5px] font-bold transition-all active:scale-95 ${
+                          active
+                            ? 'border-[#ff2b7a] bg-[#ff2b7a] text-white shadow-sm'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(() => {
+                const now = new Date();
+                const curY = now.getFullYear();
+                const curM = now.getMonth();
+                const dim = new Date(curY, curM + 1, 0).getDate();
+                let workingDays = 0;
+                for (let d = 1; d <= dim; d++) {
+                  if (new Date(curY, curM, d).getDay() !== 0) workingDays++;
+                }
+                const ruleLabel = formatSalaryRuleLabel(
+                  createSalaryRule,
+                  workingDays,
+                  dim
+                );
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setCreateRuleModalOpen(true)}
+                    className="touch-manipulation flex min-h-[54px] w-full items-center gap-3 rounded-full border border-white/90 bg-white/94 px-4 py-1.5 text-left shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] backdrop-blur-2xl transition-colors hover:bg-white"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                      <SlidersHorizontal className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-semibold leading-tight text-slate-500">
+                        Shop Default Salary Rule (सिर्फ इस Shop के लिए)
+                      </span>
+                      <span className="block truncate text-[13px] font-bold text-slate-900">
+                        {ruleLabel}
+                      </span>
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700">
+                      <span>Change</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
+                );
+              })()}
 
               <label className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-white/90 bg-white/92 px-4 py-2 text-xs font-semibold text-slate-700 shadow-[0_10px_24px_-12px_rgba(15,23,42,0.18)] backdrop-blur-2xl">
                 <input
@@ -1596,6 +1690,36 @@ export const ShopTeamModal: React.FC<ShopTeamModalProps> = ({
             </div>
           </div>
         )}
+
+      {createRuleModalOpen && (() => {
+        const now = new Date();
+        const curY = now.getFullYear();
+        const curM = now.getMonth();
+        const dim = new Date(curY, curM + 1, 0).getDate();
+        let workingDays = 0;
+        for (let d = 1; d <= dim; d++) {
+          if (new Date(curY, curM, d).getDay() !== 0) workingDays++;
+        }
+        return (
+          <ShopSalaryRuleModal
+            open={createRuleModalOpen}
+            shopName={shopNameInput.trim() || 'New Shop'}
+            year={curY}
+            monthIndex={curM}
+            daysInMonth={dim}
+            totalWorkingDays={workingDays}
+            sampleSalary={10000}
+            activeRule={createSalaryRule}
+            confirmLabel="Set Rule for This Shop"
+            onClose={() => setCreateRuleModalOpen(false)}
+            onApplyRule={(nextRule) => {
+              setCreateSalaryRule(nextRule);
+              setCreateRuleModalOpen(false);
+            }}
+            onToast={(msg) => setErrorMsg(msg)}
+          />
+        );
+      })()}
     </>
   );
 

@@ -119,6 +119,8 @@ import { HospitalityWorkspace } from './components/workspaces/HospitalityWorkspa
 import { ContractorWorkspace } from './components/workspaces/ContractorWorkspace';
 import { TransportWorkspace } from './components/workspaces/TransportWorkspace';
 import {
+  ACTIVE_TENANT_UID_KEY,
+  clearAllTenantLocalData,
   syncCoachingWorkspaceFromWizard,
   syncContractorWorkspaceFromWizard,
   syncHospitalityWorkspaceFromWizard,
@@ -334,8 +336,11 @@ export default function App() {
   const [mobileTab, setMobileTab] = useState<MobileTab>('calendar');
   const [shopViewMode, setShopViewMode] = useState<'all' | 'single'>('all');
   const [businessProfile, setBusinessProfile] =
-    useState<BusinessSetupProfile | null>(() => loadBusinessProfile());
+    useState<BusinessSetupProfile | null>(() =>
+      publicTrackConfig.active ? null : loadBusinessProfile()
+    );
   const [isolatedBizKey, setIsolatedBizKey] = useState<string | null>(() => {
+    if (publicTrackConfig.active) return null;
     try {
       const savedCat = localStorage.getItem('meri_hazri_role_category_v1');
       if (savedCat === 'staff') return null;
@@ -870,15 +875,15 @@ export default function App() {
     rootRef.current = root;
   }, [root]);
 
-  // Persist local root state to localStorage (isolated per business when active)
+  // Persist local root state to localStorage (isolated per business when active; never touch during public tracking view)
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || publicTrackConfig.active) return;
     if (isolatedBizKey) {
       saveIsolatedPayrollRoot(isolatedBizKey, root);
       return;
     }
     void saveRootAsync(root, {});
-  }, [root, hydrated, isolatedBizKey]);
+  }, [root, hydrated, isolatedBizKey, publicTrackConfig.active]);
 
   // Firebase Auth listener + load active shop workspace (strictly clears prior user state on switch)
   useEffect(() => {
@@ -886,6 +891,25 @@ export default function App() {
       const nextUid = user?.uid || null;
       const isSameSignedInUser =
         nextUid !== null && lastAuthUidRef.current === nextUid;
+      let storedUid: string | null = null;
+      try {
+        storedUid = localStorage.getItem(ACTIVE_TENANT_UID_KEY);
+      } catch {
+        storedUid = null;
+      }
+      if (storedUid && nextUid && storedUid !== nextUid) {
+        clearAllTenantLocalData();
+        setRoot(getFallbackRoot());
+        setBusinessProfile(null);
+        setIsolatedBizKey(null);
+      }
+      if (nextUid) {
+        try {
+          localStorage.setItem(ACTIVE_TENANT_UID_KEY, nextUid);
+        } catch {
+          // ignore
+        }
+      }
       lastAuthUidRef.current = nextUid;
       setFirebaseUser(user);
       setAuthLoading(false);
@@ -912,6 +936,8 @@ export default function App() {
         return;
       }
 
+      const isKnownSameDeviceTenant = Boolean(storedUid && storedUid === nextUid);
+
       void (async () => {
         try {
           const {
@@ -928,6 +954,7 @@ export default function App() {
           setPersonalStaffAccounts(personalList);
 
           const savedLocalCategory = (() => {
+            if (!isKnownSameDeviceTenant && storedUid) return undefined;
             try {
               const raw = localStorage.getItem('meri_hazri_role_category_v1');
               return raw === 'shopkeeper' || raw === 'staff' ? raw : undefined;
@@ -956,7 +983,14 @@ export default function App() {
               staffShops.length > 0 ||
               personalList.length > 0);
 
-          const localBiz = isCloudStaffAccount ? null : loadBusinessProfile();
+          const hasCloudAccountData =
+            hasOwnedShop || Boolean(cloudBiz) || isCloudStaffAccount;
+          // Only trust device-local business profile if it clearly belongs to this UID
+          // or if a brand-new user with zero cloud data is signing in for the first time.
+          const canUseLocalBiz =
+            !isCloudStaffAccount &&
+            (isKnownSameDeviceTenant || (!storedUid && !hasCloudAccountData));
+          const localBiz = canUseLocalBiz ? loadBusinessProfile() : null;
           const savedBiz = isCloudStaffAccount
             ? undefined
             : pickNewerBusinessProfile(cloudBiz, localBiz);
@@ -965,7 +999,7 @@ export default function App() {
             setBusinessProfile(savedBiz);
             const cloudTs = Number(cloudBiz?.updatedAt) || 0;
             const localTs = Number(localBiz?.updatedAt) || 0;
-            if (!cloudBiz || localTs > cloudTs) {
+            if (canUseLocalBiz && localBiz && (!cloudBiz || localTs > cloudTs)) {
               void saveUserBusinessProfile(user, savedBiz);
             }
           } else if (isCloudStaffAccount || savedLocalCategory === 'staff') {
@@ -5478,7 +5512,6 @@ export default function App() {
       const leakedShopNames = [
         firebaseUser?.displayName || '',
         currentAccount.name || '',
-        'Prince Orviel',
       ].filter(Boolean);
       if (bType === 'landlord') {
         syncLandlordWorkspaceFromWizard(incomingBusinessProfile, leakedShopNames);
@@ -5489,7 +5522,14 @@ export default function App() {
       } else if (bType === 'contractor') {
         syncContractorWorkspaceFromWizard(incomingBusinessProfile, leakedShopNames);
       } else if (bType === 'transport') {
-        syncTransportWorkspaceFromWizard(incomingBusinessProfile, leakedShopNames);
+        syncTransportWorkspaceFromWizard(
+          incomingBusinessProfile,
+          leakedShopNames,
+          getBusinessCloudShopId(bType) ||
+            firebaseUser?.uid ||
+            incomingBusinessProfile.cloudShopId ||
+            'local'
+        );
       }
 
       // Detach previous business cloud state, then re-attach this business's own saved cloud shop if it exists
@@ -5854,7 +5894,6 @@ export default function App() {
           const leakedShopNames = [
             user.displayName || '',
             currentAccount.name || '',
-            'Prince Orviel',
           ].filter(Boolean);
           if (bType === 'landlord') {
             syncLandlordWorkspaceFromWizard(finalBiz, leakedShopNames);
@@ -5865,7 +5904,11 @@ export default function App() {
           } else if (bType === 'contractor') {
             syncContractorWorkspaceFromWizard(finalBiz, leakedShopNames);
           } else if (bType === 'transport') {
-            syncTransportWorkspaceFromWizard(finalBiz, leakedShopNames);
+            syncTransportWorkspaceFromWizard(
+              finalBiz,
+              leakedShopNames,
+              res.shop.shopId || user.uid
+            );
           }
           setIsolatedBizKey(null);
           setRoot((prev) => ({
@@ -5909,7 +5952,6 @@ export default function App() {
           const leakedShopNames = [
             user.displayName || '',
             currentAccount.name || '',
-            'Prince Orviel',
           ].filter(Boolean);
           if (bType === 'landlord') {
             syncLandlordWorkspaceFromWizard(effectiveBiz, leakedShopNames);
@@ -5920,7 +5962,11 @@ export default function App() {
           } else if (bType === 'contractor') {
             syncContractorWorkspaceFromWizard(effectiveBiz, leakedShopNames);
           } else if (bType === 'transport') {
-            syncTransportWorkspaceFromWizard(effectiveBiz, leakedShopNames);
+            syncTransportWorkspaceFromWizard(
+              effectiveBiz,
+              leakedShopNames,
+              getBusinessCloudShopId(bType) || user.uid
+            );
           }
         }
         // Strictly detach prior cloud shop, then restore THIS business's own saved cloud shop if it was put online before
@@ -6348,10 +6394,8 @@ export default function App() {
       // non-fatal flush
     }
     try {
-      localStorage.removeItem('meri_hazri_shopkeeper_active_v1');
-      localStorage.removeItem('meri_hazri_role_category_v1');
-      localStorage.removeItem('meri_hazri_role_subtype_v1');
-      localStorage.removeItem('meri_hazri_welcome_auth_v2');
+      clearAllTenantLocalData();
+      localStorage.removeItem(ACTIVE_TENANT_UID_KEY);
     } catch {
       // ignore
     }
@@ -6365,8 +6409,14 @@ export default function App() {
     onboardingInFlightRef.current = false;
     lastLockedCloudKeyRef.current = '';
     activeShopIdRef.current = '';
+    lastAuthUidRef.current = null;
     setOnboardingBusy(false);
     setFirebaseUser(null);
+    setRoot(getFallbackRoot());
+    setBusinessProfile(null);
+    setIsolatedBizKey(null);
+    setPersonalStaffAccounts([]);
+    setActivePersonalAccountId('');
     setShop(null);
     setMember(null);
     setUserShops([]);
@@ -6884,7 +6934,6 @@ export default function App() {
   const leakedShopNames = [
     firebaseUser?.displayName || '',
     currentAccount.name || '',
-    'Prince Orviel',
   ].filter(Boolean);
   const workspaceRenderKey = dedicatedWorkspaceId || 'shop';
   const toggleAppTheme = () =>
@@ -7020,6 +7069,7 @@ export default function App() {
           }
           firebaseUser={firebaseUser}
           activeCloudShopId={shop?.shopId || null}
+          cloudStaffMembers={shopMembers}
           isAppStaff={isTransportCloudStaff}
           initialPublicTrackMode={publicTrackConfig.active}
           initialTrackAwb={publicTrackConfig.awb}

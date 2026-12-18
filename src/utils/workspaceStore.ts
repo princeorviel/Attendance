@@ -360,11 +360,74 @@ export interface TransportWorkspaceData {
    STORAGE KEYS & SMART SEEDERS (CLEAN, DOMAIN-NATIVE, ZERO SHOP DATA!)
    ============================================================================ */
 
+export const ACTIVE_TENANT_UID_KEY = 'meri_hazri_active_uid_v1';
+
 const LANDLORD_KEY = 'meri_hazri_workspace_landlord_v1';
 const COACHING_KEY = 'meri_hazri_workspace_coaching_v1';
 const HOSPITALITY_KEY = 'meri_hazri_workspace_hospitality_v1';
 const CONTRACTOR_KEY = 'meri_hazri_workspace_contractor_v1';
 const TRANSPORT_KEY = 'meri_hazri_workspace_transport_v1';
+const TRANSPORT_LEGACY_CLEAN_KEY = 'meri_hazri_workspace_transport_clean_v2';
+const TRANSPORT_SCOPED_PREFIX = 'meri_hazri_workspace_transport_v3_';
+
+const TENANT_EXACT_KEYS = [
+  'meri_hazri_v1',
+  'meri_hazri_business_profile_v1',
+  'meri_hazri_biz_cloud_map_v1',
+  'meri_hazri_shopkeeper_active_v1',
+  'meri_hazri_role_category_v1',
+  'meri_hazri_role_subtype_v1',
+  'meri_hazri_welcome_auth_v2',
+  'meri_hazri_staff_prefs_v1',
+  'meri_hazri_shop_rule_confirmed_v1',
+  'meri_hazri_accts_migrated_26_v2',
+  'meri_hazri_fresh_start_2026_11_v1',
+  LANDLORD_KEY,
+  COACHING_KEY,
+  HOSPITALITY_KEY,
+  CONTRACTOR_KEY,
+  TRANSPORT_KEY,
+  TRANSPORT_LEGACY_CLEAN_KEY,
+];
+
+const TENANT_KEY_PREFIXES = [
+  'meri_hazri_biz_payroll_v1_',
+  'meri_hazri_workspace_',
+  'meri_hazri_shop_expenses_v1::',
+  'meri_hazri_cash_counter_v1::',
+];
+
+/**
+ * Removes all user/business-specific localStorage caches so a different user
+ * (or a fresh visitor) opening the same browser/device NEVER sees a prior
+ * account's shops, companies, transport centres, staff, or ledger entries.
+ * Preserves harmless UI preferences such as dark/light theme.
+ */
+export function clearAllTenantLocalData(): void {
+  try {
+    for (const key of TENANT_EXACT_KEYS) {
+      localStorage.removeItem(key);
+    }
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (TENANT_KEY_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getTransportStorageKey(scopeKey?: string | null): string {
+  const clean = (scopeKey || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  return `${TRANSPORT_SCOPED_PREFIX}${clean || 'local'}`;
+}
 
 function todayIso(): string {
   const d = new Date();
@@ -940,33 +1003,12 @@ export function syncContractorWorkspaceFromWizard(
 
 /* ------------------------- TRANSPORT & COURIER STORE ------------------------- */
 
-export function loadTransportWorkspace(
-  profile?: BusinessSetupProfile | null,
-  leakedShopNames: string[] = []
+export function createEmptyTransportWorkspace(
+  profile?: BusinessSetupProfile | null
 ): TransportWorkspaceData {
-  try {
-    localStorage.removeItem(TRANSPORT_KEY);
-    const raw = localStorage.getItem('meri_hazri_workspace_transport_clean_v2');
-    if (raw) {
-      const parsed = JSON.parse(raw) as TransportWorkspaceData;
-      if (parsed && Array.isArray(parsed.consignments)) {
-        const cleanOwner = scrubIfLeaked(parsed.ownerName, leakedShopNames, 'Hub Manager');
-        if (cleanOwner !== parsed.ownerName) {
-          const cleaned = { ...parsed, ownerName: cleanOwner };
-          saveTransportWorkspace(cleaned);
-          return cleaned;
-        }
-        return parsed;
-      }
-    }
-  } catch {
-    // ignore
-  }
-
   const serviceType = profile?.businessSubType || 'Transport & Courier';
   const city = profile?.district || profile?.stateName || '';
-
-  const emptyWorkspace: TransportWorkspaceData = {
+  return {
     companyName:
       profile?.businessDisplayName ||
       (city ? `${city} Transport & Courier` : 'Transport & Courier'),
@@ -983,14 +1025,55 @@ export function loadTransportWorkspace(
     ledger: [],
     updatedAt: Date.now(),
   };
-  saveTransportWorkspace(emptyWorkspace);
+}
+
+export function loadTransportWorkspace(
+  profile?: BusinessSetupProfile | null,
+  leakedShopNames: string[] = [],
+  scopeKey?: string | null
+): TransportWorkspaceData {
+  try {
+    // Always remove legacy global un-scoped transport caches so prior accounts never leak
+    localStorage.removeItem(TRANSPORT_KEY);
+    localStorage.removeItem(TRANSPORT_LEGACY_CLEAN_KEY);
+
+    if (scopeKey === null) {
+      return createEmptyTransportWorkspace(profile);
+    }
+
+    const storageKey = getTransportStorageKey(scopeKey);
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as TransportWorkspaceData;
+      if (parsed && Array.isArray(parsed.consignments)) {
+        const cleanOwner = scrubIfLeaked(parsed.ownerName, leakedShopNames, 'Hub Manager');
+        if (cleanOwner !== parsed.ownerName) {
+          const cleaned = { ...parsed, ownerName: cleanOwner };
+          saveTransportWorkspace(cleaned, scopeKey);
+          return cleaned;
+        }
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const emptyWorkspace = createEmptyTransportWorkspace(profile);
+  if (scopeKey !== null) {
+    saveTransportWorkspace(emptyWorkspace, scopeKey);
+  }
   return emptyWorkspace;
 }
 
-export function saveTransportWorkspace(data: TransportWorkspaceData): void {
+export function saveTransportWorkspace(
+  data: TransportWorkspaceData,
+  scopeKey?: string | null
+): void {
+  if (scopeKey === null) return;
   try {
     localStorage.setItem(
-      'meri_hazri_workspace_transport_clean_v2',
+      getTransportStorageKey(scopeKey),
       JSON.stringify({ ...data, updatedAt: Date.now() })
     );
   } catch {
@@ -1000,9 +1083,10 @@ export function saveTransportWorkspace(data: TransportWorkspaceData): void {
 
 export function syncTransportWorkspaceFromWizard(
   profile: BusinessSetupProfile,
-  leakedShopNames: string[] = []
+  leakedShopNames: string[] = [],
+  scopeKey?: string | null
 ): TransportWorkspaceData {
-  const existing = loadTransportWorkspace(profile, leakedShopNames);
+  const existing = loadTransportWorkspace(profile, leakedShopNames, scopeKey);
   const serviceType = profile.businessSubType || existing.serviceType;
   const city = profile.district || profile.stateName || existing.city;
   const updated: TransportWorkspaceData = {
@@ -1015,7 +1099,7 @@ export function syncTransportWorkspaceFromWizard(
     ownerName: scrubIfLeaked(existing.ownerName, leakedShopNames, 'Hub Manager'),
     updatedAt: Date.now(),
   };
-  saveTransportWorkspace(updated);
+  saveTransportWorkspace(updated, scopeKey);
   return updated;
 }
 

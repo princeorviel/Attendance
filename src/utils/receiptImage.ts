@@ -125,7 +125,7 @@ export async function renderBookingReceiptToPng(input: ReceiptImageInput): Promi
   ctx.font = '900 28px system-ui, -apple-system, sans-serif';
   drawTruncatedText(
     ctx,
-    (input.companyName || 'Express Courier Service').toUpperCase(),
+    (input.companyName || 'Courier Service').toUpperCase(),
     padX,
     y,
     contentW - 210

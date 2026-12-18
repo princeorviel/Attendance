@@ -52,6 +52,7 @@ import {
   TransportStaffMember,
   TransportTrackingCheckpoint,
   TransportWorkspaceData,
+  createEmptyTransportWorkspace,
   loadTransportWorkspace,
   saveTransportWorkspace,
   todayIso,
@@ -129,6 +130,13 @@ interface TransportWorkspaceProps {
   initialTrackAwb?: string;
   initialCenterId?: string;
   onExitPublicTrack?: () => void;
+  cloudStaffMembers?: Array<{
+    uid: string;
+    phone?: string;
+    email?: string;
+    displayName?: string;
+    role: string;
+  }>;
 }
 
 type PortalSection =
@@ -463,15 +471,35 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
   initialTrackAwb = '',
   initialCenterId = '',
   onExitPublicTrack,
+  cloudStaffMembers = [],
 }) => {
   const isDark = theme === 'dark';
+  const storageScopeKey = useMemo(() => {
+    if (initialPublicTrackMode || isAppStaff) return null;
+    return (
+      (activeCloudShopId || '').trim() ||
+      (firebaseUser?.uid || '').trim() ||
+      (businessProfile?.cloudShopId || '').trim() ||
+      'local'
+    );
+  }, [
+    initialPublicTrackMode,
+    isAppStaff,
+    activeCloudShopId,
+    firebaseUser?.uid,
+    businessProfile?.cloudShopId,
+  ]);
+
   const [data, setData] = useState<TransportWorkspaceData>(() =>
-    loadTransportWorkspace(businessProfile, leakedShopNames)
+    storageScopeKey === null
+      ? createEmptyTransportWorkspace(businessProfile)
+      : loadTransportWorkspace(businessProfile, leakedShopNames, storageScopeKey)
   );
   const [portalRole, setPortalRole] = useState<TransportPortalRole>(() => {
     if (initialPublicTrackMode) return 'public';
     if (isAppStaff) return 'staff';
-    const initial = loadTransportWorkspace(businessProfile, leakedShopNames);
+    if (storageScopeKey === null) return 'public';
+    const initial = loadTransportWorkspace(businessProfile, leakedShopNames, storageScopeKey);
     if (initial.isPortalLocked) return 'public';
     return 'center_admin';
   });
@@ -484,6 +512,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
   const [toast, setToast] = useState<string | null>(null);
   const awbInputRef = useRef<HTMLInputElement | null>(null);
   const hydratedCloudRef = useRef<string>('');
+  const cloudHydrationDoneKeyRef = useRef<string>('');
 
   const effectiveCenterId = useMemo(
     () =>
@@ -496,9 +525,9 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
   );
 
   useEffect(() => {
-    if (initialPublicTrackMode) return;
-    setData(loadTransportWorkspace(businessProfile, leakedShopNames));
-  }, [businessProfile?.updatedAt, initialPublicTrackMode]);
+    if (initialPublicTrackMode || isAppStaff || storageScopeKey === null) return;
+    setData(loadTransportWorkspace(businessProfile, leakedShopNames, storageScopeKey));
+  }, [businessProfile?.updatedAt, initialPublicTrackMode, isAppStaff, storageScopeKey]);
 
   useEffect(() => {
     if (isAppStaff) {
@@ -514,11 +543,18 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
     }
   }, [initialTab, portalRole]);
 
-  // Persist local workspace only when not strictly in external public tracking mode
+  // Persist local workspace ONLY for the active owner inside their scoped namespace
   useEffect(() => {
-    if (initialPublicTrackMode && portalRole === 'public') return;
-    saveTransportWorkspace(data);
-  }, [data, initialPublicTrackMode, portalRole]);
+    if (
+      initialPublicTrackMode ||
+      isAppStaff ||
+      portalRole !== 'center_admin' ||
+      storageScopeKey === null
+    ) {
+      return;
+    }
+    saveTransportWorkspace(data, storageScopeKey);
+  }, [data, initialPublicTrackMode, isAppStaff, portalRole, storageScopeKey]);
 
   // Guard restricted sections when role changes
   useEffect(() => {
@@ -703,8 +739,9 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
 
       let importedCount = 0;
       setData((prev) => {
-        const base =
-          workspace && (workspace.consignments.length > 0 || prev.consignments.length === 0)
+        const prevMatchesCenter = !prev.centerId || prev.centerId === effectiveCenterId;
+        const base = workspace
+          ? prevMatchesCenter
             ? {
                 ...prev,
                 ...workspace,
@@ -732,7 +769,18 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                     ? workspace.gallaDays
                     : prev.gallaDays,
               }
-            : { ...prev, centerId: effectiveCenterId };
+            : {
+                ...workspace,
+                centerId: effectiveCenterId,
+              }
+          : prevMatchesCenter
+            ? { ...prev, centerId: effectiveCenterId }
+            : {
+                ...createEmptyTransportWorkspace(businessProfile),
+                centerId: effectiveCenterId,
+              };
+
+        cloudHydrationDoneKeyRef.current = syncKey;
 
         if (pendingPublicTickets.length === 0 && pendingStaffBookings.length === 0) {
           return base;
@@ -917,14 +965,52 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
     };
   }, [isAppStaff, firebaseUser, effectiveCenterId]);
 
-  // Debounced Center Cloud Sync (Owner only)
+  // Auto-link joined cloud staff members (by 10-digit mobile) so their staff account works relatively under THIS owner's transport center
   useEffect(() => {
     if (
       initialPublicTrackMode ||
+      isAppStaff ||
+      portalRole !== 'center_admin' ||
+      !cloudStaffMembers ||
+      cloudStaffMembers.length === 0
+    ) {
+      return;
+    }
+    const cleanDigits = (raw?: string) => (raw || '').replace(/\D/g, '').slice(-10);
+    const staffMembers = cloudStaffMembers.filter(
+      (m) => m.role === 'staff' && m.uid && cleanDigits(m.phone).length === 10
+    );
+    if (staffMembers.length === 0) return;
+
+    setData((prev) => {
+      if (!prev.staff || prev.staff.length === 0) return prev;
+      let changed = false;
+      const nextStaff = prev.staff.map((st) => {
+        if (st.linkedUid) return st;
+        const stPhone = cleanDigits(st.phone);
+        if (stPhone.length !== 10) return st;
+        const matched = staffMembers.find((m) => cleanDigits(m.phone) === stPhone);
+        if (!matched) return st;
+        changed = true;
+        return { ...st, linkedUid: matched.uid };
+      });
+      return changed ? { ...prev, staff: nextStaff } : prev;
+    });
+  }, [cloudStaffMembers, initialPublicTrackMode, isAppStaff, portalRole]);
+
+  // Debounced Center Cloud Sync (Owner only, strictly AFTER initial hydration completes)
+  useEffect(() => {
+    if (
+      initialPublicTrackMode ||
+      isAppStaff ||
       portalRole !== 'center_admin' ||
       !canWriteTransportCloud(firebaseUser) ||
       !effectiveCenterId
     ) {
+      return;
+    }
+    const syncKey = `${firebaseUser.uid}|${effectiveCenterId}`;
+    if (cloudHydrationDoneKeyRef.current !== syncKey) {
       return;
     }
     const timer = window.setTimeout(() => {
@@ -936,7 +1022,7 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
       }
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [data, firebaseUser, effectiveCenterId, portalRole, initialPublicTrackMode]);
+  }, [data, firebaseUser, effectiveCenterId, portalRole, initialPublicTrackMode, isAppStaff]);
 
   // Auto-run initial ?awb=... query on load
   useEffect(() => {
@@ -3074,6 +3160,17 @@ export const TransportWorkspace: React.FC<TransportWorkspaceProps> = ({
                       For customer privacy and parcel security, other AWB numbers, sender/receiver
                       mobile numbers, and internal hub data remain hidden.
                     </p>
+                    {isAppStaff && !activeStaffUser && (
+                      <div
+                        className={`max-w-md mx-auto px-3 py-2 rounded border text-[11px] font-semibold ${
+                          isDark
+                            ? 'bg-amber-950/40 border-amber-800 text-amber-200'
+                            : 'bg-amber-50 border-amber-200 text-amber-900'
+                        }`}
+                      >
+                        Apna Staff Account active karne ke liye Centre Owner se Staff Management me apna 10-digit mobile number add/sync karwayein.
+                      </div>
+                    )}
                     <div className="pt-1 flex flex-wrap items-center justify-center gap-2.5">
                       {portalRole === 'staff' ? (
                         <>

@@ -248,7 +248,7 @@ export async function fetchPublicTrackingByDocNo(
       docNo: clampStr(d.docNo, 64, docId),
       centerId: clampStr(d.centerId, 128, ''),
       ownerUid: clampStr(d.ownerUid, 128, ''),
-      companyName: clampStr(d.companyName, 120, 'Express Courier Service'),
+      companyName: clampStr(d.companyName, 120, 'Courier Service'),
       serviceKind:
         d.serviceKind === 'Express Cargo' ||
         d.serviceKind === 'Truck Bilty (LR)' ||
